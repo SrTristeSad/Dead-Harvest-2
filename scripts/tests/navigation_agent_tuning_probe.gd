@@ -74,11 +74,10 @@ func _expect_nav_system_contract(unit_source: String, building_source: String,
 		"NavSystem grid autoload is registered")
 	for token: String in [
 		"extends Node",
-		"var astar: AStar3D = null",
 		"func build_grid(",
-		"AStar3D.new()",
-		"astar.connect_points",
-		"astar.set_point_disabled",
+		"func find_path_2d(",
+		"func reserve_area_2d(",
+		"nav_grid_2d.gd",
 		"func find_path(from: Vector3, to: Vector3) -> Array[Vector3]:",
 		"func has_line_of_sight(from_world: Vector3, to_world: Vector3) -> bool:",
 	]:

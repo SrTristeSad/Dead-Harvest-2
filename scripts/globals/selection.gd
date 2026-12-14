@@ -153,7 +153,7 @@ func recall_group(idx: int, additive: bool) -> void:
 func _is_available_unit(u: Variant) -> bool:
 	if not is_instance_valid(u):
 		return false
-	if not (u is Unit):
+	if not (u is Unit) and not (u is Node2D and u.has_method("is_native_rts_unit")):
 		return false
 	if u.state == Unit.STATE_DEAD:
 		return false

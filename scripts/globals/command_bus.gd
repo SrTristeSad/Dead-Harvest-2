@@ -125,6 +125,12 @@ func is_supported_kind(kind: StringName) -> bool:
 	return SUPPORTED_KINDS.has(kind)
 
 
+# The wire format stays [x, 0, z] while old saves/network consumers are migrated.
+# Native callers only provide planar coordinates.
+func submit_move_2d(team: int, actors: Array, world_pos: Vector2) -> Dictionary:
+	return submit_local_command(&"move", team, actors, null, Vector3(world_pos.x, 0.0, world_pos.y))
+
+
 func submit_local_command(kind: StringName, team: int, actors: Array = [], target: Node = null,
 			world_pos: Vector3 = Vector3.ZERO, data: Dictionary = {}) -> Dictionary:
 	if MultiplayerState.has_multiplayer_match() and _desync_locked:
@@ -527,6 +533,9 @@ func _apply_move(actors: Array[Node], world_pos: Vector3, attack_move: bool) -> 
 		var pos: Vector3 = _offset_for_formation(world_pos, i, actors.size())
 		if attack_move and actor.has_method("attack_move_to"):
 			actor.attack_move_to(pos)
+			applied += 1
+		elif not attack_move and actor.has_method("move_to_2d"):
+			actor.move_to_2d(Vector2(pos.x, pos.z))
 			applied += 1
 		elif not attack_move and actor.has_method("move_to"):
 			actor.move_to(pos)
@@ -1039,6 +1048,9 @@ func _node_state_record(node: Node, category: StringName) -> Dictionary:
 	var node3d: Node3D = node as Node3D
 	if node3d != null:
 		record["pos"] = serialize_vector3(node3d.global_position)
+	elif node.has_method("world_position_2d"):
+		var planar: Vector2 = node.world_position_2d()
+		record["pos"] = serialize_vector3(Vector3(planar.x, 0.0, planar.y))
 	if "hp" in node:
 		record["hp"] = int(node.get("hp"))
 	if "max_hp" in node:
@@ -1061,6 +1073,8 @@ func _add_unit_state(record: Dictionary, node: Node) -> void:
 		var move_target: Variant = node.get("move_target")
 		if move_target is Vector3:
 			record["move_target"] = serialize_vector3(move_target)
+		elif move_target is Vector2:
+			record["move_target"] = serialize_vector3(Vector3(move_target.x, 0.0, move_target.y))
 	if node.has_method("harvest_cargo"):
 		record["harvest_cargo"] = int(node.call("harvest_cargo"))
 	if node.has_method("deterministic_state_snapshot"):

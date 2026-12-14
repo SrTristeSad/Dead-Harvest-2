@@ -49,7 +49,7 @@ static func role_for(id: StringName, archetype: StringName, mounted: bool = fals
 	return ""
 
 
-static func make(role: String, team: int, hero: bool = false) -> AnimatedSprite3D:
+static func frames_for(role: String, team: int) -> SpriteFrames:
 	if (not ROLES.has(role) and role != "lancer") or not [1, 2].has(team):
 		return null
 	var color_name: String = "Blue" if team == 1 else "Red"
@@ -86,6 +86,13 @@ static func make(role: String, team: int, hero: bool = false) -> AnimatedSprite3
 				atlas.filter_clip = true
 				frames.add_frame(anim, atlas)
 		_cache[key] = frames
+	return frames
+
+
+static func make(role: String, team: int, hero: bool = false) -> AnimatedSprite3D:
+	var frames: SpriteFrames = frames_for(role, team)
+	if frames == null:
+		return null
 	var sprite := AnimatedSprite3D.new()
 	sprite.name = "TinySwordsVisual"
 	sprite.sprite_frames = frames

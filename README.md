@@ -13,3 +13,7 @@ Estado: base original importada; adaptadores de unidades, construções, câmera
 3. Abra `project.godot` no Godot 4.6.2 e pressione F6 na cena desejada ou F5 para o jogo.
 
 O perfil padrão usa Compatibility (OpenGL), não importa Blender e evita HDRI/sombras dinâmicas no mapa. Os 73 modelos originais permanecem versionados; unidades e edifícios sem sprite usam a geometria procedural existente. Para recuperar o modo de renderização original, copie `tools/full_visuals.override.cfg.example` para `override.cfg` na raiz e reabra o editor com Blender configurado. Esse modo opcional mantém os sprites instalados e reativa os modelos importados de fallback. Nenhum benchmark de FPS foi realizado.
+
+## Migração para 2D nativo
+
+A versão 2.5D foi preservada na branch `backup/rts-2.5d-v0.0.11`. A main agora migra o núcleo por etapas, sem substituir as regras de economia e combate. Abra `scenes/game_2d.tscn` e execute com F6 para testar a primeira etapa: mapa original Forest Crossing, TileMapLayer, Camera2D, CharacterBody2D, StaticBody2D, seleção e movimento pelo CommandBus original. O F5 ainda abre o jogo legado para não remover sistemas antes de portar. Nesta etapa a cena nativa não inicia o relógio de partida nem oferece combate, coleta, recrutamento, IA, poderes ou saves: esses contratos serão migrados do núcleo original. O NavSystem compartilhado já usa AStarGrid2D com uma interface de compatibilidade temporária para os consumidores 3D. Não confundir a cena de migração com uma partida completa.
