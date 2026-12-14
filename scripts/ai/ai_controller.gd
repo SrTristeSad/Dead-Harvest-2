@@ -16,6 +16,11 @@ var _keep: Node = null
 var _think_timer: float = 0.0
 var _wave_timer: float = 0.0
 var _income_handicap_timer: float = 0.0
+var _recon_sectors: Dictionary = {}
+var _recon_objectives: Dictionary = {}
+var _next_scout_time: float = 90.0
+const RECON_CELL: float = 12.0
+const RECON_MEMORY_SECONDS: float = 120.0
 
 const BASE_GOLD_HANDICAP_PER_SEC := 5.0
 const DIFFICULTY_EASY := &"easy"
@@ -374,8 +379,10 @@ func _think() -> void:
 	# 9) Spend spare gold upgrading the lowest-tier finished tower.
 	_upgrade_towers()
 	if native_2d:
+		_refresh_native_recon()
 		_manage_native_retreats()
 		_defend_native_base()
+		_dispatch_native_scout()
 		_cast_native_hero_powers()
 
 
@@ -803,7 +810,7 @@ func _maybe_send_wave() -> void:
 	for u in p.units:
 		if not _is_ai_unit(u) or u.state == Unit.STATE_DEAD:
 			continue
-		if native_2d and (u.state not in [Unit.STATE_IDLE, Unit.STATE_MOVE] or u.holding_position or u.patrol_active or _native_is_withdrawing(u)):
+		if native_2d and (u.state not in [Unit.STATE_IDLE, Unit.STATE_MOVE] or u.holding_position or u.patrol_active or _native_is_withdrawing(u) or _native_is_scouting(u)):
 			continue
 		var udata: Dictionary = FactionDB.unit(u.unit_id)
 		if udata.is_empty():
@@ -832,12 +839,12 @@ func _maybe_send_wave() -> void:
 		for u in p.units:
 			if not _is_ai_unit(u) or u.dead or not u.can_attack() or u.can_build():
 				continue
-			if u.state in [Unit.STATE_IDLE, Unit.STATE_MOVE] and not u.holding_position and not u.patrol_active and not _native_is_withdrawing(u):
+			if u.state in [Unit.STATE_IDLE, Unit.STATE_MOVE] and not u.holding_position and not u.patrol_active and not _native_is_withdrawing(u) and not _native_is_scouting(u):
 				attackers.append(u)
 		attackers = _native_wave_attackers(attackers, comp, int(native_tactics_for(p.faction_id).reserve))
 		if not attackers.is_empty():
-			var objective: Node2D = _native_choose_objective(attackers, native_target)
-			CommandBus.submit_native_2d(&"attack_move", team, attackers, null, objective.world_position_2d())
+			var destination: Vector2 = _native_wave_destination(attackers, native_target)
+			CommandBus.submit_native_2d(&"attack_move", team, attackers, null, destination)
 		return
 	for u in p.units:
 		if not _is_ai_unit(u) or u.state == Unit.STATE_DEAD:
@@ -936,6 +943,152 @@ func _native_choose_objective(attackers: Array[Node], fallback: Node2D) -> Node2
 			best = actor
 			best_score = score
 	return best
+
+
+func _native_recon_cell(at: Vector2) -> Vector2i:
+	return Vector2i(floori(at.x / RECON_CELL), floori(at.y / RECON_CELL))
+
+
+func _native_recon_center(cell: Vector2i) -> Vector2:
+	return (Vector2(cell) + Vector2(0.5, 0.5)) * RECON_CELL
+
+
+func _refresh_native_recon() -> void:
+	var sources: Array[Vector3] = _native_recon_sources()
+	var now: float = GameState.match_time
+	for source in sources:
+		var at := Vector2(source.x, source.y)
+		var extent := Vector2.ONE * source.z
+		var low: Vector2i = _native_recon_cell(at - extent)
+		var high: Vector2i = _native_recon_cell(at + extent)
+		for y in range(low.y, high.y + 1):
+			for x in range(low.x, high.x + 1):
+				var cell := Vector2i(x, y)
+				var point: Vector2 = _native_recon_center(cell)
+				if at.distance_squared_to(point) <= source.z * source.z and NavSystem.grid.astar.region.has_point(NavSystem.grid.world_to_cell(point)):
+					_recon_sectors[cell] = now
+	# Forget a building only when its position is observed empty or memory expires.
+	var seen: Dictionary = {}
+	var enemy: int = GameState.enemy_team_of(team)
+	var buildings: Array = get_tree().get_nodes_in_group("buildings_team_%d" % enemy)
+	for building in buildings:
+		if not is_instance_valid(building) or building.dead or building.is_keep():
+			continue
+		var at: Vector2 = building.world_position_2d()
+		if not _native_recon_sees(at, sources):
+			continue
+		var kind: String = "economy" if building.is_economy() else ("production" if building.is_producer() else ("defense" if building.is_defense() else ""))
+		if kind.is_empty():
+			continue
+		seen[at] = true
+		_recon_objectives[at] = {"kind": kind, "seen": now, "hp_ratio": clampf(float(building.hp) / maxf(1.0, float(building.max_hp)), 0.0, 1.0)}
+	for point in _recon_objectives.keys():
+		if now - float(_recon_objectives[point].seen) > RECON_MEMORY_SECONDS or (_native_recon_sees(point, sources) and not seen.has(point)):
+			_recon_objectives.erase(point)
+
+
+func _native_wave_destination(attackers: Array[Node], fallback: Node2D) -> Vector2:
+	_refresh_native_recon()
+	var visible: Node2D = _native_choose_objective(attackers, fallback)
+	if visible != fallback:
+		return visible.world_position_2d()
+	var center := Vector2.ZERO
+	for unit in attackers:
+		center += unit.world_position_2d()
+	center /= float(maxi(1, attackers.size()))
+	var p = GameState.get_player(team)
+	var tactics: Dictionary = native_tactics_for(p.faction_id)
+	var best: Vector2 = fallback.world_position_2d()
+	var score: float = 80.0 * float(tactics.keep_weight) - center.distance_to(best) * 0.45
+	for point in _recon_objectives:
+		var entry: Dictionary = _recon_objectives[point]
+		var age: float = GameState.match_time - float(entry.seen)
+		if age < 0.0 or age > RECON_MEMORY_SECONDS:
+			continue
+		var value: float = 48.0
+		if entry.kind == "economy":
+			value = 72.0 * float(tactics.economy_weight)
+		elif entry.kind == "production":
+			value = 76.0 * float(tactics.production_weight)
+		var candidate: float = value - center.distance_to(point) * 0.45 + (1.0 - float(entry.hp_ratio)) * 12.0 - age * 0.22
+		if candidate > score:
+			score = candidate
+			best = point
+	return best
+
+
+func _native_is_scouting(unit: Node) -> bool:
+	return float(unit.get_meta("ai_scout_until", -1.0)) > GameState.match_time and unit.state == Unit.STATE_MOVE
+
+
+func _native_scout_destination(unit: Node) -> Vector2:
+	var at: Vector2 = unit.world_position_2d()
+	var center: Vector2i = _native_recon_cell(at)
+	var best: Vector2 = Vector2.INF
+	var score: float = INF
+	for y in range(-3, 4):
+		for x in range(-3, 4):
+			var cell: Vector2i = center + Vector2i(x, y)
+			if GameState.match_time - float(_recon_sectors.get(cell, -1000.0)) < RECON_MEMORY_SECONDS:
+				continue
+			var point: Vector2 = _native_recon_center(cell)
+			var distance: float = at.distance_to(point)
+			if distance < 8.0 or distance > 42.0 or distance >= score:
+				continue
+			if not NavSystem.grid.is_cell_walkable(NavSystem.grid.world_to_cell(point)):
+				continue
+			var path: Array[Vector2] = NavSystem.find_path_2d(at, point)
+			if path.is_empty() or not path[-1].is_equal_approx(point):
+				continue
+			best = point
+			score = distance
+	return best
+
+
+func _dispatch_native_scout() -> int:
+	if GameState.match_time < _next_scout_time or not is_instance_valid(_keep) or _native_base_threat() != null:
+		return 0
+	var p = GameState.get_player(team)
+	if p == null:
+		return 0
+	var available: Array[Node] = []
+	for unit in p.units:
+		if not _is_ai_unit(unit) or unit.dead or unit.can_build() or not unit.can_attack():
+			continue
+		if _native_is_scouting(unit):
+			return 0
+		if unit.state != Unit.STATE_IDLE or unit.holding_position or unit.patrol_active or _native_is_withdrawing(unit) or unit.has_meta("temporary_summon"):
+			continue
+		available.append(unit)
+	# Keep scouting optional: only borrow a surplus fighter from a ready army.
+	var comp: Array = []
+	for entry in wave_table_for_faction(p.faction_id):
+		if GameState.match_time >= float(entry.at):
+			comp = entry.comp
+	if comp.is_empty():
+		return 0
+	comp = difficulty_adjusted_wave_composition(comp, _difficulty_id())
+	var offensive: Array[Node] = _native_wave_attackers(available, comp, 1)
+	for need in comp:
+		var count: int = 0
+		for unit in offensive:
+			if unit.get_archetype() == need[0]:
+				count += 1
+		if count < int(need[1]):
+			return 0
+	for unit in available:
+		if offensive.has(unit) or unit.is_hero() or float(unit.hp) < float(unit.max_hp) * 0.65:
+			continue
+		var destination: Vector2 = _native_scout_destination(unit)
+		if not destination.is_finite():
+			continue
+		var result: Dictionary = CommandBus.submit_native_2d(&"move", team, [unit], null, destination)
+		if int(result.get("applied", 0)) > 0:
+			unit.set_meta("ai_scout_until", GameState.match_time + 30.0)
+			_next_scout_time = GameState.match_time + 45.0
+			return 1
+	_next_scout_time = GameState.match_time + 10.0
+	return 0
 
 
 func _native_is_withdrawing(unit: Node) -> bool:
