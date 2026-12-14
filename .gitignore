@@ -35,3 +35,6 @@ Thumbs.db
 # Local licensed asset pack
 /assets/tiny_swords_local/
 /Tiny Swords (Free Pack).zip
+
+# Optional local rendering profile
+/override.cfg

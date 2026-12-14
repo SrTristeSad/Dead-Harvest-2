@@ -1,0 +1,12 @@
+; Optional original 3D fallback and full lighting.
+; Copy this file to override.cfg in the project root, then reopen Godot.
+; Blender must be installed and configured if importing .blend files.
+[filesystem]
+import/blender/enabled=true
+
+[rendering]
+renderer/rendering_method="forward_plus"
+renderer/rendering_method.mobile="mobile"
+
+[rts2d]
+visuals/lightweight=false

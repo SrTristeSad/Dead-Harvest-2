@@ -18,7 +18,7 @@ config/name="Banners of the Eight"
 config/version="0.1.0"
 config/description="A tactical RTS set on the Continent of Calenmark."
 run/main_scene="res://scenes/main_menu.tscn"
-config/features=PackedStringArray("4.6", "Forward Plus")
+config/features=PackedStringArray("4.6", "GL Compatibility")
 config/icon="res://icon.png"
 
 [autoload]
@@ -43,6 +43,10 @@ window/size/viewport_width=2560
 window/size/viewport_height=1440
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
+
+[filesystem]
+
+import/blender/enabled=false
 
 [input]
 
@@ -142,5 +146,11 @@ faction_power_5={
 
 [rendering]
 
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
 textures/vram_compression/import_etc2_astc=true
 environment/defaults/default_clear_color=Color(0.1, 0.12, 0.16, 1)
+
+[rts2d]
+
+visuals/lightweight=true

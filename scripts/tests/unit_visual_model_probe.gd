@@ -50,7 +50,11 @@ func _ready() -> void:
 	for unit_id: StringName in expectations.keys():
 		await _expect_unit_model(unit_id, expectations[unit_id])
 
-	await _expect_dardanor_model_path()
+	if bool(ProjectSettings.get_setting("rts2d/visuals/lightweight", true)):
+		await _expect_unit_model(&"mason", [&"ToolHammer"])
+		await _expect_unit_model(&"lance_knight", [&"Mount"])
+	else:
+		await _expect_dardanor_model_path()
 
 	if not _failures.is_empty():
 		for failure: String in _failures:

@@ -186,6 +186,7 @@ var _visual_root: Node3D
 # capsule rig when no .blend exists for this faction/unit. Cache mirrors
 # Building._faction_model_cache.
 static var _unit_model_cache: Dictionary = {}
+const VisualProfile := preload("res://scripts/visual/visual_profile.gd")
 const TinySwordsUnit = preload("res://scripts/visual/tiny_swords_unit.gd")
 const TinySwordsHealFx = preload("res://scripts/visual/tiny_swords_heal_fx.gd")
 const TinySwordsFx := preload("res://scripts/visual/tiny_swords_combat_fx.gd")
@@ -395,6 +396,8 @@ func _setup_visuals() -> void:
 
 
 static func _unit_model_packed(faction_id: StringName, p_unit_id: StringName) -> PackedScene:
+	if not VisualProfile.imported_models_enabled():
+		return null
 	if faction_id == &"" or p_unit_id == &"":
 		return null
 	var key: String = "%s/%s" % [faction_id, p_unit_id]

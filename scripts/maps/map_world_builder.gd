@@ -25,6 +25,7 @@ const NAVMESH_AGENT_MAX_CLIMB := 0.4
 const TREE_BLOCKER_COLLISION_LAYER := 0b1000000
 
 const MapCatalogScript := preload("res://scripts/data/map_catalog.gd")
+const VisualProfile := preload("res://scripts/visual/visual_profile.gd")
 const TinySwordsTerrain := preload("res://scripts/visual/tiny_swords_terrain.gd")
 
 
@@ -142,14 +143,14 @@ static func _build_environment(parent: Node3D, map: Dictionary) -> Dictionary:
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-55, 35, 0)
 	sun.light_energy = 1.1
-	sun.shadow_enabled = true
+	sun.shadow_enabled = VisualProfile.shadows_enabled()
 	parent.add_child(sun)
 
 	var env_holder := WorldEnvironment.new()
 	var env := Environment.new()
 	# Try HDRI sky for this climate; fall back to colored background.
 	var hdri_path: String = _hdri_path_for_climate(climate)
-	if hdri_path != "" and ResourceLoader.exists(hdri_path):
+	if VisualProfile.hdr_sky_enabled() and hdri_path != "" and ResourceLoader.exists(hdri_path):
 		var hdri: Texture2D = load(hdri_path)
 		if hdri != null:
 			var sky := Sky.new()
@@ -167,7 +168,11 @@ static func _build_environment(parent: Node3D, map: Dictionary) -> Dictionary:
 		env.background_color = _color_from_hex(String(asset_set.get("sky_color", "#8caed1")))
 	env.ambient_light_energy = 0.5
 	env.ambient_light_color = _color_from_hex(String(asset_set.get("ambient_color", "#a7aaa8")))
-	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	if VisualProfile.lightweight():
+		env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+		env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+	else:
+		env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env_holder.environment = env
 	parent.add_child(env_holder)
 
@@ -198,7 +203,7 @@ static func _build_environment(parent: Node3D, map: Dictionary) -> Dictionary:
 	ground_mat.roughness = 1.0
 	# Climate-themed albedo texture, tiled every ~8 m so detail reads at RTS camera.
 	var ground_tex_path: String = _ground_texture_for_climate(climate)
-	if ground_tex_path != "" and ResourceLoader.exists(ground_tex_path):
+	if (not VisualProfile.lightweight() or TinySwordsTerrain.palette_for(climate) == 0) and ground_tex_path != "" and ResourceLoader.exists(ground_tex_path):
 		var ground_tex: Texture2D = load(ground_tex_path)
 		if ground_tex != null:
 			ground_mat.albedo_texture = ground_tex
@@ -862,9 +867,11 @@ static func _spawn_totem_post(parent: Node3D, obj: Dictionary) -> void:
 
 
 static func _spawn_glb_landmark(parent: Node3D, obj: Dictionary, glb_path: String, node_name: String) -> void:
-	var packed: PackedScene = load(glb_path)
+	var packed: PackedScene = null
+	if VisualProfile.imported_models_enabled() and ResourceLoader.exists(glb_path):
+		packed = load(glb_path) as PackedScene
 	if packed == null:
-		push_warning("%s not importable yet — open editor once to trigger import." % glb_path)
+		_spawn_lightweight_landmark(parent, obj, node_name)
 		return
 	var landmark: Node3D = packed.instantiate()
 	parent.add_child(landmark)
@@ -874,6 +881,35 @@ static func _spawn_glb_landmark(parent: Node3D, obj: Dictionary, glb_path: Strin
 	var s: float = float(obj.get("scale", 1.0))
 	if s != 1.0:
 		landmark.scale = Vector3.ONE * s
+
+
+static func _spawn_lightweight_landmark(parent: Node3D, obj: Dictionary, node_name: String) -> void:
+	# Decorative geometry only; no new collisions or navigation obstacles.
+	var root := Node3D.new()
+	root.name = node_name
+	parent.add_child(root)
+	root.global_position = _v3(obj.get("pos", [0, 0, 0]))
+	root.rotation.y = deg_to_rad(float(obj.get("rot_y", 0.0)))
+	root.scale = Vector3.ONE * maxf(float(obj.get("scale", 1.0)), 0.01)
+	root.set_meta("lightweight_landmark", true)
+	var stone := Color(0.56, 0.55, 0.49)
+	_landmark_box(root, Vector3(0, 0.25, 0), Vector3(5, 0.5, 4), stone.darkened(0.18))
+	_landmark_box(root, Vector3(0, 1.5, 0), Vector3(3.3, 2.5, 2.8), stone)
+	for side in [-1.0, 1.0]:
+		_landmark_box(root, Vector3(side * 2.0, 1.8, 0), Vector3(1.0, 3.2, 1.4), stone)
+		_landmark_box(root, Vector3(side * 2.0, 3.5, 0), Vector3(1.25, 0.35, 1.65), stone.lightened(0.15))
+	_landmark_box(root, Vector3(0, 1.0, 1.42), Vector3(0.8, 1.7, 0.08), Color(0.19, 0.16, 0.13))
+
+
+static func _landmark_box(parent: Node3D, at: Vector3, size: Vector3, tint: Color) -> void:
+	var instance := MeshInstance3D.new()
+	var mesh := BoxMesh.new()
+	mesh.size = size
+	instance.mesh = mesh
+	instance.position = at
+	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_set_albedo(instance, tint)
+	parent.add_child(instance)
 
 
 static func _spawn_tree(parent: Node3D, obj: Dictionary) -> void:

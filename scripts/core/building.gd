@@ -59,6 +59,7 @@ var has_rally: bool = false
 var _visual_root: Node3D
 var _visual_materials: Array[StandardMaterial3D] = []
 var _visual_base_colors: Array[Color] = []
+const VisualProfile := preload("res://scripts/visual/visual_profile.gd")
 const TinySwordsBuilding = preload("res://scripts/visual/tiny_swords_building.gd")
 const TinySwordsFx := preload("res://scripts/visual/tiny_swords_combat_fx.gd")
 var _tiny_building: Sprite3D = null
@@ -78,6 +79,8 @@ static var _faction_model_cache: Dictionary = {}
 
 
 static func _faction_model_packed(faction_id: StringName, visual_id: StringName) -> PackedScene:
+	if not VisualProfile.imported_models_enabled():
+		return null
 	if faction_id == &"" or visual_id == &"":
 		return null
 	var key: String = "%s/%s" % [faction_id, visual_id]

@@ -7,6 +7,7 @@ on:
       - 'scripts/**'
       - 'scenes/**'
       - 'project.godot'
+      - 'tools/**'
       - '.github/workflows/validate-godot.yml'
 permissions:
   contents: read
@@ -26,16 +27,6 @@ jobs:
           curl -fsSL --retry 3 -o /tmp/godot.zip "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
           unzip -q /tmp/godot.zip -d /tmp/godot
           mv "/tmp/godot/Godot_v${GODOT_VERSION}-stable_linux.x86_64" /tmp/godot/godot
-      - name: Install Blender for upstream models
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq blender
-          mkdir -p ~/.config/godot
-          cat > ~/.config/godot/editor_settings-4.6.tres <<'EOF'
-          [gd_resource type="EditorSettings" format=3]
-          [resource]
-          filesystem/import/blender/blender_path = "/usr/bin/blender"
-          EOF
       - name: Import and compile
         shell: bash
         run: |
@@ -68,3 +59,9 @@ jobs:
           set -euo pipefail
           timeout 120 /tmp/godot/godot --headless --path . --scene res://scenes/tests/rts2d_visual_catalog_probe.tscn 2>&1 | tee /tmp/visualcatalog.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Failed to load script' /tmp/visualcatalog.log; then exit 1; fi
+      - name: Run lightweight fallback probe
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 120 /tmp/godot/godot --headless --path . --scene res://scenes/tests/rts2d_lightweight_probe.tscn 2>&1 | tee /tmp/lightweight.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Failed to load script' /tmp/lightweight.log; then exit 1; fi

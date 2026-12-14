@@ -4,4 +4,12 @@ Projeto de estratégia em tempo real baseado em [Banners of the Eight](https://g
 
 Objetivo: preservar a simulação, economia, IA, combate, heróis e facções; adaptar a apresentação para sprites 2D, inicialmente sobre a simulação 3D. O Tiny Swords será integrado separadamente, após conferência da licença e dos arquivos.
 
-Estado: base original importada; adaptadores de unidades, construções, câmera e terreno em desenvolvimento. Os sprites Tiny Swords devem ser importados localmente com PREPARAR_2D.bat. A execução no Godot ainda precisa ser validada.
+Estado: base original importada; adaptadores de unidades, construções, câmera, terreno, HUD e efeitos em desenvolvimento. As revisões até 0.0.7 passaram nas verificações automatizadas; renderização com os sprites locais ainda pendente.
+
+## Executar no Windows
+
+1. Clone o repositório e abra a pasta.
+2. Arraste o ZIP original Tiny Swords (Free Pack) sobre `PREPARAR_2D.bat` (requer Python 3).
+3. Abra `project.godot` no Godot 4.6.2 e pressione F6 na cena desejada ou F5 para o jogo.
+
+O perfil padrão usa Compatibility (OpenGL), não importa Blender e evita HDRI/sombras dinâmicas no mapa. Os 73 modelos originais permanecem versionados; unidades e edifícios sem sprite usam a geometria procedural existente. Para recuperar o modo de renderização original, copie `tools/full_visuals.override.cfg.example` para `override.cfg` na raiz e reabra o editor com Blender configurado. Esse modo opcional mantém os sprites instalados e reativa os modelos importados de fallback. Nenhum benchmark de FPS foi realizado.
