@@ -312,19 +312,26 @@ func _build_ground_patches(map: Dictionary) -> void:
 		var points := PackedVector2Array([Vector2.ZERO])
 		var colors := PackedColorArray([Color(color, 0.72)])
 		var triangles: Array[PackedInt32Array] = []
-		var segments: int = 32
-		for ring in range(2):
+		var segments: int = 48
+		var phase: float = float(posmod(patch_index * 17 + int(map.get("seed", 0)), 97)) * TAU / 97.0
+		var factors := [0.38, 0.68, 0.86, 1.0]
+		var opacity := [0.70, 0.56, 0.24, 0.0]
+		for ring in range(factors.size()):
 			for i in range(segments):
 				var angle: float = TAU * float(i) / float(segments)
-				var edge: float = 1.0 + 0.07 * sin(angle * 5.0) + 0.035 * cos(angle * 9.0)
-				var factor: float = 0.73 if ring == 0 else 1.0
+				var edge: float = 1.0 + 0.06 * sin(angle * 3.0 + phase) + 0.045 * sin(angle * 7.0 - phase) + 0.025 * cos(angle * 11.0 + phase)
+				var factor: float = float(factors[ring])
+				var shade: Color = color.lerp(color.lightened(0.08), 0.5 + 0.5 * sin(angle * 3.0 + phase))
 				points.append(Vector2(cos(angle), sin(angle)) * radius * edge * factor)
-				colors.append(Color(color, 0.62 if ring == 0 else 0.0))
+				colors.append(Color(shade, float(opacity[ring])))
 		for i in range(segments):
 			var next: int = (i + 1) % segments
 			triangles.append(PackedInt32Array([0, 1 + i, 1 + next]))
-			triangles.append(PackedInt32Array([1 + i, 1 + segments + i, 1 + segments + next]))
-			triangles.append(PackedInt32Array([1 + i, 1 + segments + next, 1 + next]))
+			for ring in range(factors.size() - 1):
+				var inner: int = 1 + ring * segments
+				var outer: int = inner + segments
+				triangles.append(PackedInt32Array([inner+i, outer+i, outer+next]))
+				triangles.append(PackedInt32Array([inner+i, outer+next, inner+next]))
 		shape.polygon = points
 		shape.vertex_colors = colors
 		shape.polygons = triangles
