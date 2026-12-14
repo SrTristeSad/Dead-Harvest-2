@@ -12,12 +12,19 @@ func _run() -> void:
 	MapSession.native_skirmish = true
 	var setup = load("res://scenes/skirmish_setup.tscn").instantiate()
 	add_child(setup)
-	_expect(setup._engine_button.text == "2D nativo", "Native setup selected")
+	_expect(setup._engine_button.text == "2D nativo" and setup._engine_button.disabled, "Native setup locked")
 	_expect(setup._mp_mode_button.disabled, "LAN disabled for native")
 	setup._toggle_match_engine()
-	_expect(not MapSession.native_skirmish and not setup._mp_mode_button.disabled and MapSession.tactical_scene_path() == "res://scenes/game.tscn", "Legacy engine remains accessible")
-	setup._toggle_match_engine()
-	_expect(MapSession.native_skirmish and MapSession.tactical_scene_path() == "res://scenes/game_2d.tscn", "Native loading destination")
+	_expect(MapSession.native_skirmish and setup._mp_mode_button.disabled and MapSession.tactical_scene_path() == "res://scenes/game_2d.tscn", "Legacy engine cannot be selected from alpha setup")
+	var old_preset := ConfigFile.new()
+	old_preset.set_value("skirmish", "native_2d", false)
+	old_preset.set_value("skirmish", "match_mode", "lan_host")
+	var preset_path: String = "user://alpha_legacy_preset_probe.cfg"
+	_expect(old_preset.save(preset_path) == OK, "Legacy preset fixture saved")
+	_expect(setup._load_preset_from_path(preset_path).ok, "Legacy preset imports compatible preferences")
+	_expect(MapSession.native_skirmish and setup._engine_button.disabled and setup._mp_mode_button.disabled, "Legacy preset cannot reactivate 3D or LAN")
+	DirAccess.remove_absolute(preset_path)
+	_expect(MapSession.tactical_scene_path() == "res://scenes/game_2d.tscn", "Native loading destination")
 	var maps: Array = Catalog.skirmish_ui_maps()
 	_expect(maps.size() == 8, "Eight original skirmish maps")
 	var last_snapshot: Dictionary = {}
