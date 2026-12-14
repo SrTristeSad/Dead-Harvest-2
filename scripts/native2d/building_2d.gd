@@ -410,31 +410,40 @@ func _prune_harvesters() -> void:
 		if "state" in worker and bool(worker.get("dead")):
 			_assigned_harvesters.remove_at(i)
 
-func can_enqueue_unit(uid: StringName) -> bool:
+func training_block_reason(uid: StringName) -> String:
 	uid = FactionDB.normalize_unit_id(uid)
-	if dead or under_construction or upgrading_producer or researching_tech:
-		return false
+	if dead:
+		return "Construção destruída"
+	if under_construction:
+		return "Construção em andamento"
+	if upgrading_producer or researching_tech:
+		return "Produção temporariamente ocupada"
 	if data.kind != FactionDB.KIND_PRODUCER and data.kind != FactionDB.KIND_KEEP:
-		return false
-	var udata := FactionDB.unit(uid)
+		return "Não é um produtor"
+	var udata: Dictionary = FactionDB.unit(uid)
 	if udata.is_empty():
-		return false
+		return "Unidade desconhecida"
 	var p = GameState.get_player(team)
 	if p == null:
-		return false
+		return "Jogador indisponível"
 	var options: Array[StringName] = FactionDB.producer_units(p.faction_id, building_id)
 	if not options.has(uid):
-		return false
+		return "Unidade indisponível neste produtor"
 	if not FactionDB.unit_unlocked(team, uid):
-		return false
+		return "Requisitos ainda não atendidos"
 	if udata.archetype == FactionDB.ARCH_HERO and GameState.native_hero_owned_or_pending(team, uid):
-		return false
+		return "Herói já vivo, na fila ou aguardando retorno"
 	var batch_count: int = FactionDB.unit_train_batch_count(uid)
 	var train_cost: int = FactionDB.unit_train_cost(uid)
-	# Cap queue size
 	if queue.size() + batch_count > 8:
-		return false
-	return GameState.can_afford(team, train_cost)
+		return "Fila sem espaço para %d unidade(s)" % batch_count
+	if not GameState.can_afford(team, train_cost):
+		return "Ouro insuficiente (faltam %d)" % maxi(0, train_cost - p.gold)
+	return ""
+
+
+func can_enqueue_unit(uid: StringName) -> bool:
+	return training_block_reason(uid).is_empty()
 
 
 func enqueue_unit(uid: StringName) -> bool:
