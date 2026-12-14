@@ -1778,6 +1778,16 @@ func spawn_combat_value_2d(actor: Node2D, amount: int, healing: bool) -> void:
 		label.queue_free())
 
 
+static func projectile_kind_2d(id: StringName) -> StringName:
+	match id:
+		&"pyre_lobber": return &"fire"
+		&"axe_caster": return &"axe"
+		&"stone_thrower": return &"stone"
+		&"bone_slinger": return &"bone"
+		&"crank_bowyer": return &"bolt"
+	return &"arrow"
+
+
 func spawn_combat_fx_2d(source: Node2D, victim: Node2D, ranged: bool, tint: Color) -> void:
 	# Presentation only: damage already resolves through the simulation.
 	if DisplayServer.get_name().to_lower() == "headless" or not combat_fx_visible_2d(source, victim):
@@ -1792,6 +1802,15 @@ func spawn_combat_fx_2d(source: Node2D, victim: Node2D, ranged: bool, tint: Colo
 		add_child(layer)
 	if layer.get_child_count() >= 96:
 		return
+	var kind: StringName = &"arrow"
+	if ranged:
+		kind = projectile_kind_2d(StringName(source.get("unit_id")))
+		match kind:
+			&"fire": tint = Color("#ff9b48")
+			&"axe": tint = Color("#b8d0df")
+			&"stone": tint = Color("#b7a58e")
+			&"bone": tint = Color("#e8d9af")
+			&"bolt": tint = Color("#d8bc77")
 	var start: Vector2 = to_local(source.global_position) + Vector2(0, -18)
 	var end: Vector2 = to_local(victim.global_position) + Vector2(0, -18)
 	var root := Node2D.new()
@@ -1833,12 +1852,34 @@ func spawn_combat_fx_2d(source: Node2D, victim: Node2D, ranged: bool, tint: Colo
 		core.width = 3.0
 		core.default_color = tint.lightened(0.35)
 		shot.add_child(core)
-		var flight: float = clampf(start.distance_to(end) / 1000.0, 0.08, 0.35)
-		var rise: float = minf(24.0,start.distance_to(end)*0.08)
+		match kind:
+			&"fire", &"stone":
+				core.hide()
+				var orb := Polygon2D.new()
+				var vertices := PackedVector2Array()
+				for j in range(10):
+					vertices.append(Vector2.from_angle(float(j)*TAU/10.0)* (6.0 if kind == &"fire" else 4.5))
+				orb.polygon = vertices
+				orb.color = tint
+				shot.add_child(orb)
+			&"axe":
+				core.default_color = Color("#806044")
+				var blade := Polygon2D.new()
+				blade.polygon = PackedVector2Array([Vector2(-2,-2),Vector2(-5,-8),Vector2(5,-8),Vector2(7,-2)])
+				blade.color = tint
+				shot.add_child(blade)
+			_:
+				var head := Polygon2D.new()
+				head.polygon = PackedVector2Array([Vector2(7,0),Vector2(0,-3),Vector2(0,3)])
+				head.color = tint.lightened(0.35)
+				shot.add_child(head)
+		var speed: float = 650.0 if kind in [&"fire", &"axe", &"stone"] else 1200.0
+		var flight: float = clampf(start.distance_to(end) / speed, 0.08, 0.45)
+		var rise: float = minf(38.0,start.distance_to(end)*0.18) if kind in [&"fire", &"axe", &"stone"] else minf(16.0,start.distance_to(end)*0.05)
 		tween.tween_method(func(t: float):
 			shot.position = start.lerp(end,t) + Vector2(0,-sin(t*PI)*rise)
 			var tangent: Vector2 = end-start + Vector2(0,-cos(t*PI)*PI*rise)
-			shot.rotation = tangent.angle()
+			shot.rotation = t * TAU * 2.0 if kind == &"axe" else tangent.angle()
 		,0.0,1.0,flight)
 		tween.tween_callback(shot.hide)
 		tween.tween_callback(impact.show)
