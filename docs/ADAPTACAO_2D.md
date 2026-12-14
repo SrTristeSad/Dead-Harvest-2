@@ -40,3 +40,7 @@ O patch `tools/apply_rts2d_world.py` acrescenta sprites billboard de castelo, qu
 ## 0.0.3 — Cenário
 
 Base upstream importada com sucesso pelo GitHub Actions. O adaptador `scripts/visual/tiny_swords_terrain.gd` usa uma região opaca de 64x64 do tileset verde, quatro variantes animadas de árvore e arbusto e quatro pedras. A escolha por posição não consome RNG. Apenas a aparência é substituída; a geometria física, obstáculos, grupos e regrowth são preservados. Climas sem cobertura, palmeiras, pinheiros, água e outros props mantêm o visual anterior. Os caminhos, dimensões e regiões foram conferidos no ZIP original. Teste de execução no Godot pendente.
+
+## 0.0.4 — Lanceiros e trabalho
+
+Sprites de lanceiros a pe nos quatro IDs cuja representacao upstream usa lanca; ataques em cinco direcoes com espelhamento. Cavalaria preservada. Trabalhadores exibem picareta na coleta de ouro e carga no retorno. Agua recebe textura do pacote, sem alterar a geometria do lago. O BAT deixa de reaplicar patches antigos porque o codigo esta integrado na main. Monges e herois continuam pendentes para preservar seus papeis originais. Validacao visual e execucao com assets locais pendentes.

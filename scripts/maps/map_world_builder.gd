@@ -632,6 +632,8 @@ static func _spawn_water_pool(parent: Node3D, obj: Dictionary) -> void:
 	pm.height = 0.05
 	pool.mesh = pm
 	_set_albedo(pool, Color(0.20, 0.42, 0.58), 0.15)
+	if TinySwordsTerrain.enabled():
+		TinySwordsTerrain.apply_water(pool, s)
 	body.add_child(pool)
 
 

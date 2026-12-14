@@ -109,3 +109,22 @@ static func replace_meshes(body: Node3D, sprite: Node3D) -> void:
 		if child is MeshInstance3D:
 			child.hide()
 	body.add_child(sprite)
+
+
+static func water_texture() -> Texture2D:
+	var path: String = ROOT + "Tileset/Water Background color.png"
+	if not ResourceLoader.exists(path):
+		return null
+	return load(path) as Texture2D
+
+static func apply_water(mesh: MeshInstance3D, scale: float) -> void:
+	var tex: Texture2D = water_texture()
+	if tex == null:
+		return
+	var material := StandardMaterial3D.new()
+	material.albedo_texture = tex
+	material.albedo_color = Color.WHITE
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	material.uv1_scale = Vector3(maxf(scale * 3.0, 1.0), maxf(scale * 3.0, 1.0), 1.0)
+	mesh.material_override = material

@@ -6,11 +6,27 @@ const ROLES := {
 	"warrior": ["Warrior/Warrior_Idle.png", "Warrior/Warrior_Run.png", "Warrior/Warrior_Attack1.png"],
 	"archer": ["Archer/Archer_Idle.png", "Archer/Archer_Run.png", "Archer/Archer_Shoot.png"],
 }
+const LANCER := {
+	"idle": "Lancer/Lancer_Idle.png",
+	"walk": "Lancer/Lancer_Run.png",
+	"attack": "Lancer/Lancer_Right_Attack.png",
+	"attack_up": "Lancer/Lancer_Up_Attack.png",
+	"attack_up_right": "Lancer/Lancer_UpRight_Attack.png",
+	"attack_down": "Lancer/Lancer_Down_Attack.png",
+	"attack_down_right": "Lancer/Lancer_DownRight_Attack.png",
+}
+const PAWN_EXTRA := {
+	"idle_gold": "Pawn/Pawn_Idle Gold.png",
+	"walk_gold": "Pawn/Pawn_Run Gold.png",
+	"idle_pickaxe": "Pawn/Pawn_Idle Pickaxe.png",
+	"walk_pickaxe": "Pawn/Pawn_Run Pickaxe.png",
+	"attack_pickaxe": "Pawn/Pawn_Interact Pickaxe.png",
+}
 const ANIMS := ["idle", "walk", "attack"]
 static var _cache: Dictionary = {}
 
 static func make(role: String, team: int) -> AnimatedSprite3D:
-	if not ROLES.has(role) or not [1, 2].has(team):
+	if (not ROLES.has(role) and role != "lancer") or not [1, 2].has(team):
 		return null
 	var color_name: String = "Blue" if team == 1 else "Red"
 	var key: String = color_name + "/" + role
@@ -18,22 +34,31 @@ static func make(role: String, team: int) -> AnimatedSprite3D:
 	if frames == null:
 		frames = SpriteFrames.new()
 		frames.remove_animation(&"default")
-		var paths: Array = ROLES[role]
-		for i in range(ANIMS.size()):
-			var path: String = ROOT + color_name + " Units/" + String(paths[i])
-			if not ResourceLoader.exists(path):
-				return null
-			var sheet: Texture2D = load(path) as Texture2D
-			if sheet == null or sheet.get_height() != 192 or sheet.get_width() % 192 != 0:
-				return null
-			var anim: StringName = StringName(ANIMS[i])
+		var paths: Dictionary = {}
+		var frame_size: int = 320 if role == "lancer" else 192
+		if role == "lancer":
+			paths = LANCER.duplicate()
+		else:
+			var base_paths: Array = ROLES[role]
+			for i in range(ANIMS.size()):
+				paths[ANIMS[i]] = base_paths[i]
+			if role == "pawn":
+				paths.merge(PAWN_EXTRA)
+		for logical in paths:
+			var path: String = ROOT + color_name + " Units/" + String(paths[logical])
+			var anim: StringName = StringName(logical)
+			var sheet: Texture2D = load(path) as Texture2D if ResourceLoader.exists(path) else null
+			if sheet == null or sheet.get_height() != frame_size or sheet.get_width() % frame_size != 0:
+				if ANIMS.has(logical):
+					return null
+				continue
 			frames.add_animation(anim)
 			frames.set_animation_speed(anim, 10.0)
-			frames.set_animation_loop(anim, anim != &"attack")
-			for x in range(0, sheet.get_width(), 192):
+			frames.set_animation_loop(anim, not String(logical).begins_with("attack"))
+			for x in range(0, sheet.get_width(), frame_size):
 				var atlas := AtlasTexture.new()
 				atlas.atlas = sheet
-				atlas.region = Rect2(x, 0, 192, 192)
+				atlas.region = Rect2(x, 0, frame_size, frame_size)
 				atlas.filter_clip = true
 				frames.add_frame(anim, atlas)
 		_cache[key] = frames
@@ -45,5 +70,10 @@ static func make(role: String, team: int) -> AnimatedSprite3D:
 	sprite.shaded = false
 	sprite.pixel_size = 0.022
 	sprite.position.y = 0.9
+	# Lancer sheets are larger but share approximately the same body scale.
+	if role == "lancer":
+		sprite.offset.y = 64.0
+	sprite.set_meta("tiny_role", role)
+	sprite.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
 	sprite.play(&"idle")
 	return sprite

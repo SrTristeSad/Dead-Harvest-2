@@ -382,6 +382,8 @@ func _setup_visuals() -> void:
 			FactionDB.ARCH_BUILDER: role = "pawn"
 			FactionDB.ARCH_MELEE: role = "warrior"
 			FactionDB.ARCH_RANGED: role = "archer"
+		if role == "warrior" and unit_id in [&"pit_reaver", &"berserkskin", &"hammerwright", &"tooth_and_claw"]:
+			role = "lancer"
 		if not bool(data.get("mounted_visual", false)):
 			_tiny_sprite = TinySwordsUnit.make(role, team)
 		if _tiny_sprite != null:
@@ -470,6 +472,27 @@ static func _headless() -> bool:
 func _play_model_anim(logical: String, lock_seconds: float = 0.0) -> void:
 	if _tiny_sprite != null:
 		var anim: StringName = StringName(logical)
+		var role: String = String(_tiny_sprite.get_meta("tiny_role", ""))
+		if role == "pawn" and state == STATE_HARVEST:
+			if _harvest_returning and _harvest_cargo > 0 and logical in ["idle", "walk"]:
+				anim = StringName(logical + "_gold")
+			elif not _harvest_returning:
+				anim = StringName(logical + "_pickaxe")
+		elif role == "lancer" and logical == "attack":
+			var camera: Camera3D = get_viewport().get_camera_3d()
+			if camera != null:
+				var direction: Vector3 = global_transform.basis.z
+				if is_instance_valid(target) and target is Node3D:
+					direction = (target.global_position - global_position).normalized()
+				var side: float = direction.dot(camera.global_transform.basis.x)
+				var vertical: float = direction.dot(camera.global_transform.basis.y)
+				if absf(side) < absf(vertical) * 0.42:
+					anim = &"attack_up" if vertical > 0.0 else &"attack_down"
+				elif absf(vertical) > absf(side) * 0.5:
+					anim = &"attack_up_right" if vertical > 0.0 else &"attack_down_right"
+				_tiny_sprite.flip_h = side < 0.0
+		if not _tiny_sprite.sprite_frames.has_animation(anim):
+			anim = StringName(logical)
 		if _tiny_sprite.sprite_frames.has_animation(anim):
 			if _tiny_sprite.animation != anim or not _tiny_sprite.is_playing():
 				_tiny_sprite.play(anim)
@@ -493,12 +516,12 @@ func _tick_model_anim() -> void:
 		if camera != null:
 			var facing: Vector3 = global_transform.basis.z
 			var side: float = facing.dot(camera.global_transform.basis.x)
-			if absf(side) > 0.05:
+			if absf(side) > 0.05 and not (String(_tiny_sprite.animation).begins_with("attack") and _tiny_sprite.is_playing()):
 				_tiny_sprite.flip_h = side < 0.0
 		if GameState.match_time >= _anim_locked_until:
 			if _is_actively_working():
 				_play_model_anim("attack")
-			elif _tiny_sprite.animation != &"attack" or not _tiny_sprite.is_playing():
+			elif not String(_tiny_sprite.animation).begins_with("attack") or not _tiny_sprite.is_playing():
 				_play_model_anim("walk" if velocity.length() > 0.4 else "idle")
 		return
 	# Presentation only — never touches simulation state.
@@ -801,7 +824,7 @@ func _is_actively_working() -> bool:
 		if harvest_source != null:
 			var to_source: Vector3 = harvest_source.global_position - global_position
 			to_source.y = 0.0
-			if to_source.length() <= HARVEST_RANGE:
+			if to_source.length() <= HARVEST_RANGE + _building_edge_radius(harvest_source):
 				return true
 	return false
 
