@@ -61,6 +61,8 @@ var _discovered_hosts: Array = []
 
 
 func _ready() -> void:
+	MapSession.native_skirmish = true
+	_match_mode = MATCH_MODE_AI
 	_maps = MapCatalogScript.skirmish_ui_maps()
 	_faction_order = FactionCatalogScript.faction_ids()
 	_factions = FactionCatalogScript.faction_ui_map()
@@ -1082,8 +1084,8 @@ func _set_match_mode(mode: StringName) -> void:
 
 func _update_multiplayer_controls() -> void:
 	if is_instance_valid(_engine_button):
-		_engine_button.text = "2D nativo" if MapSession.native_skirmish else "3D legado"
-		_engine_button.disabled = _starting_match
+		_engine_button.text = "2D nativo"
+		_engine_button.disabled = true
 	if is_instance_valid(_resume_button):
 		_resume_button.visible = MapSession.native_skirmish
 		_resume_button.disabled = _starting_match
@@ -1243,34 +1245,11 @@ func _on_back() -> void:
 func _on_muster() -> void:
 	if _starting_match:
 		return
-	if MapSession.native_skirmish:
-		var check: Dictionary = _prepare_native_match()
-		if not check.ok:
-			_set_footer_status(String(check.error), true)
-			return
-		_start_loading_scene()
+	var check: Dictionary = _prepare_native_match()
+	if not check.ok:
+		_set_footer_status(String(check.error), true)
 		return
-	var m: Dictionary = _maps[_selected_map_index]
-	var path: String = _selected_map_path()
-	var map_name: String = String(m.get("name", path.get_file().get_basename()))
-	MapSession.select_builtin(path)
-	MapSession.select_factions(_player_faction_id, _foe_faction_id)
-	MapSession.select_ai_difficulty(_ai_difficulty)
-	var result: Dictionary = _prepare_multiplayer_state(path, map_name)
-	if not bool(result.get("ok", false)):
-		if _mp_status_label != null:
-			_mp_status_label.text = String(result.get("errors", []))
-			_mp_status_label.add_theme_color_override("font_color", COL_EMBER)
-		return
-	if _match_mode == MATCH_MODE_AI:
-		_start_loading_scene()
-		return
-	MultiplayerState.set_local_ready(true)
-	_update_multiplayer_controls()
-	if MultiplayerState.start_allowed():
-		_start_loading_scene()
-	elif _mp_status_label != null:
-		_mp_status_label.text = _multiplayer_status_text()
+	_start_loading_scene()
 
 
 func _prepare_multiplayer_state(path: String, map_name: String = "") -> Dictionary:
@@ -1441,8 +1420,9 @@ func _load_preset_from_path(path: String) -> Dictionary:
 	_ai_difficulty = MapSession.normalize_ai_difficulty(config.get_value(SKIRMISH_PRESET_SECTION, "ai_difficulty", String(_ai_difficulty)))
 	if _difficulty_value_label != null:
 		_difficulty_value_label.text = _difficulty_display(_ai_difficulty)
-	MapSession.native_skirmish = bool(config.get_value(SKIRMISH_PRESET_SECTION, "native_2d", MapSession.native_skirmish))
-	_match_mode = MATCH_MODE_AI if MapSession.native_skirmish else _normalize_match_mode(config.get_value(SKIRMISH_PRESET_SECTION, "match_mode", _match_mode))
+	# Older presets cannot restore the legacy renderer or LAN mode.
+	MapSession.native_skirmish = true
+	_match_mode = MATCH_MODE_AI
 	_mp_address = String(config.get_value(SKIRMISH_PRESET_SECTION, "mp_address", _mp_address)).strip_edges()
 	if _mp_address == "":
 		_mp_address = "127.0.0.1"
@@ -1745,14 +1725,10 @@ class _Banner:
 
 
 func _toggle_match_engine() -> void:
-	if _starting_match:
-		return
-	MapSession.native_skirmish = not MapSession.native_skirmish
-	if MapSession.native_skirmish:
-		_match_mode = MATCH_MODE_AI
-		LobbyDiscovery.stop_all()
+	MapSession.native_skirmish = true
+	_match_mode = MATCH_MODE_AI
+	LobbyDiscovery.stop_all()
 	_update_multiplayer_controls()
-	_repaint_combatants()
 
 
 func _prepare_native_match() -> Dictionary:
