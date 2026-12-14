@@ -558,6 +558,8 @@ func _best_harvest_source_for(unit_node: Node, sources: Array) -> Node:
 			continue
 		if not source.has_method("can_accept_harvester") or not source.can_accept_harvester(unit_node):
 			continue
+		if native_2d and not _native_harvest_site_safe(source):
+			continue
 		var load: int = int(source.call("active_harvester_count")) if source.has_method("active_harvester_count") else 0
 		var d: float = _planar_position(source).distance_to(_planar_position(unit_node))
 		if load < best_load or (load == best_load and d < best_d):
@@ -1235,6 +1237,21 @@ func _native_outpost_is_protected(tower: Node) -> bool:
 		if is_instance_valid(foe) and not foe.dead and foe.can_attack() and _native_recon_sees(foe.world_position_2d(), sources) and foe.world_position_2d().distance_to(at) < 16.0:
 			return false
 	return true
+
+
+func _native_harvest_site_safe(source: Node) -> bool:
+	if not is_instance_valid(_keep):
+		return false
+	var at: Vector2 = source.world_position_2d()
+	if at.distance_to(_keep.world_position_2d()) < OUTPOST_MIN_DISTANCE - OUTPOST_DEVELOPMENT_RADIUS:
+		return true
+	# A farm associated with a forward tower needs its protective garrison.
+	# Leave ordinary rear-area sources alone.
+	for tower in _native_forward_towers():
+		if tower.world_position_2d().distance_to(at) <= OUTPOST_DEVELOPMENT_RADIUS:
+			return _native_outpost_is_protected(tower)
+	# Remote sources outside the established home area need protection.
+	return at.distance_to(_keep.world_position_2d()) < OUTPOST_MIN_DISTANCE
 
 
 func _native_outpost_building_count(site: Vector2, id: StringName, finished_only: bool = false) -> int:
