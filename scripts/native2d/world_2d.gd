@@ -19,6 +19,10 @@ const BlockerBody := preload("res://scripts/native2d/temporary_blocker_2d.gd")
 const NativeSave := preload("res://scripts/native2d/native_match_save.gd")
 const MinimapBody := preload("res://scripts/native2d/minimap_2d.gd")
 const SpatialIndex := preload("res://scripts/native2d/unit_spatial_index.gd")
+const RecruitArt := preload("res://scripts/visual/tiny_swords_unit.gd")
+const RecruitMounted := preload("res://scripts/visual/original_mounted_pixel_art.gd")
+const RecruitFaction := preload("res://scripts/data/faction_catalog.gd")
+var _recruit_icons: Dictionary = {}
 var minimap: Control
 var unit_index = SpatialIndex.new()
 var _unit_index_frame: int = -1
@@ -855,13 +859,81 @@ func _refresh_commands() -> void:
 				else:
 					_add_action("%s\n%d ouro" % [research.get("display_name", tech_id), FactionDB.research_cost(tech_id)], _research_selected.bind(tech_id), false, &"research", tech_id)
 			for id in FactionDB.producer_units(p.faction_id, building.building_id):
-				var spec: Dictionary = FactionDB.unit(id)
-				_add_action("%s\n%d ouro" % [spec.get("display_name", id), FactionDB.unit_train_cost(id)], _train_selected.bind(id), false, &"train", id)
+				_add_recruit_action(id, building)
 	elif not Selection.units.is_empty():
 		_add_action("Ataque-mover", _start_attack_move)
 		_add_action("Manter posição (H)", _hold_selected)
 		_add_action("Patrulhar (P)", _start_patrol)
 		_add_action("Parar", _stop_selected)
+
+
+func _recruit_caption(id: StringName) -> String:
+	var spec: Dictionary = FactionDB.unit(id)
+	var batch: int = FactionDB.unit_train_batch_count(id)
+	return "%s%s\n%d ouro · %.0fs" % [spec.get("display_name", id), " ×%d" % batch if batch > 1 else "", FactionDB.unit_train_cost(id), float(spec.get("train_time", 0.0)) * batch]
+
+
+func _recruit_tooltip(id: StringName, building: Node) -> String:
+	var spec: Dictionary = FactionDB.unit(id)
+	var batch: int = FactionDB.unit_train_batch_count(id)
+	var role_names := {&"builder": "Trabalhador", &"melee": "Infantaria", &"ranged": "Ataque à distância", &"cavalry": "Cavalaria", &"hero": "Herói"}
+	var lines: Array[String] = [str(spec.get("display_name", id)), str(role_names.get(spec.get("archetype", &""), "Unidade")), "%d ouro · %d unidade(s) · %.1fs por unidade" % [FactionDB.unit_train_cost(id), batch, float(spec.get("train_time", 0.0))], "Vida: %d | Dano: %d | Alcance: %.1f" % [int(spec.get("hp", 0)), int(spec.get("damage", 0)), float(spec.get("attack_range", 0.0))], "Velocidade: %.1f | Intervalo de ataque: %.1fs" % [float(spec.get("move_speed", 0.0)), float(spec.get("attack_cooldown", 0.0))]]
+	var req: StringName = spec.get("requires", &"")
+	if req != &"":
+		lines.append("Requer: %s" % FactionDB.building(req).get("display_name", req))
+	if int(spec.get("requires_towers", 0)) > 0:
+		lines.append("Requer %d torre(s) concluída(s)" % int(spec.requires_towers))
+	if int(spec.get("requires_tier3_towers", 0)) > 0:
+		lines.append("Requer %d torre(s) de nível III" % int(spec.requires_tier3_towers))
+	var reason: String = building.training_block_reason(id)
+	lines.append("Disponível para recrutar" if reason.is_empty() else reason)
+	return "\n".join(lines)
+
+
+func _recruit_icon(id: StringName, team: int) -> Texture2D:
+	var key: String = "%d:%s" % [team, id]
+	if _recruit_icons.has(key):
+		return _recruit_icons[key]
+	var spec: Dictionary = FactionDB.unit(id)
+	var archetype: StringName = spec.get("archetype", &"")
+	var role: String = RecruitArt.role_for(id, archetype, bool(spec.get("mounted_visual", false)))
+	var frames: SpriteFrames
+	if role in ["mounted", "mounted_archer"]:
+		frames = RecruitMounted.frames_for(id, team, role == "mounted_archer", archetype == &"hero")
+	else:
+		frames = RecruitArt.frames_for(role, team)
+	var icon: Texture2D
+	if frames != null and frames.has_animation(&"idle") and frames.get_frame_count(&"idle") > 0:
+		icon = frames.get_frame_texture(&"idle", 0)
+	else:
+		# Small original role glyphs, using canonical faction colors.
+		var faction: Dictionary = RecruitFaction.faction(spec.get("faction", &""))
+		var field: String = str(faction.get("field", "#667780"))
+		var charge: String = str(faction.get("charge", "#d9c6a3"))
+		var shape: String
+		match archetype:
+			&"builder": shape = '<path d="M18 49 L42 17 M26 17 H51 V27 H26 Z" fill="none" stroke="%s" stroke-width="7"/>' % charge
+			&"ranged": shape = '<path d="M25 10 Q58 32 25 54 M25 10 V54 M16 32 H49" fill="none" stroke="%s" stroke-width="4"/>' % charge
+			&"cavalry": shape = '<path d="M14 49 L23 24 L42 11 L48 29 L39 38 L51 49 Z" fill="%s"/>' % charge
+			&"hero": shape = '<path d="M12 23 L23 35 L32 12 L41 35 L52 23 L46 49 H18 Z" fill="%s"/>' % charge
+			_: shape = '<path d="M13 15 H51 V34 Q48 48 32 55 Q16 48 13 34 Z" fill="%s"/><path d="M32 20 V46" stroke="%s" stroke-width="5"/>' % [charge, field]
+		var svg: String = '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64"><rect x="3" y="3" width="58" height="58" rx="9" fill="%s" stroke="#25272c" stroke-width="3"/>%s</svg>' % [field, shape]
+		var img := Image.new()
+		if img.load_svg_from_string(svg) == OK:
+			icon = ImageTexture.create_from_image(img)
+	if icon != null:
+		_recruit_icons[key] = icon
+	return icon
+
+
+func _add_recruit_action(id: StringName, building: Node) -> void:
+	_add_action(_recruit_caption(id), _train_selected.bind(id), false, &"train", id)
+	var button: Button = _command_panel.get_child(_command_panel.get_child_count() - 1)
+	button.custom_minimum_size.x = 210
+	button.icon = _recruit_icon(id, building.team)
+	button.expand_icon = true
+	button.add_theme_constant_override("icon_max_width", 44)
+	button.tooltip_text = _recruit_tooltip(id, building)
 
 
 func _add_action(caption: String, action: Callable, disabled: bool = false, kind: StringName = &"", id: StringName = &"") -> void:
@@ -1632,6 +1704,8 @@ func _refresh_action_availability() -> void:
 		if kind != &"":
 			var available: bool = _action_available(kind, button.get_meta("action_id", &""))
 			button.disabled = not available
+			if kind == &"train" and Selection.has_building():
+				button.tooltip_text = _recruit_tooltip(button.get_meta("action_id", &""), Selection.building)
 
 
 func animation_on_screen_2d(at: Vector2) -> bool:
