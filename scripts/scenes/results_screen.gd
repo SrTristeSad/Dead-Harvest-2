@@ -143,14 +143,19 @@ func _build_header() -> void:
 	mapname.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	right.add_child(mapname)
 	var seed_l := Label.new()
-	seed_l.text = "seed 0x%X · v%s" % [
-		hash(_resolve_map_display_name()) & 0xFFFFFF,
-		str(ProjectSettings.get_setting("application/config/version", "0.0.0")),
-	]
+	seed_l.text = _match_metadata_text()
 	seed_l.add_theme_font_size_override("font_size", 15)
 	seed_l.add_theme_color_override("font_color", COL_BONE_DIM)
 	seed_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	right.add_child(seed_l)
+
+
+func _match_metadata_text() -> String:
+	var version: String = str(ProjectSettings.get_setting("application/config/version", "0.0.0"))
+	if MapSession.native_skirmish:
+		var seed_text: String = str(MapSession.selected_native_seed) if MapSession.selected_native_seed >= 0 else "—"
+		return "2D · seed %s · %s · v%s" % [seed_text, String(MapSession.selected_ai_difficulty).to_upper(), version]
+	return "LEGACY · v%s" % version
 
 
 func _build_duel_row() -> void:
@@ -177,7 +182,7 @@ func _build_duel_row() -> void:
 	vs.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	sep.add_child(vs)
 	var meta := Label.new()
-	meta.text = "1V1 · Y214"
+	meta.text = "1V1"
 	meta.add_theme_font_size_override("font_size", 15)
 	meta.add_theme_color_override("font_color", COL_BONE_DIM)
 	meta.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -266,7 +271,7 @@ func _make_duel_side(fid: StringName, is_winner: bool) -> Control:
 	name_l.add_theme_color_override("font_color", COL_BONE)
 	meta.add_child(name_l)
 	var mvp := Label.new()
-	mvp.text = "MVP · %s · %s" % [String(f.mvp), String(f.mvp_role)]
+	mvp.text = "FACTION · %s" % String(f.short)
 	mvp.add_theme_font_size_override("font_size", 15)
 	mvp.add_theme_color_override("font_color", COL_BONE_DIM)
 	meta.add_child(mvp)
@@ -466,23 +471,32 @@ func _build_honors_panel() -> void:
 	time_l.add_theme_color_override("font_color", COL_BONE_DIM)
 	tl_body.add_child(time_l)
 
-	# Honors awarded.
-	var honors := _make_panel("Honors awarded", "PER THE COMPACT'S HEARING")
+	# Show only achievements supported by recorded match statistics.
+	var honors := _make_panel("Match distinctions", "VERIFIED STATS")
 	col.add_child(honors)
 	var hb: VBoxContainer = honors.get_node("Body")
-	var entries := [
-		["Bridgewarden",     "Held the line against repeated raids.",      "✦"],
-		["Levyspeaker",      "Maintained roster discipline through Tier II.", "◆"],
-		["Patient Marshal",  "No hero lost on the field.",                 "◇"],
-	]
-	if not _is_victory:
-		entries = [
-			["Last Standard",  "Held a banner past the keep's fall.", "✦"],
-			["Stubborn Levy",  "Refused rout under pressure.",       "◆"],
-			["Witness",        "Logged the field for the next host.",  "◇"],
-		]
+	var entries: Array = _earned_distinctions(human_stats)
+	if entries.is_empty():
+		var empty := Label.new()
+		empty.text = "No distinctions earned in this match."
+		empty.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		empty.add_theme_color_override("font_color", COL_BONE_DIM)
+		hb.add_child(empty)
 	for entry in entries:
 		hb.add_child(_make_honor_row(String(entry[0]), String(entry[1]), String(entry[2])))
+
+
+func _earned_distinctions(stats: Dictionary) -> Array:
+	var entries: Array = []
+	if int(stats.get("keeps_razed", 0)) > 0:
+		entries.append(["Siegebreaker", "Destroyed an enemy keep.", "✦"])
+	if int(stats.get("units_killed", 0)) >= 10:
+		entries.append(["Vanguard", "Defeated at least ten enemy units.", "◆"])
+	if int(stats.get("resources_gathered", 0)) >= 1000:
+		entries.append(["Quartermaster", "Gathered at least 1,000 resources.", "◇"])
+	if int(stats.get("hero_kills", 0)) > 0:
+		entries.append(["Hero hunter", "Defeated an enemy hero.", "✦"])
+	return entries
 
 
 func _make_honor_row(title: String, sub: String, glyph: String) -> Control:
@@ -506,14 +520,10 @@ func _make_honor_row(title: String, sub: String, glyph: String) -> Control:
 	vb.add_child(t)
 	var s := Label.new()
 	s.text = sub
+	s.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	s.add_theme_font_size_override("font_size", 15)
 	s.add_theme_color_override("font_color", COL_BONE_DIM)
 	vb.add_child(s)
-	var xp := Label.new()
-	xp.text = "+50 XP"
-	xp.add_theme_font_size_override("font_size", 14)
-	xp.add_theme_color_override("font_color", COL_BONE_DIM)
-	hb.add_child(xp)
 	var wrap := VBoxContainer.new()
 	wrap.add_child(hb)
 	var line := ColorRect.new()
