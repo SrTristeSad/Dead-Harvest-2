@@ -19,6 +19,11 @@ const BlockerBody := preload("res://scripts/native2d/temporary_blocker_2d.gd")
 const NativeSave := preload("res://scripts/native2d/native_match_save.gd")
 const MinimapBody := preload("res://scripts/native2d/minimap_2d.gd")
 const SpatialIndex := preload("res://scripts/native2d/unit_spatial_index.gd")
+const AmbientFX := preload("res://scripts/native2d/ambient_fx_2d.gd")
+var _ambient_fx: Node2D
+var _ambient_weather_left: float = 0.0
+var _ambient_weather_index: int = 0
+
 const RecruitArt := preload("res://scripts/visual/tiny_swords_unit.gd")
 const RecruitMounted := preload("res://scripts/visual/original_mounted_pixel_art.gd")
 const RecruitFaction := preload("res://scripts/data/faction_catalog.gd")
@@ -254,6 +259,11 @@ func _build_terrain(map: Dictionary, extent: Vector2) -> void:
 			terrain.set_cell(Vector2i(x, y), 0, cell_coord)
 
 	_build_ground_patches(map)
+	if DisplayServer.get_name().to_lower() != "headless":
+		_ambient_fx = AmbientFX.new()
+		_ambient_fx.name = "AmbientFX"
+		_ambient_fx.setup(climate, int(map.get("seed", 0)))
+		add_child(_ambient_fx)
 
 
 func _build_ground_patches(map: Dictionary) -> void:
@@ -1298,6 +1308,7 @@ func _process(delta: float) -> void:
 	if _status == null:
 		return
 	_tick_match_notices(delta)
+	_tick_ambient_weather(delta)
 	if _power_mode != &"":
 		if not is_instance_valid(_power_caster) or _selected_hero() != _power_caster or not _power_caster.can_use_power(_power_mode):
 			_clear_power_mode()
@@ -1505,6 +1516,34 @@ func combat_fx_visible_2d(source: Node, victim: Node) -> bool:
 	if not is_instance_valid(fog):
 		return true
 	return fog.actor_visible(source) and fog.actor_visible(victim)
+
+
+func emit_actor_ambient_2d(actor: Node2D, kind: StringName, count: int = 2) -> void:
+	if not is_instance_valid(_ambient_fx) or not is_instance_valid(actor):
+		return
+	if not combat_value_visible_2d(actor) or not animation_on_screen_2d(actor.global_position):
+		return
+	_ambient_fx.emit_at(to_local(actor.global_position), kind, count)
+
+
+func _tick_ambient_weather(delta: float) -> void:
+	if not is_instance_valid(_ambient_fx) or not is_instance_valid(camera):
+		return
+	if not GameState.match_active or _ambient_fx.climate not in ["ash", "glacier", "alpine", "desert"]:
+		return
+	_ambient_weather_left -= delta
+	if _ambient_weather_left > 0.0:
+		return
+	_ambient_weather_left = 0.18
+	# Screen-local, public weather only; never sample hidden unit locations.
+	var extent: Vector2 = get_viewport_rect().size / camera.zoom
+	var center: Vector2 = camera.get_screen_center_position()
+	for i in range(3):
+		_ambient_weather_index += 1
+		var offset := Vector2(fposmod(float(_ambient_weather_index) * 0.6180339, 1.0) - 0.5, fposmod(float(_ambient_weather_index) * 0.4142136, 1.0) - 0.5)
+		var at: Vector2 = center + offset * extent
+		if contains_world_point_2d(Coords.to_world(at)):
+			_ambient_fx.emit_at(to_local(at), &"weather", 1)
 
 
 func combat_value_visible_2d(actor: Node2D) -> bool:
