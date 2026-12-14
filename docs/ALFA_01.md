@@ -8,7 +8,7 @@ Esta compilação é destinada a testes de jogabilidade no PC, não ao lançamen
 - Linux: extraia o pacote, conceda permissão de execução se necessário e abra Banners-of-the-Eight.x86_64.
 - Projeto-fonte: abra project.godot no Godot 4.6.2 e pressione F5.
 
-Selecione Skirmish, mantenha 2D nativo, escolha um mapa, duas facções e a dificuldade. Para a primeira partida, use Normal.
+Selecione JOGAR EM 2D, escolha um mapa, duas facções e a dificuldade. Para a primeira partida, use Normal.
 
 ## Controles
 
@@ -36,7 +36,7 @@ Anote mapa, facções, dificuldade, seed, resolução, revisão e passos para re
 
 - O pacote automatizado usa recursos originais do repositório e desenhos alternativos; não inclui o Tiny Swords local.
 - No projeto-fonte, PREPARAR_2D.bat importa o ZIP Tiny Swords fornecido pelo usuário. Não é obrigatório.
-- Multiplayer não está disponível no modo 2D nativo.
+- Multiplayer, campanha e editor legado não estão disponíveis. Saves 3D antigos são incompatíveis.
 - Uma pesquisa ainda depende de definição de regra no projeto original.
 - Avaliação visual, sonora e equilíbrio de partidas completas ainda são necessários.
 - Não há avaliação gráfica ou execução real do Windows no ambiente de CI Linux.

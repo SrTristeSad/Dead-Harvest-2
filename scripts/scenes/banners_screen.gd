@@ -875,7 +875,8 @@ func _deploy(fid: StringName) -> void:
 	# this banner preselected — same effect as Campaign → Faction Select →
 	# Take, just collapsed.
 	MapSession.set_human_faction(fid)
-	SceneTransition.go("res://scenes/war_room.tscn")
+	MapSession.native_skirmish = true
+	SceneTransition.go("res://scenes/skirmish_setup.tscn")
 
 
 func _unhandled_input(event: InputEvent) -> void:

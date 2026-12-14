@@ -431,21 +431,9 @@ func _start_remote_resume(envelope: Dictionary) -> Dictionary:
 	return result
 
 
-func _queue_snapshot_for_local_load(snapshot: Dictionary, slot: int, remote_resume: bool, digest: String) -> Dictionary:
-	var validation: Dictionary = validate_snapshot(snapshot)
-	if not bool(validation.get("ok", false)):
-		validation["slot"] = slot
-		validation["remote_resume"] = remote_resume
-		return validation
-	MapSession.set_pending_match_snapshot(snapshot)
-	get_tree().paused = false
-	SceneTransition.go("res://scenes/game.tscn")
-	return {
-		"ok": true,
-		"slot": slot,
-		"remote_resume": remote_resume,
-		"snapshot_digest": digest,
-	}
+func _queue_snapshot_for_local_load(_snapshot: Dictionary, slot: int, remote_resume: bool, _digest: String) -> Dictionary:
+	# Legacy 3D saves cannot be restored in the native-only alpha.
+	return {"ok": false, "slot": slot, "remote_resume": remote_resume, "errors": ["Save 3D legado incompatível. Use os slots de partida 2D."]}
 
 
 func _make_remote_resume_envelope(slot: int, snapshot: Dictionary) -> Dictionary:

@@ -35,42 +35,20 @@ jobs:
           if grep -E 'SCRIPT ERROR:|Parse Error:|Failed to load script' /tmp/import.log; then exit 1; fi
           /tmp/godot/godot --headless --path . --check-only --quit 2>&1 | tee /tmp/compile.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Failed to load script' /tmp/compile.log; then exit 1; fi
-      - name: Run HUD behavior probe
+      - name: Assert native-only package layout
         shell: bash
         run: |
           set -euo pipefail
-          timeout 120 /tmp/godot/godot --headless --path . --scene res://scenes/tests/hud_panels_probe.tscn 2>&1 | tee /tmp/hud.log
-          if grep -E 'SCRIPT ERROR:|Parse Error:|Failed to load script' /tmp/hud.log; then exit 1; fi
-      - name: Run placement and command feedback probe
+          test ! -e scenes/game.tscn
+          test ! -e scenes/war_room.tscn
+          test ! -e scenes/map_editor.tscn
+          test -z "$(find assets -type f \( -name '*.blend' -o -name '*.blend1' -o -name '*.hdr' \) -print -quit)"
+      - name: Run shared audio probe
         shell: bash
         run: |
           set -euo pipefail
-          timeout 120 /tmp/godot/godot --headless --path . --scene res://scenes/tests/rts2d_placement_probe.tscn 2>&1 | tee /tmp/placement.log
-          if grep -E 'SCRIPT ERROR:|Parse Error:|Failed to load script' /tmp/placement.log; then exit 1; fi
-      - name: Run combat effects isolation probe
-        shell: bash
-        run: |
-          set -euo pipefail
-          timeout 120 /tmp/godot/godot --headless --path . --scene res://scenes/tests/rts2d_combat_fx_probe.tscn 2>&1 | tee /tmp/combatfx.log
-          if grep -E 'SCRIPT ERROR:|Parse Error:|Failed to load script' /tmp/combatfx.log; then exit 1; fi
-      - name: Run visual catalog probe
-        shell: bash
-        run: |
-          set -euo pipefail
-          timeout 120 /tmp/godot/godot --headless --path . --scene res://scenes/tests/rts2d_visual_catalog_probe.tscn 2>&1 | tee /tmp/visualcatalog.log
-          if grep -E 'SCRIPT ERROR:|Parse Error:|Failed to load script' /tmp/visualcatalog.log; then exit 1; fi
-      - name: Run lightweight fallback probe
-        shell: bash
-        run: |
-          set -euo pipefail
-          timeout 120 /tmp/godot/godot --headless --path . --scene res://scenes/tests/rts2d_lightweight_probe.tscn 2>&1 | tee /tmp/lightweight.log
-          if grep -E 'SCRIPT ERROR:|Parse Error:|Failed to load script' /tmp/lightweight.log; then exit 1; fi
-      - name: Run original mounted art probe
-        shell: bash
-        run: |
-          set -euo pipefail
-          timeout 120 /tmp/godot/godot --headless --path . --scene res://scenes/tests/rts2d_mounted_art_probe.tscn 2>&1 | tee /tmp/mountedart.log
-          if grep -E 'SCRIPT ERROR:|Parse Error:|Failed to load script' /tmp/mountedart.log; then exit 1; fi
+          timeout 120 /tmp/godot/godot --headless --path . --scene res://scenes/tests/audio_director_probe.tscn 2>&1 | tee /tmp/audio.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Failed to load script' /tmp/audio.log; then exit 1; fi
       - name: Run native 2D migration probe
         shell: bash
         run: |

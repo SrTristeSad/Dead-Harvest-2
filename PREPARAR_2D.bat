@@ -2,7 +2,7 @@
 setlocal
 cd /d "%~dp0"
 if not exist project.godot (
-  echo Execute IMPORTAR_BASE.bat primeiro.
+  echo Extraia o projeto completo antes de executar este arquivo.
   exit /b 1
 )
 where py >nul 2>nul || (echo Instale Python 3 para Windows. & exit /b 1)
