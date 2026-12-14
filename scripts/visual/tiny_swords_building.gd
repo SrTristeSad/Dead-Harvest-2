@@ -79,7 +79,7 @@ static func _compose_role(role: StringName, team: int) -> Texture2D:
 			ok = _paint_piece(canvas, house, 107, 245, 190)
 			ok = _paint_piece(canvas, house, 252, 284, 222) and ok
 		&"archery":
-			ok = _paint_piece(canvas, wood_tower, 248, 241, 242, Vector2i(256, 192))
+			ok = _paint_piece(canvas, wood_tower, 248, 253, 232, Vector2i(256, 192))
 			ok = _paint_piece(canvas, house, 130, 282, 188) and ok
 		&"stable":
 			ok = _paint_piece(canvas, wood_house, 235, 249, 180)
