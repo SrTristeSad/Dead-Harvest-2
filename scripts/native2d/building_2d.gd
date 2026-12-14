@@ -5,6 +5,7 @@ extends StaticBody2D
 ## enabled only when every effect has a native implementation.
 const Coords := preload("res://scripts/native2d/world_coords.gd")
 const Art := preload("res://scripts/visual/tiny_swords_building.gd")
+const FactionArt := preload("res://scripts/data/faction_catalog.gd")
 const NativeTech := preload("res://scripts/native2d/research_support.gd")
 const TIER_MAX := 3
 const TIER_DMG_MULT: Array = [1.0, 1.8, 3.0]
@@ -133,19 +134,86 @@ func _make_sprite() -> void:
 	add_child(_sprite)
 
 
+func visual_profile_2d() -> Dictionary:
+	var faction: Dictionary = FactionArt.faction(get_faction_id())
+	return {"role": Art.role_for(building_id, FactionDB.base_producer_for(building_id)),
+		"field": Color.from_string(str(faction.get("field", "#667780")), Color("#667780")),
+		"charge": Color.from_string(str(faction.get("charge", "#d9c6a3")), Color("#d9c6a3")),
+		"accent": Color.from_string(str(faction.get("accent", "#e6ddcc")), Color("#e6ddcc"))}
+
+
+func _draw_fallback_structure(size: Vector2, profile: Dictionary) -> void:
+	# Coordinates normalized to the existing footprint; no physics changes.
+	var roof: Color = profile.field.lightened(0.22)
+	var trim: Color = profile.charge
+	var wall: Color = Color("#c4b69a").lerp(profile.field, 0.28)
+	var outline := Color("#29292b")
+	var role: StringName = profile.role
+	if under_construction:
+		wall = wall.darkened(0.22)
+		roof = roof.darkened(0.22)
+	draw_set_transform(Vector2.ZERO, 0.0, size)
+	if role == &"mine":
+		draw_colored_polygon(PackedVector2Array([Vector2(-0.48,0.35), Vector2(-0.35,-0.28), Vector2(-0.10,-0.48), Vector2(0.35,-0.33), Vector2(0.47,0.34)]), Color("#777d80"))
+		draw_arc(Vector2(0,0.28), 0.20, PI, TAU, 12, outline, 0.10)
+		for i in range(3):
+			draw_colored_polygon(PackedVector2Array([Vector2(-0.38+i*0.12,0.28), Vector2(-0.32+i*0.12,0.03), Vector2(-0.25+i*0.12,0.24)]), Color("#e5b74c"))
+	elif role in [&"keep", &"tower"]:
+		var width: float = 0.86 if role == &"keep" else 0.62
+		draw_rect(Rect2(-width*0.5,-0.43,width,0.86), wall)
+		draw_rect(Rect2(-width*0.5,-0.43,width,0.86), outline, false, 0.025)
+		draw_rect(Rect2(-width*0.5,-0.43,width,0.22), roof)
+		for i in range(3):
+			draw_rect(Rect2(-width*0.5 + float(i)*width/3.0,-0.52,width*0.22,0.20), trim)
+		draw_rect(Rect2(-0.12,0.08,0.24,0.35), outline)
+		if role == &"keep":
+			for side in [-1.0,1.0]:
+				draw_rect(Rect2(side*0.35-0.12,-0.20,0.24,0.60), wall.lightened(0.1))
+				draw_rect(Rect2(side*0.35-0.14,-0.27,0.28,0.16), roof)
+		else:
+			draw_rect(Rect2(-0.09,-0.11,0.18,0.14), outline)
+	else:
+		draw_rect(Rect2(-0.43,-0.12,0.86,0.56), wall)
+		draw_rect(Rect2(-0.43,-0.12,0.86,0.56), outline, false, 0.025)
+		var peak: float = -0.62 if role == &"monastery" else -0.46
+		draw_colored_polygon(PackedVector2Array([Vector2(-0.49,-0.04),Vector2(0,peak),Vector2(0.49,-0.04),Vector2(0,0.17)]), roof)
+		draw_colored_polygon(PackedVector2Array([Vector2(0,peak),Vector2(0.49,-0.04),Vector2(0,0.17)]), roof.darkened(0.25))
+		draw_rect(Rect2(-0.10,0.14,0.20,0.30), outline)
+		match role:
+			&"farm":
+				for i in range(3):
+					draw_rect(Rect2(-0.42+float(i)*0.29,0.31,0.21,0.12), Color("#bda35d"))
+			&"archery":
+				draw_circle(Vector2(0.28,0.20),0.12,trim)
+				draw_circle(Vector2(0.28,0.20),0.065,outline)
+			&"stable", &"wind_stables":
+				draw_rect(Rect2(-0.33,0.08,0.23,0.35),outline)
+				draw_rect(Rect2(0.10,0.08,0.23,0.35),outline)
+			&"monastery":
+				draw_circle(Vector2(0,-0.12),0.09,trim)
+			_:
+				draw_line(Vector2(-0.34,0.08),Vector2(-0.19,0.28),trim,0.055)
+				draw_line(Vector2(-0.19,0.08),Vector2(-0.34,0.28),trim,0.055)
+	draw_set_transform(Vector2.ZERO)
+
+
 func _draw() -> void:
 	var size: Vector2 = Coords.to_pixels(get_footprint())
 	var rect := Rect2(-size * 0.5, size)
 	draw_rect(Rect2(rect.position + Vector2(7, 9), rect.size), Color(0.06, 0.08, 0.09, 0.18))
 	draw_rect(rect, Color(0.10, 0.10, 0.10, 0.25))
+	var profile: Dictionary = visual_profile_2d()
 	if _sprite == null:
-		var tint: Color = Color("#6587be") if team == GameState.human_team else Color("#af6157")
-		draw_rect(rect.grow(-2.0), tint)
-		draw_colored_polygon(PackedVector2Array([Vector2(-size.x*0.48,-size.y*0.14), Vector2(0,-size.y*0.59), Vector2(size.x*0.48,-size.y*0.14), Vector2(0,size.y*0.04)]), tint.lightened(0.22))
-		draw_line(Vector2(-size.x*0.48,-size.y*0.14), Vector2(0,size.y*0.04), tint.darkened(0.25), 3.0)
-		draw_line(Vector2(0,size.y*0.04), Vector2(size.x*0.48,-size.y*0.14), tint.darkened(0.25), 3.0)
-		draw_rect(rect.grow(-2.0), Color("#29292b"), false, 3.0)
-		draw_rect(Rect2(-size.x * 0.14, -size.y * 0.10, size.x * 0.28, size.y * 0.60), Color("#343335"))
+		_draw_fallback_structure(size, profile)
+	# A ground-level faction pennant and ownership stripe remain readable
+	# with either procedural or installed sprite art.
+	var marker_size := Vector2(clampf(size.x*0.22, 14.0, 32.0), 9.0)
+	var marker_at := Vector2(-marker_size.x*0.5, size.y*0.46)
+	draw_rect(Rect2(marker_at-Vector2(2,2),marker_size+Vector2(4,4)),Color("#29292b"))
+	draw_rect(Rect2(marker_at,marker_size),profile.field)
+	draw_rect(Rect2(marker_at,Vector2(marker_size.x*0.28,marker_size.y)),profile.charge)
+	var team_color: Color = Color("#4e9de3") if team == GameState.human_team else Color("#da6258")
+	draw_line(marker_at+Vector2(0,marker_size.y+2),marker_at+Vector2(marker_size.x,marker_size.y+2),team_color,3.0)
 	if selected:
 		draw_rect(rect.grow(4.0), Color("#aaff8e"), false, 2.0)
 	if is_defense() or bool(data.get("producer_upgrade", false)):
