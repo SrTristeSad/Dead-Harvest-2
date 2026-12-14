@@ -455,7 +455,8 @@ func attack_approach_goal_2d(victim: Node2D, reach: float) -> Vector2:
 	if direction.is_zero_approx():
 		direction = Vector2.DOWN
 	var radius: float = maxf(0.2, reach - 0.18)
-	var others: Array = _nearby_units_2d(origin.distance_to(at) + reach + 3.0)
+	var world: Node = get_tree().get_first_node_in_group("native_rts_world")
+	var others: Array = world.nearby_units_2d(at, reach + 6.0) if world != null else get_tree().get_nodes_in_group("units")
 	var best: Vector2 = at
 	var best_score: float = INF
 	for i in range(16):
@@ -463,6 +464,8 @@ func attack_approach_goal_2d(victim: Node2D, reach: float) -> Vector2:
 		if not NavSystem.grid.is_cell_walkable(NavSystem.grid.world_to_cell(candidate)):
 			continue
 		var score: float = origin.distance_to(candidate)
+		if _approach_goal.is_finite() and _approach_goal.distance_to(candidate) < 0.4:
+			score -= 0.35
 		for ally in others:
 			if ally == self or not _is_live_actor(ally) or ally.team != team or ally.target != victim:
 				continue
