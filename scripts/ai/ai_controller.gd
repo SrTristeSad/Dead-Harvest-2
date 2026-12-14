@@ -604,8 +604,8 @@ func _place_ai_building(bid: StringName, builder: Node) -> bool:
 		return bool(result.get("ok", false)) and int(result.get("applied", 0)) > 0
 	if not GameState.spend(team, int(bdata.cost)):
 		return false
-	var pos := _find_free_spot(bdata.footprint)
-	builder.start_build(bid, pos)
+	var legacy_pos: Vector3 = _find_free_spot(bdata.footprint)
+	builder.start_build(bid, legacy_pos)
 	return true
 
 
@@ -629,7 +629,7 @@ func _find_idle_builder() -> Node:
 
 
 func _find_free_spot(footprint: Vector2) -> Vector3:
-	var origin := _keep.global_position
+	var origin: Vector3 = _keep.global_position
 	var fp: Vector2 = footprint
 	var half := Vector2(fp.x * 0.5, fp.y * 0.5)
 	# Spiral outward from the keep.
@@ -676,7 +676,7 @@ func _train_from_producers() -> void:
 		if unlocked.is_empty():
 			continue
 		var pick: StringName = _pick_weighted_unit(unlocked)
-		if not native_2d or _can_afford_training(FactionDB.unit_train_cost(pick)):
+		if not native_2d or _can_afford_army(FactionDB.unit_train_cost(pick)):
 			_enqueue_training(b, pick)
 
 
@@ -735,7 +735,7 @@ func _train_hero_if_possible() -> void:
 		if not FactionDB.unit_unlocked(team, hid):
 			continue
 		var train_cost: int = FactionDB.unit_train_cost(hid)
-		if not _can_afford_training(train_cost):
+		if not _can_afford_army(train_cost):
 			continue
 		if train_cost > pick_cost:
 			pick = hid
@@ -902,6 +902,40 @@ func _native_pending_cost() -> int:
 
 func _can_afford_training(cost: int) -> bool:
 	return GameState.can_afford(team, cost + (_native_pending_cost() if native_2d else 0))
+
+
+func _native_next_build_cost() -> int:
+	var p = GameState.get_player(team)
+	if p == null:
+		return 0
+	for step in build_order_for_faction(p.faction_id):
+		var id: StringName = step[0]
+		if p.count_buildings_of(id) + _native_pending_count(p, id) < int(step[1]):
+			return int(FactionDB.building(id).get("cost", 0))
+	return 0
+
+
+func _can_afford_army(cost: int) -> bool:
+	if not _can_afford_training(cost):
+		return false
+	if not native_2d:
+		return true
+	var p = GameState.get_player(team)
+	if p == null:
+		return false
+	# A minimal standing force can be trained before the next project is
+	# funded; further army spending must leave the next build step affordable.
+	var army_size: int = 0
+	for actor in p.units:
+		if _is_ai_unit(actor) and not actor.dead and not actor.can_build():
+			army_size += 1
+	for building in p.buildings:
+		if not is_instance_valid(building) or building.dead:
+			continue
+		for id in building.queue:
+			if not bool(FactionDB.unit(id).get("can_build", false)):
+				army_size += 1
+	return army_size < 3 or GameState.can_afford(team, cost + _native_pending_cost() + _native_next_build_cost())
 
 
 func _find_native_site(id: StringName, builder: Node) -> Variant:

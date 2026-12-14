@@ -80,6 +80,10 @@ func _ready() -> void:
 			barracks._producer_tick(barracks.current_train_left)
 	var fighters: Array = p.units.filter(func(actor): return actor.can_attack() and actor.get_archetype() == &"melee")
 	_expect(fighters.size() == 5, "Five trained Mirgath melee units")
+	var remaining_gold: int = p.gold
+	p.gold = FactionDB.unit_train_cost(&"pit_reaver")
+	_expect(not ai._can_afford_army(FactionDB.unit_train_cost(&"pit_reaver")), "Army spending preserves the next construction budget")
+	p.gold = remaining_gold
 	GameState.match_time = 119.0
 	ai._maybe_send_wave()
 	for fighter in fighters:
