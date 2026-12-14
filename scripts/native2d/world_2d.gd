@@ -225,6 +225,49 @@ func _build_terrain(map: Dictionary, extent: Vector2) -> void:
 			var cell_coord: Vector2i = Vector2i(posmod(x * 17 + y * 31 + x * y, 4), 0) if generated else coord
 			terrain.set_cell(Vector2i(x, y), 0, cell_coord)
 
+	_build_ground_patches(map)
+
+
+func _build_ground_patches(map: Dictionary) -> void:
+	# Restore authored surface patches as visual-only native geometry.
+	# No new collisions, map objects, navigation costs or simulation RNG.
+	var layer := Node2D.new()
+	layer.name = "GroundPatches"
+	layer.z_index = -9
+	add_child(layer)
+	var ground: Dictionary = map.get("ground", {})
+	for patch in ground.get("patches", []):
+		var dims: Array = patch.get("size", [])
+		if dims.size() < 2:
+			continue
+		var radius: Vector2 = Coords.to_pixels(Vector2(float(dims[0]), float(dims[1]))) * 0.5
+		if radius.x <= 0.0 or radius.y <= 0.0:
+			continue
+		var shape := Polygon2D.new()
+		shape.position = Coords.to_pixels(Coords.from_map_position(patch.get("pos", [])))
+		shape.rotation = -deg_to_rad(float(patch.get("rot_y", 0.0)))
+		var color := Color(String(patch.get("color", "#526b47")))
+		var points := PackedVector2Array([Vector2.ZERO])
+		var colors := PackedColorArray([Color(color, 0.72)])
+		var triangles: Array[PackedInt32Array] = []
+		var segments: int = 32
+		for ring in range(2):
+			for i in range(segments):
+				var angle: float = TAU * float(i) / float(segments)
+				var edge: float = 1.0 + 0.07 * sin(angle * 5.0) + 0.035 * cos(angle * 9.0)
+				var factor: float = 0.73 if ring == 0 else 1.0
+				points.append(Vector2(cos(angle), sin(angle)) * radius * edge * factor)
+				colors.append(Color(color, 0.62 if ring == 0 else 0.0))
+		for i in range(segments):
+			var next: int = (i + 1) % segments
+			triangles.append(PackedInt32Array([0, 1 + i, 1 + next]))
+			triangles.append(PackedInt32Array([1 + i, 1 + segments + i, 1 + segments + next]))
+			triangles.append(PackedInt32Array([1 + i, 1 + segments + next, 1 + next]))
+		shape.polygon = points
+		shape.vertex_colors = colors
+		shape.polygons = triangles
+		layer.add_child(shape)
+
 
 func _spawn_building(obj: Dictionary) -> void:
 	spawn_building_2d(StringName(obj.get("id", "")), int(obj.get("team", 0)), Coords.from_map_position(obj.get("pos", [])), bool(obj.get("instant", false)))
