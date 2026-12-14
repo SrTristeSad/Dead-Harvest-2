@@ -14,11 +14,14 @@ const AIController := preload("res://scripts/ai/ai_controller.gd")
 const NativeTech := preload("res://scripts/native2d/research_support.gd")
 const NativePowers := preload("res://scripts/native2d/hero_power_support.gd")
 const CorpseBody := preload("res://scripts/native2d/corpse_2d.gd")
+const FogBody := preload("res://scripts/native2d/fog_2d.gd")
 var _power_mode: StringName = &""
 var _power_caster: Node2D
 var _command_signature: String = ""
 
 @export var enable_ai: bool = true
+@export var enable_fog: bool = true
+var fog: Node2D
 var ai_controller: Node
 
 var actors: Node2D
@@ -83,6 +86,12 @@ func build_world(map: Dictionary) -> void:
 	camera.bounds = Rect2(-Coords.to_pixels(extent) * 0.5, Coords.to_pixels(extent))
 	camera.position = Coords.to_pixels(human_start)
 	add_child(camera)
+	if enable_fog:
+		fog = FogBody.new()
+		fog.name = "FogOfWar2D"
+		fog.setup(extent, GameState.human_team)
+		add_child(fog)
+		fog.update_visibility()
 	_build_overlay()
 	if enable_ai:
 		_build_ai()
@@ -159,6 +168,8 @@ func spawn_building_2d(id: StringName, team: int, at: Vector2, instant: bool) ->
 		return null
 	body.position = Coords.to_pixels(at)
 	actors.add_child(body)
+	if is_instance_valid(fog):
+		fog.refresh_actor(body)
 	return body
 
 
@@ -173,6 +184,8 @@ func spawn_unit_2d(id: StringName, team: int, at: Vector2, squad_id: StringName 
 	actors.add_child(unit)
 	if squad_id != &"":
 		SquadScript.assign(unit)
+	if is_instance_valid(fog):
+		fog.refresh_actor(unit)
 	return unit
 
 
@@ -232,6 +245,8 @@ func spawn_temporary_unit_2d(id: StringName, team: int, at: Vector2, lifetime: f
 	var pos: Vector2 = found
 	unit.position = Coords.to_pixels(pos)
 	actors.add_child(unit)
+	if is_instance_valid(fog):
+		fog.refresh_actor(unit)
 	return unit
 
 
@@ -264,6 +279,8 @@ func record_corpse_2d(dead_unit: Node2D, source: AnimatedSprite2D = null) -> Nod
 	corpse.setup(dead_unit, source)
 	actors.add_child(corpse)
 	corpse.global_position = dead_unit.global_position
+	if is_instance_valid(fog):
+		corpse.visible = fog.point_visible(corpse.world_position_2d())
 	return corpse
 
 
@@ -498,7 +515,7 @@ func _select_area(rect: Rect2, additive: bool) -> void:
 			picked.append(best)
 		elif not additive:
 			for b in get_tree().get_nodes_in_group("buildings"):
-				if b is Node2D and Rect2(b.global_position - Coords.to_pixels(b.get_footprint()) * 0.5, Coords.to_pixels(b.get_footprint())).has_point(at):
+				if b is Node2D and can_target_2d(GameState.human_team, b) and Rect2(b.global_position - Coords.to_pixels(b.get_footprint()) * 0.5, Coords.to_pixels(b.get_footprint())).has_point(at):
 					Selection.select_building(b)
 					return
 	else:
@@ -540,7 +557,7 @@ func _pick_actor(at: Vector2) -> Node2D:
 	var best: float = 28.0 / camera.zoom.x
 	var result: Node2D
 	for unit in get_tree().get_nodes_in_group("units"):
-		if not unit is Node2D or unit.dead:
+		if not unit is Node2D or not can_target_2d(GameState.human_team, unit):
 			continue
 		var d: float = unit.global_position.distance_to(at)
 		if d < best:
@@ -549,7 +566,7 @@ func _pick_actor(at: Vector2) -> Node2D:
 	if result != null:
 		return result
 	for b in get_tree().get_nodes_in_group("buildings"):
-		if not b is Node2D or b.dead:
+		if not b is Node2D or not can_target_2d(GameState.human_team, b):
 			continue
 		var fp: Vector2 = Coords.to_pixels(b.get_footprint())
 		if Rect2(b.global_position - fp * 0.5, fp).has_point(at):
@@ -824,3 +841,18 @@ func spawn_power_fx_2d(at: Vector2, radius: float, tint: Color) -> void:
 	tween.tween_property(ring, "modulate:a", 0.0, 0.65)
 	tween.tween_property(ring, "scale", Vector2.ONE * 1.12, 0.65)
 	tween.chain().tween_callback(ring.queue_free)
+
+
+func can_target_2d(viewer: int, actor: Node) -> bool:
+	if not is_instance_valid(actor) or not actor is Node2D or actor.dead:
+		return false
+	# As in the upstream single-player controller, AI does not use human fog.
+	if viewer != GameState.human_team or not is_instance_valid(fog):
+		return true
+	return fog.actor_visible(actor)
+
+
+func reveal_area_2d(team: int, at: Vector2, radius: float, duration: float) -> bool:
+	if not is_instance_valid(fog):
+		return false
+	return fog.add_reveal(team, at, radius, duration)

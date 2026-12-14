@@ -8,6 +8,7 @@ func _ready() -> void:
 	var packed: PackedScene = load("res://scenes/game_2d.tscn")
 	var world = packed.instantiate()
 	world.enable_ai = false
+	world.enable_fog = false
 	add_child(world)
 	var team: int = GameState.human_team
 	var player = GameState.get_player(team)
@@ -58,7 +59,7 @@ func _ready() -> void:
 			total += 1
 			if Tech.supported(spec.id):
 				supported += 1
-	_expect(total == 42 and supported == 39, "Research support gate covers actual catalog")
+	_expect(total == 42 and supported == 40, "Research support gate covers actual catalog")
 	_expect(_count_3d(world) == 0, "No 3D nodes")
 	if failures == 0:
 		print("[PASS] native 2D upgrades and research probe")

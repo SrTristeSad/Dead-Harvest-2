@@ -28,6 +28,8 @@ func _ready() -> void:
 		add_child(c)
 		_owner = "native-prop:%s" % str(get_instance_id())
 		NavSystem.reserve_area_2d(_owner, Coords.to_world(global_position), Vector2.ONE * _block_radius * 2.0)
+	if prop_id in [&"tree", &"pine_tree", &"palm_tree", &"dead_tree"]:
+		add_to_group("trees")
 	_make_art()
 
 func _exit_tree() -> void:

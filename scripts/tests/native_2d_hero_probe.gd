@@ -6,6 +6,7 @@ func _ready() -> void:
 	MapSession.select_factions(&"dardanor", &"mirgath")
 	var world = load("res://scenes/game_2d.tscn").instantiate()
 	world.enable_ai = false
+	world.enable_fog = false
 	add_child(world)
 	var team: int = GameState.human_team
 	var enemy: int = GameState.enemy_team_of(team)
@@ -65,7 +66,7 @@ func _ready() -> void:
 		total += 1
 		if Support.supported(id):
 			count += 1
-	_expect(total > count and count >= 20 and not Support.supported(&"root_smite"), "Unsupported powers gated")
+	_expect(total > count and count >= 20 and not Support.supported(&"greenheart_call"), "Unsupported powers gated")
 	_expect(_count_3d(world) == 0, "Heroes and powers are native 2D")
 	if failures == 0:
 		print("[PASS] native 2D hero progression and powers probe")

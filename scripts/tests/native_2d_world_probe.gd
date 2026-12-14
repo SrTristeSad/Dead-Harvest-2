@@ -26,6 +26,7 @@ func _ready() -> void:
 	var packed: PackedScene = load("res://scenes/game_2d.tscn") as PackedScene
 	var native = packed.instantiate()
 	native.enable_ai = false
+	native.enable_fog = false
 	add_child(native)
 	await get_tree().process_frame
 	_expect(native.terrain is TileMapLayer, "Native tilemap exists")

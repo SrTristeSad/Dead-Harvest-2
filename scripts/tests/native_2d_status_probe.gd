@@ -7,6 +7,7 @@ func _ready() -> void:
 	MapSession.select_factions(&"houndar", &"mirgath")
 	var world = load("res://scenes/game_2d.tscn").instantiate()
 	world.enable_ai = false
+	world.enable_fog = false
 	add_child(world)
 	var team: int = GameState.human_team
 	var enemy: int = GameState.enemy_team_of(team)

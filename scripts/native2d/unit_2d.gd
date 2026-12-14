@@ -35,6 +35,7 @@ var dead: bool:
 	get:
 		return state == STATE_DEAD
 var selected: bool = false
+var _in_fog: bool = false
 var move_target: Vector2 = Vector2.ZERO
 var squad_id: StringName = &""
 var _path: Array[Vector2] = []
@@ -320,7 +321,7 @@ func _building_edge_radius(node: Node) -> float:
 
 
 func attack_target_2d(victim: Node) -> bool:
-	if dead or not _is_live_actor(victim) or int(victim.get("team")) == team:
+	if dead or not _is_live_actor(victim) or int(victim.get("team")) == team or not _can_see_target(victim):
 		return false
 	if not can_attack():
 		move_to_2d(victim.world_position_2d())
@@ -341,7 +342,7 @@ func _try_auto_acquire_enemy() -> bool:
 	var best: float = float(data.get("attack_range", 0.0)) * (1.0 if moving_fire else AUTO_ACQUIRE_RANGE_MULT)
 	for group in ["team_%d" % enemy_team, "buildings_team_%d" % enemy_team]:
 		for actor in get_tree().get_nodes_in_group(group):
-			if not _is_live_actor(actor):
+			if not _is_live_actor(actor) or not _can_see_target(actor):
 				continue
 			var distance: float = maxf(0.0, world_position_2d().distance_to(actor.world_position_2d()) - _building_edge_radius(actor))
 			if distance < best:
@@ -361,7 +362,7 @@ func _try_auto_acquire_enemy() -> bool:
 
 
 func _attack_tick(delta: float) -> void:
-	if not _is_live_actor(target):
+	if not _is_live_actor(target) or not _can_see_target(target):
 		target = null
 		if _resume_attack_move:
 			state = STATE_ATTACK_MOVE
@@ -385,7 +386,7 @@ func _attack_tick(delta: float) -> void:
 
 
 func _perform_attack() -> void:
-	if not _is_live_actor(target):
+	if not _is_live_actor(target) or not _can_see_target(target):
 		return
 	# Preserve the upstream counter table and apply the native roster hooks.
 	var arch: StringName = target.get_archetype()
@@ -1539,6 +1540,14 @@ func use_power_2d(power_id: StringName, at: Vector2) -> bool:
 			# A successful raise consumes a corpse exactly once.
 			if world.reanimate_corpses_2d(team, at, radius, magnitude, 30.0) <= 0:
 				return false
+		"reveal":
+			if not world.reveal_area_2d(team, at, radius, float(magnitude)):
+				return false
+		"sandstorm":
+			if not world.reveal_area_2d(team, at, radius, float(magnitude)):
+				return false
+			var slow_mult: float = 0.60 if level >= 3 else (0.65 if level >= 2 else 0.70)
+			_apply_enemy_status_at(at, radius, &"move_speed_mult", slow_mult, maxf(8.0, float(magnitude)))
 		"mirage":
 			if world.spawn_temporary_unit_2d(&"curved_blade", team, at, 10.0, maxi(100, magnitude)) == null:
 				return false
@@ -1567,7 +1576,7 @@ func _nearest_enemy_at(at: Vector2, radius: float) -> Node:
 	var distance: float = radius + 0.0001
 	for group in ["team_%d" % enemy, "buildings_team_%d" % enemy]:
 		for actor in get_tree().get_nodes_in_group(group):
-			if not _is_live_actor(actor):
+			if not _is_live_actor(actor) or not _can_see_target(actor):
 				continue
 			var d: float = actor.world_position_2d().distance_to(at)
 			if d < distance:
@@ -1660,3 +1669,71 @@ func expire_temporary_2d() -> void:
 		player.remove_unit(self)
 	Selection.prune_invalid()
 	queue_free()
+
+const FOREST_WALK_TREE_RADIUS := 6.0
+const FOREST_WALK_TREE_COUNT := 3
+const FOREST_WALK_VISION_BONUS := 1.0
+const THORNWOVEN_CAMOUFLAGE_UNIT := &"thornwoven_hunter"
+const FALCON_RIDER_VISION_BONUS := 12.0
+
+func get_effective_vision_range(base_range: float) -> float:
+	var hero_vision: float = _hero_passive_vision_range()
+	if hero_vision > 0.0:
+		base_range = max(base_range, hero_vision)
+	if unit_id == &"falcon_rider":
+		base_range += FALCON_RIDER_VISION_BONUS
+	if get_faction_id() == &"verdant" and _has_forest_walk_tree_cluster():
+		return base_range + FOREST_WALK_VISION_BONUS
+	return base_range
+
+
+func _hero_passive_vision_range() -> float:
+	match unit_id:
+		&"lance_orin":
+			return 30.0
+		&"pen_brightleaf":
+			return 40.0 if level >= 2 else 30.0
+		&"mira_lampbearer":
+			return 30.0 if level >= 2 else 25.0
+		&"sela_courier":
+			return 35.0
+		&"pip_apprentice":
+			return 30.0 if level >= 2 else 25.0
+		&"roon_pup":
+			return 25.0
+	return 0.0
+
+
+func is_camouflaged_from_team(viewer_team: int) -> bool:
+	if unit_id != THORNWOVEN_CAMOUFLAGE_UNIT:
+		return false
+	if viewer_team == team:
+		return false
+	if state != STATE_IDLE:
+		return false
+	var radius: float = FOREST_WALK_TREE_RADIUS + _tech_effect_add(&"camouflage_radius_add")
+	return _has_tree_cluster(radius)
+
+
+func _has_forest_walk_tree_cluster() -> bool:
+	return _has_tree_cluster(FOREST_WALK_TREE_RADIUS)
+
+
+func _has_tree_cluster(radius: float) -> bool:
+	var count: int = 0
+	for tree in get_tree().get_nodes_in_group("trees"):
+		if is_instance_valid(tree) and tree is Node2D and Coords.to_world(tree.global_position).distance_to(world_position_2d()) <= radius:
+			count += 1
+			if count >= FOREST_WALK_TREE_COUNT:
+				return true
+	return false
+
+
+func set_fog_visible(value: bool) -> void:
+	_in_fog = not value
+	visible = value and not dead
+
+
+func _can_see_target(actor: Node) -> bool:
+	var world: Node = get_tree().get_first_node_in_group("native_rts_world")
+	return world == null or world.can_target_2d(team, actor)

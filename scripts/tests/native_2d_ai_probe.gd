@@ -6,6 +6,7 @@ var failures: int = 0
 func _ready() -> void:
 	var packed: PackedScene = load("res://scenes/game_2d.tscn")
 	var world = packed.instantiate()
+	world.enable_fog = false
 	add_child(world)
 	var ai = world.ai_controller
 	_expect(ai != null and ai.native_2d, "Native scene attaches original AI")

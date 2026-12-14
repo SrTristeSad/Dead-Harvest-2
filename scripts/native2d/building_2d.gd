@@ -19,6 +19,7 @@ var max_hp: int
 var dead: bool = false
 var under_construction: bool = false
 var selected: bool = false
+var _in_fog: bool = false
 var _sprite: Sprite2D
 var _owner: String
 const SquadScript := preload("res://scripts/core/squad.gd")
@@ -219,6 +220,9 @@ func _tower_tick(delta: float) -> void:
 	var nearest: Node2D
 	for unit in get_tree().get_nodes_in_group("team_%d" % GameState.enemy_team_of(team)):
 		if not is_instance_valid(unit) or not unit is Node2D or unit.dead:
+			continue
+		var world: Node = get_tree().get_first_node_in_group("native_rts_world")
+		if world != null and not world.can_target_2d(team, unit):
 			continue
 		var d: float = world_position_2d().distance_to(unit.world_position_2d())
 		if d < best:
@@ -656,3 +660,9 @@ func _tick_train_speed_buffs(delta: float) -> void:
 			still_active.append(buff)
 	_train_speed_buffs = still_active
 
+
+
+func set_fog_visible(value: bool) -> void:
+	_in_fog = not value
+	# Hidden buildings keep their static collision/navigation reservation.
+	visible = value and not dead

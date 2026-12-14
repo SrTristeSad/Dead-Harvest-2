@@ -7,6 +7,7 @@ func _ready() -> void:
 	MapSession.select_factions(&"ashen", &"dardanor")
 	var world = load("res://scenes/game_2d.tscn").instantiate()
 	world.enable_ai = false
+	world.enable_fog = false
 	add_child(world)
 	var team: int = GameState.human_team
 	var enemy: int = GameState.enemy_team_of(team)
@@ -71,8 +72,8 @@ func _ready() -> void:
 	for id in FactionDB.powers:
 		if Support.supported(id):
 			count += 1
-	_expect(count == 34, "34/47 powers available")
-	_expect(not Support.supported(&"greenheart_call") and not Support.supported(&"root_smite"), "Unported tree avoidance and fog remain gated")
+	_expect(count == 38, "38/47 powers available")
+	_expect(not Support.supported(&"greenheart_call") and Support.supported(&"root_smite"), "Unported tree avoidance gated; reveal supported")
 	_expect(_count_3d(world) == 0, "No Node3D created")
 	if failures == 0:
 		print("[PASS] native 2D summons and corpses probe")
