@@ -350,6 +350,8 @@ func _ready() -> void:
 	_expect(ai._native_combat_strength(hostile_tower) > 0.0, "Completed tower contributes defensive strength")
 	for foe in observed_enemies:
 		foe.apply_damage(foe.hp * 3)
+	var tower_only: Dictionary = ai._native_wave_estimate(small_force, evaluation_at)
+	_expect(is_equal_approx(float(tower_only.hostile), ai._native_combat_strength(hostile_tower)), "Observed tower is included in actual offensive estimate")
 	hostile_tower.apply_damage(hostile_tower.hp * 3)
 	_expect(ai._native_wave_is_viable(small_force, evaluation_at), "Force can advance after known defenders are removed")
 	_expect(ai._native_combat_strength(worker) == 0.0, "Worker is excluded from combat strength")
@@ -386,6 +388,35 @@ func _ready() -> void:
 			_expect(ai._native_is_withdrawing(unit) and not unit.has_meta("ai_wave_objective"), "Retreat clears offensive assignment")
 		for foe in overwhelming:
 			foe.apply_damage(foe.hp * 3)
+	# Stress the sight index with a larger synthetic army and check exact
+	# equivalence to the original exhaustive circle query.
+	var vision_sources: Array[Vector3] = []
+	for i in range(240):
+		vision_sources.append(Vector3(float(i % 20) * 6.5 - 65.0, floorf(float(i) / 20.0) * 9.0 - 55.0, 3.0 + float(i % 9)))
+	var vision_index: Dictionary = ai._native_recon_index(vision_sources)
+	var mismatch: int = 0
+	var candidate_checks: int = 0
+	var queries: int = 0
+	for y in range(-80, 81, 3):
+		for x in range(-80, 81, 3):
+			var point := Vector2(x, y)
+			var expected: bool = ai._native_recon_sees(point, vision_sources)
+			if ai._native_index_sees(point, vision_index) != expected:
+				mismatch += 1
+			candidate_checks += vision_index.get(ai._native_recon_query_cell(point), []).size()
+			queries += 1
+	_expect(mismatch == 0, "Spatial reconnaissance index preserves exact circle visibility")
+	_expect(candidate_checks < queries * vision_sources.size() / 4.0, "Spatial index reduces candidate checks by at least 75 percent")
+	print("[AI RECON] sources=%d queries=%d candidates=%d exhaustive_upper_bound=%d" % [vision_sources.size(), queries, candidate_checks, queries * vision_sources.size()])
+	ai._begin_native_decision()
+	var cached_sources: Array[Vector3] = ai._native_recon_sources()
+	_expect(is_same(cached_sources, ai._native_recon_sources()), "One source snapshot per strategic decision")
+	var observed_point: Vector2 = reserve.world_position_2d()
+	_expect(ai._native_recon_sees(observed_point, cached_sources), "Cached vision includes observer")
+	_expect(ai._decision_visibility.has(observed_point), "Repeated exact queries memoized")
+	ai._end_native_decision()
+	_expect(ai._decision_visibility.is_empty() and ai._decision_vision_index.is_empty(), "Decision cache released between strategic cycles")
+	_expect(not is_same(cached_sources, ai._native_recon_sources()), "Later queries collect new observations")
 	_expect(_count_3d(world) == 0, "No 3D nodes created")
 	if failures == 0:
 		print("[PASS] native 2D strategic AI probe")
