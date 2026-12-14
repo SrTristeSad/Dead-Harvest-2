@@ -8,7 +8,7 @@ const SUPPORTED := [
 	"frenzy_duration_mult", "splash_radius_mult", "extra_death_spawn_count",
 	"moving_accuracy_mult", "freeze_duration_mult", "bleed_dps_mult",
 	"pack_bonus_per_ally_mult", "pack_bonus_radius_add", "pack_bonus_max_bonus_add",
-	"xp_gain_mult", "camouflage_radius_add",
+	"xp_gain_mult", "camouflage_radius_add", "pass_through_distance_mult",
 ]
 
 static func supported(tech_id: StringName) -> bool:

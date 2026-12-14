@@ -66,7 +66,7 @@ func _ready() -> void:
 		total += 1
 		if Support.supported(id):
 			count += 1
-	_expect(total > count and count >= 20 and not Support.supported(&"greenheart_call"), "Unsupported powers gated")
+	_expect(total == 47 and count == total, "All catalog powers supported")
 	_expect(_count_3d(world) == 0, "Heroes and powers are native 2D")
 	if failures == 0:
 		print("[PASS] native 2D hero progression and powers probe")

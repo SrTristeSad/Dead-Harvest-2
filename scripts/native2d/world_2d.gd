@@ -15,6 +15,7 @@ const NativeTech := preload("res://scripts/native2d/research_support.gd")
 const NativePowers := preload("res://scripts/native2d/hero_power_support.gd")
 const CorpseBody := preload("res://scripts/native2d/corpse_2d.gd")
 const FogBody := preload("res://scripts/native2d/fog_2d.gd")
+const BlockerBody := preload("res://scripts/native2d/temporary_blocker_2d.gd")
 var _power_mode: StringName = &""
 var _power_caster: Node2D
 var _command_signature: String = ""
@@ -363,6 +364,12 @@ func can_place_2d(id: StringName, team: int, at: Vector2, builder: Node = null) 
 		var other_at: Vector2 = order.position
 		if rect.intersects(Rect2(other_at - other_fp * 0.5, other_fp)):
 			return false
+	for blocker in get_tree().get_nodes_in_group("temporary_path_blockers"):
+		if is_instance_valid(blocker) and blocker is Node2D and not blocker.expired:
+			var block_at: Vector2 = Coords.to_world(blocker.global_position)
+			var block_size: Vector2 = Vector2.ONE * float(blocker.radius) * 2.0
+			if rect.intersects(Rect2(block_at - block_size * 0.5, block_size)):
+				return false
 	# Buildings also cannot be placed on physical tree/rock blockers.
 	for actor in actors.get_children():
 		if actor is StaticBody2D and actor.has_method("_make_art") and actor.collision_layer == 1:
@@ -856,3 +863,32 @@ func reveal_area_2d(team: int, at: Vector2, radius: float, duration: float) -> b
 	if not is_instance_valid(fog):
 		return false
 	return fog.add_reveal(team, at, radius, duration)
+
+
+func spawn_temporary_blocker_2d(at: Vector2, radius: float, lifetime: float) -> Node2D:
+	if not contains_world_point_2d(at) or lifetime <= 0.0 or radius <= 0.0:
+		return null
+	var obstacle = BlockerBody.new()
+	obstacle.position = Coords.to_pixels(at)
+	obstacle.radius = radius
+	obstacle.time_left = lifetime
+	actors.add_child(obstacle)
+	return obstacle
+
+
+func summon_walking_oaks_2d(team: int, origin: Vector2, lifetime: float) -> int:
+	var count: int = 0
+	# The original Greenheart's Call animates one temporary oak per tree.
+	for tree in get_tree().get_nodes_in_group("trees"):
+		if not is_instance_valid(tree) or not tree is Node2D:
+			continue
+		var oak: Node2D = spawn_temporary_unit_2d(&"walking_oak", team, Coords.to_world(tree.global_position), lifetime)
+		if oak != null:
+			oak.set_meta("walking_oak_path_blocker", true)
+			count += 1
+	if count == 0:
+		var oak: Node2D = spawn_temporary_unit_2d(&"walking_oak", team, origin + Vector2(2, 0), lifetime)
+		if oak != null:
+			oak.set_meta("walking_oak_path_blocker", true)
+			count = 1
+	return count

@@ -59,7 +59,7 @@ func _ready() -> void:
 			total += 1
 			if Tech.supported(spec.id):
 				supported += 1
-	_expect(total == 42 and supported == 40, "Research support gate covers actual catalog")
+	_expect(total == 42 and supported == 41, "Research support gate covers actual catalog")
 	_expect(_count_3d(world) == 0, "No 3D nodes")
 	if failures == 0:
 		print("[PASS] native 2D upgrades and research probe")

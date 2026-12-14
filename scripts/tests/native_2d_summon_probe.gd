@@ -72,8 +72,8 @@ func _ready() -> void:
 	for id in FactionDB.powers:
 		if Support.supported(id):
 			count += 1
-	_expect(count == 38, "38/47 powers available")
-	_expect(not Support.supported(&"greenheart_call") and Support.supported(&"root_smite"), "Unported tree avoidance gated; reveal supported")
+	_expect(count == 47, "All 47 catalog powers supported")
+	_expect(Support.supported(&"greenheart_call") and Support.supported(&"root_smite"), "Oak and reveal supported")
 	_expect(_count_3d(world) == 0, "No Node3D created")
 	if failures == 0:
 		print("[PASS] native 2D summons and corpses probe")

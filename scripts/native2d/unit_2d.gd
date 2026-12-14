@@ -24,6 +24,11 @@ const HARVEST_DROPOFF_RANGE := 1.5    # m past the keep's edge
 const HARVEST_CARGO_CAPACITY := 20
 const WAYPOINT_EPSILON := 0.12
 const BODY_RADIUS := 0.4
+const OAK_RADIUS := 1.35
+const AVOIDANCE_RANGE := 3.0
+const KNOCKBACK_SPEED := 5.0
+var _knockback_velocity: Vector2 = Vector2.ZERO
+var _knockback_left: float = 0.0
 
 var unit_id: StringName
 var team: int
@@ -117,12 +122,12 @@ func setup(id: StringName, owner_team: int) -> void:
 
 func _ready() -> void:
 	motion_mode = CharacterBody2D.MOTION_MODE_FLOATING
-	collision_layer = 2
-	# Static obstacles are physical; allied RVO avoidance is the next port.
-	collision_mask = 1
+	collision_layer = 4 if unit_id == &"walking_oak" else 2
+	# Oaks are moving physical blockers; other troops use local steering.
+	collision_mask = 1 | 4
 	var shape := CollisionShape2D.new()
 	var circle := CircleShape2D.new()
-	circle.radius = BODY_RADIUS * Coords.PIXELS_PER_UNIT
+	circle.radius = body_radius_2d() * Coords.PIXELS_PER_UNIT
 	shape.shape = circle
 	add_child(shape)
 	add_to_group("units")
@@ -241,6 +246,8 @@ func _travel_to(destination: Vector2, delta: float) -> bool:
 	var offset: Vector2 = Coords.to_pixels(_path[_waypoint] - at)
 	var speed: float = get_effective_move_speed() * Coords.PIXELS_PER_UNIT
 	velocity = offset.normalized() * minf(speed, offset.length() / maxf(delta, 0.001))
+	if speed > 0.0 and offset.length() > Coords.PIXELS_PER_UNIT * 0.5:
+		velocity = _steer_around_units(velocity, speed, delta)
 	var previous: Vector2 = global_position
 	move_and_slide()
 	if previous.distance_to(global_position) < 0.01:
@@ -273,6 +280,11 @@ func _physics_process(delta: float) -> void:
 	_tick_skullpaint_frenzy(delta)
 	_tick_buffs(delta)
 	_tick_power_cooldowns(delta)
+	if unit_id == &"vrenn_jarl":
+		_tick_vrenn_ice_aura()
+	if _tick_knockback_2d(delta):
+		queue_redraw()
+		return
 	if _is_hard_disabled():
 		velocity = Vector2.ZERO
 		_play_animation(&"idle")
@@ -421,7 +433,9 @@ func _perform_attack() -> void:
 	_face_2d(at)
 	_play_animation(&"attack")
 	_attack_anim_left = 0.6
-	victim.apply_damage(damage, self)
+	_apply_direct_damage(victim, damage, maxf(_attack_pierce_ratio(), _vela_pierce_ratio()))
+	if unit_id == &"jarl_thane" and _is_live_actor(victim) and victim.has_method("knockback_2d"):
+		victim.knockback_2d(victim.world_position_2d() - world_position_2d())
 	var killed: bool = not _is_live_actor(victim)
 	_apply_life_drain_on_hit(maxi(0, hp_before - int(victim.hp)))
 	_apply_roster_on_hit(victim, damage, killed, at)
@@ -433,6 +447,10 @@ func _perform_attack() -> void:
 
 
 func apply_damage(amount: int, source: Object = null) -> void:
+	apply_piercing_damage(amount, 0.0, source)
+
+
+func apply_piercing_damage(amount: int, pierce_ratio: float, source: Object = null) -> void:
 	if dead or amount <= 0:
 		return
 	if _try_tech_dodge_first_attack(source):
@@ -443,7 +461,11 @@ func apply_damage(amount: int, source: Object = null) -> void:
 			mult *= maxf(0.01, float(effect.get("value", 1.0)))
 		elif effect.get("kind", &"") == &"hero_damage_taken_mult" and is_instance_valid(source) and source.has_method("is_hero") and source.is_hero():
 			mult *= maxf(0.01, float(effect.get("value", 1.0)))
-	_apply_status_damage(maxi(1, roundi(float(amount) * mult)), source)
+	var final_amount: int = maxi(1, roundi(float(amount) * mult))
+	if final_amount < amount:
+		final_amount += roundi(float(amount - final_amount) * clampf(pierce_ratio, 0.0, 1.0))
+	_apply_status_damage(final_amount, source)
+
 
 
 func heal(amount: int) -> void:
@@ -673,6 +695,8 @@ func _builder_build_speed_multiplier() -> float:
 	return 1.0
 
 func _make_sprite() -> void:
+	if unit_id == &"walking_oak":
+		return # Distinct original procedural oak; final art remains pending.
 	var role: String = UnitArt.role_for(unit_id, get_archetype(), bool(data.get("mounted_visual", false)))
 	var hero: bool = get_archetype() == &"hero"
 	var frames: SpriteFrames
@@ -718,10 +742,14 @@ func set_selected(value: bool) -> void:
 
 
 func _draw() -> void:
-	var radius: float = BODY_RADIUS * Coords.PIXELS_PER_UNIT
+	var radius: float = body_radius_2d() * Coords.PIXELS_PER_UNIT
 	var tint: Color = Color("#4e9de3") if team == GameState.human_team else Color("#da6258")
 	draw_circle(Vector2.ZERO, radius + 2.0, Color(0.10, 0.10, 0.10, 0.24))
-	if _sprite == null:
+	if unit_id == &"walking_oak":
+		draw_circle(Vector2(0, -radius * 0.85), radius * 0.85, Color("#477647"))
+		draw_rect(Rect2(-radius * 0.22, -radius * 1.3, radius * 0.44, radius * 1.3), Color("#805b39"))
+		draw_circle(Vector2(-radius * 0.32, -radius * 1.15), radius * 0.6, Color("#668e44"))
+	elif _sprite == null:
 		draw_circle(Vector2(0, -radius), radius, tint)
 		draw_circle(Vector2(0, -radius), radius, Color("#26272e"), false, 2.0)
 		draw_line(Vector2(0, -radius * 2.0), Vector2(0, -radius * 0.4), Color("#e6ddcb"), 3.0)
@@ -1505,14 +1533,26 @@ func use_power_2d(power_id: StringName, at: Vector2) -> bool:
 		"damage":
 			_apply_damage_aoe(at, radius, magnitude, spec)
 		"buff_damage": _apply_buff_aura(at, radius, "damage_mult", 1.5, 8.0)
-		"strike_line":
-			# Smite is the only supported strike-line power for now.
-			var victim: Node = _nearest_enemy_at(at, maxf(0.5, radius))
-			if victim != null:
-				var hit_pos: Vector2 = victim.world_position_2d()
-				_apply_direct_damage(victim, magnitude)
-				if level >= 3:
-					_apply_area_damage(hit_pos, 3.0, 100, victim)
+		"strike_line": _apply_strike_line_2d(at, radius, magnitude, spec)
+		"hammerfall": _apply_hammerfall_2d(at, radius, magnitude)
+		"ice_aura": _tick_vrenn_ice_aura()
+		"repair_burst":
+			if not _apply_repair_burst_2d(at, radius):
+				return false
+		"calibrate":
+			if not _apply_calibrate_2d(at, radius, float(magnitude), spec):
+				return false
+		"feral_leap":
+			if not _apply_feral_leap_2d(at, radius):
+				return false
+		"damage_root":
+			_apply_damage_aoe(at, radius, magnitude)
+			_apply_enemy_status_at(at, radius, &"root", 1.0, 4.0)
+			if level >= 3:
+				world.spawn_temporary_blocker_2d(at, maxf(1.0, radius * 0.45), float(spec.get("level3_blocker_duration", 8.0)))
+		"greenheart_call":
+			if world.summon_walking_oaks_2d(team, world_position_2d(), float(magnitude)) <= 0:
+				return false
 		"root", "fear": _apply_enemy_status_at(at, radius, &"root", 1.0, float(magnitude))
 		"life_drain": _apply_life_drain_power(at, radius, magnitude)
 		"overdrive": _apply_buff_aura(at, radius, "attack_speed_mult", OVERDRIVE_ATTACK_SPEED_MULT, float(magnitude))
@@ -1585,12 +1625,16 @@ func _nearest_enemy_at(at: Vector2, radius: float) -> Node:
 	return best
 
 
-func _apply_direct_damage(victim: Node, amount: int) -> int:
+func _apply_direct_damage(victim: Node, amount: int, pierce_ratio: float = 0.0) -> int:
 	if not _is_live_actor(victim) or amount <= 0:
 		return 0
 	var before: int = int(victim.hp)
-	victim.apply_damage(amount, self)
+	if pierce_ratio > 0.0 and victim.has_method("apply_piercing_damage"):
+		victim.apply_piercing_damage(amount, pierce_ratio, self)
+	else:
+		victim.apply_damage(amount, self)
 	return maxi(0, before - int(victim.hp))
+
 
 
 func _apply_heal_aura(at: Vector2, radius: float, amount: int) -> void:
@@ -1737,3 +1781,207 @@ func set_fog_visible(value: bool) -> void:
 func _can_see_target(actor: Node) -> bool:
 	var world: Node = get_tree().get_first_node_in_group("native_rts_world")
 	return world == null or world.can_target_2d(team, actor)
+
+func _attack_pierce_ratio() -> float:
+	var ratio: float = 0.0
+	for effect in _status_effects:
+		if effect.get("kind", &"") == &"attack_pierce_ratio":
+			ratio = max(ratio, float(effect.get("value", 0.0)))
+	return clampf(ratio, 0.0, 1.0)
+
+func _vela_pierce_ratio() -> float:
+	if unit_id != &"vela_threnn":
+		return 0.0
+	if level >= 3:
+		return 1.0
+	if level >= 2:
+		return 0.75
+	return 0.50
+
+
+func body_radius_2d() -> float:
+	return OAK_RADIUS if unit_id == &"walking_oak" else BODY_RADIUS
+
+
+func pale_charger_pass_through_distance() -> float:
+	return AVOIDANCE_RANGE * _tech_effect_mult(&"pass_through_distance_mult") if unit_id == &"pale_charger" and get_faction_id() == &"ashen" else 0.0
+
+
+func _steer_around_units(desired: Vector2, speed: float, delta: float) -> Vector2:
+	# Bounded local steering, not a global path grid for moving units.
+	# Pale Chargers ignore allied ordinary troops, as in the upstream masks.
+	var pass_range: float = pale_charger_pass_through_distance()
+	var reach: float = maxf(AVOIDANCE_RANGE, pass_range)
+	var correction: Vector2 = Vector2.ZERO
+	var at: Vector2 = world_position_2d()
+	var heading: Vector2 = desired.normalized()
+	for other in get_tree().get_nodes_in_group("units"):
+		if other == self or not _is_live_actor(other):
+			continue
+		if pass_range > 0.0 and other.team == team and other.unit_id != &"walking_oak":
+			continue
+		var offset: Vector2 = other.world_position_2d() - at
+		var d: float = offset.length()
+		var clearance: float = body_radius_2d() + other.body_radius_2d() + 0.2
+		if d >= reach + clearance:
+			continue
+		var direction: Vector2 = offset / d if d > 0.001 else (Vector2.RIGHT if get_instance_id() < other.get_instance_id() else Vector2.LEFT)
+		var ahead: float = direction.dot(heading)
+		if d < clearance:
+			correction -= direction * speed * (1.0 - d / clearance)
+		elif ahead > 0.25:
+			var cross_value: float = heading.cross(direction)
+			var side: float = 1.0 if cross_value <= 0.0 else -1.0
+			var weight: float = clampf((reach + clearance - d) / reach, 0.0, 1.0)
+			correction += heading.orthogonal() * side * speed * weight * ahead * 0.7
+	var steered: Vector2 = (desired + correction.limit_length(speed * 0.85)).limit_length(speed)
+	var next: Vector2 = at + Coords.to_world(steered * delta)
+	if NavSystem.has_line_of_sight_2d(at, next):
+		return steered
+	return desired
+
+
+func knockback_2d(direction: Vector2) -> void:
+	if dead:
+		return
+	if direction.length_squared() < 0.0001:
+		direction = Vector2.DOWN
+	_knockback_velocity = direction.normalized() * KNOCKBACK_SPEED * Coords.PIXELS_PER_UNIT
+	_knockback_left = 0.24
+
+
+func _tick_knockback_2d(delta: float) -> bool:
+	if _knockback_left <= 0.0:
+		return false
+	var step: float = minf(delta, _knockback_left)
+	var motion: Vector2 = _knockback_velocity * step
+	move_and_collide(motion)
+	_knockback_left -= step
+	if _knockback_left <= 0.0001:
+		_knockback_left = 0.0
+		_knockback_velocity = Vector2.ZERO
+		_path.clear()
+	velocity = Vector2.ZERO
+	return true
+
+
+func _tick_vrenn_ice_aura() -> void:
+	var radius: float = 6.0 if level < 3 else 8.0
+	var slow: float = 0.85 if level < 3 else 0.75
+	_apply_enemy_status_at(world_position_2d(), radius, &"move_speed_mult", slow, 0.35)
+
+
+func _apply_hammerfall_2d(at: Vector2, radius: float, amount: int) -> void:
+	var hit: Array = _apply_area_damage(at, radius, amount)
+	for victim in hit:
+		if not _is_live_actor(victim) or not victim.has_method("knockback_2d"):
+			continue
+		victim.knockback_2d(victim.world_position_2d() - at)
+		if level >= 3:
+			victim.add_status_effect(&"stun", 1.0, 1.0, self)
+
+
+func _apply_strike_line_2d(at: Vector2, radius: float, amount: int, spec: Dictionary) -> void:
+	var width: float = float(spec.get("line_width", 0.0))
+	if width <= 0.0:
+		var victim: Node = _nearest_enemy_at(at, maxf(0.5, radius))
+		if victim != null:
+			_apply_strike_hit_2d(victim, amount, spec)
+		return
+	var direction: Vector2 = (at - world_position_2d()).normalized()
+	if direction == Vector2.ZERO:
+		direction = Vector2.DOWN
+	for actor in get_tree().get_nodes_in_group("team_%d" % GameState.enemy_team_of(team)):
+		if not _is_live_actor(actor):
+			continue
+		var offset: Vector2 = actor.world_position_2d() - world_position_2d()
+		var along: float = offset.dot(direction)
+		if along >= 0.0 and along <= radius and (offset - direction * along).length() <= width:
+			_apply_strike_hit_2d(actor, amount, spec)
+
+
+func _apply_strike_hit_2d(victim: Node, amount: int, spec: Dictionary) -> void:
+	var at: Vector2 = victim.world_position_2d()
+	_apply_direct_damage(victim, amount, _vela_pierce_ratio() if bool(spec.get("pierce", false)) else 0.0)
+	if _is_live_actor(victim) and victim.has_method("add_status_effect"):
+		var kind: StringName = StringName(spec.get("status", ""))
+		var duration: float = float(spec.get("status_duration", 0.0))
+		if kind != &"" and duration > 0.0:
+			victim.add_status_effect(kind, float(spec.get("status_value", 1.0)), duration, self)
+		if level >= 3 and bool(spec.get("pierce", false)):
+			victim.add_status_effect(&"bleed", float(spec.get("level3_bleed_dps", 40.0)), float(spec.get("level3_bleed_duration", 4.0)), self)
+	if level >= 3 and not bool(spec.get("no_level3_splash", false)):
+		_apply_area_damage(at, 3.0, 100, victim)
+
+
+func _nearest_mechanical_or_building(at: Vector2, radius: float, damaged_only: bool, include_buildings: bool) -> Node2D:
+	var best: Node2D
+	var distance: float = radius + 0.0001
+	var groups: Array[String] = ["team_%d" % team]
+	if include_buildings:
+		groups.append("buildings_team_%d" % team)
+	for group in groups:
+		for actor in get_tree().get_nodes_in_group(group):
+			if not _is_live_actor(actor):
+				continue
+			if actor.has_method("is_native_rts_unit") and actor.unit_id not in [&"steam_walker", &"brassguard"]:
+				continue
+			if damaged_only and actor.hp >= actor.max_hp:
+				continue
+			var d: float = actor.world_position_2d().distance_to(at)
+			if d < distance:
+				distance = d
+				best = actor
+	return best
+
+
+func _apply_repair_burst_2d(at: Vector2, radius: float) -> bool:
+	var repaired: Node2D = _nearest_mechanical_or_building(at, radius, true, true)
+	if repaired == null:
+		return false
+	repaired.heal(repaired.max_hp - repaired.hp)
+	if level >= 2:
+		for actor in _units_in_radius(team, repaired.world_position_2d(), 8.0):
+			if actor.unit_id in [&"steam_walker", &"brassguard"]:
+				actor.heal(maxi(1, roundi(float(actor.max_hp) * 0.25)))
+	return true
+
+
+func _apply_calibrate_2d(at: Vector2, radius: float, duration: float, spec: Dictionary) -> bool:
+	var machine: Node2D = _nearest_mechanical_or_building(at, radius, false, false)
+	if machine == null:
+		return false
+	machine.add_status_effect(&"ignore_splash", 1.0, duration, self)
+	machine.add_status_effect(&"hero_damage_taken_mult", float(spec.get("hero_damage_taken_mult", 0.5)), duration, self)
+	if level >= 3:
+		machine.add_status_effect(&"attack_pierce_ratio", float(spec.get("level3_attack_pierce_ratio", 0.5)), duration, self)
+	return true
+
+
+func _apply_feral_leap_2d(at: Vector2, radius: float) -> bool:
+	var victim: Node = _nearest_enemy_at(at, radius)
+	if victim == null:
+		return false
+	var victim_pos: Vector2 = victim.world_position_2d()
+	var dir: Vector2 = (world_position_2d() - victim_pos).normalized()
+	if dir == Vector2.ZERO:
+		dir = Vector2.DOWN
+	var reach: float = maxf(0.5, float(data.get("attack_range", 1.5))) + _building_edge_radius(victim)
+	var world: Node = get_tree().get_first_node_in_group("native_rts_world")
+	var landing: Variant = world._find_summon_position_2d(victim_pos + dir * reach)
+	if landing == null or Vector2(landing).distance_to(victim_pos) > reach + 0.5:
+		return false
+	_cancel_orders()
+	global_position = Coords.to_pixels(landing)
+	_face_2d(victim_pos)
+	var damage: int = FactionDB.damage_after_bonus(get_archetype(), victim.get_archetype(), int(data.damage), get_faction_id(), victim.get_faction_id())
+	if victim.has_method("has_status_effect") and victim.has_status_effect(&"counter_immunity"):
+		damage = int(data.damage)
+	_apply_direct_damage(victim, maxi(1, roundi(float(damage) * 1.5)))
+	if _is_live_actor(victim):
+		target = victim
+		state = STATE_ATTACK
+		_plan_custom_path(victim_pos)
+	else:
+		state = STATE_IDLE
+	return true
