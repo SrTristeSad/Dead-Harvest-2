@@ -357,6 +357,7 @@ func _think() -> void:
 	# 9) Spend spare gold upgrading the lowest-tier finished tower.
 	_upgrade_towers()
 	if native_2d:
+		_defend_native_base()
 		_cast_native_hero_powers()
 
 
@@ -784,7 +785,7 @@ func _maybe_send_wave() -> void:
 	for u in p.units:
 		if not _is_ai_unit(u) or u.state == Unit.STATE_DEAD:
 			continue
-		if native_2d and u.state not in [Unit.STATE_IDLE, Unit.STATE_MOVE]:
+		if native_2d and (u.state not in [Unit.STATE_IDLE, Unit.STATE_MOVE] or u.holding_position or u.patrol_active):
 			continue
 		var udata: Dictionary = FactionDB.unit(u.unit_id)
 		if udata.is_empty():
@@ -804,8 +805,20 @@ func _maybe_send_wave() -> void:
 	if not wave_ready:
 		return
 
-	# Send all attackers at the human keep. Skip non-combat units (builders)
-	# so they don't suicide-march into the human base.
+	# Native waves use one collective order so the formation planner can
+	# distribute troops. Preserve the legacy controller's behavior.
+	if native_2d:
+		if _native_base_threat() != null:
+			return
+		var attackers: Array[Node] = []
+		for u in p.units:
+			if not _is_ai_unit(u) or u.dead or not u.can_attack() or u.can_build():
+				continue
+			if u.state in [Unit.STATE_IDLE, Unit.STATE_MOVE] and not u.holding_position:
+				attackers.append(u)
+		if not attackers.is_empty():
+			CommandBus.submit_native_2d(&"attack_move", team, attackers, null, native_target.world_position_2d())
+		return
 	for u in p.units:
 		if not _is_ai_unit(u) or u.state == Unit.STATE_DEAD:
 			continue
@@ -813,11 +826,55 @@ func _maybe_send_wave() -> void:
 			continue
 		if u.has_method("can_attack") and not u.can_attack():
 			continue
-		if native_2d:
-			if u.state in [Unit.STATE_IDLE, Unit.STATE_MOVE]:
-				CommandBus.submit_native_2d(&"attack_move", team, [u], null, native_target.world_position_2d())
-		elif u.has_method("attack_move_to"):
+		if u.has_method("attack_move_to"):
 			u.attack_move_to(target)
+
+
+func _native_base_threat() -> Node2D:
+	if not native_2d or not is_instance_valid(_keep) or _keep.dead:
+		return null
+	var p = GameState.get_player(team)
+	if p == null:
+		return null
+	var enemy: int = GameState.enemy_team_of(team)
+	var threats: Array = get_tree().get_nodes_in_group("team_%d" % enemy)
+	var best: Node2D
+	var best_score: float = INF
+	for actor in threats:
+		if not is_instance_valid(actor) or not actor is Node2D or actor.dead or not actor.can_attack():
+			continue
+		var at: Vector2 = actor.world_position_2d()
+		# Protect all developed sites and working builders, not only the keep.
+		var distance: float = INF
+		for building in p.buildings:
+			if _is_ai_building(building) and not building.dead:
+				distance = minf(distance, maxf(0.0, at.distance_to(building.world_position_2d()) - maxf(building.get_footprint().x, building.get_footprint().y) * 0.5))
+		for worker in p.units:
+			if _is_ai_unit(worker) and not worker.dead and worker.can_build():
+				distance = minf(distance, at.distance_to(worker.world_position_2d()) + 2.0)
+		if distance <= 9.0 and distance < best_score:
+			best_score = distance
+			best = actor
+	return best
+
+
+func _defend_native_base() -> int:
+	var threat: Node2D = _native_base_threat()
+	if threat == null:
+		return 0
+	var p = GameState.get_player(team)
+	var defenders: Array[Node] = []
+	for u in p.units:
+		if not _is_ai_unit(u) or u.dead or u.can_build() or not u.can_attack():
+			continue
+		if u.state not in [Unit.STATE_IDLE, Unit.STATE_MOVE] or u.holding_position or u.patrol_active:
+			continue
+		if u.world_position_2d().distance_to(threat.world_position_2d()) <= 30.0:
+			defenders.append(u)
+	if defenders.is_empty():
+		return 0
+	var result: Dictionary = CommandBus.submit_native_2d(&"attack_target", team, defenders, threat)
+	return int(result.get("applied", 0))
 
 
 func _human_keep_position() -> Vector3:
