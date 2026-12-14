@@ -188,6 +188,40 @@ func _ready() -> void:
 	save.restore_ai(ai, snapshot)
 	_expect(ai._recon_sectors.size() == sector_count and ai._next_scout_time > GameState.match_time, "Recon sectors and scout cooldown restored")
 	_expect(float(AI.native_tactics_for(&"sahanar").economy_weight) > float(AI.native_tactics_for(&"pirust").economy_weight), "Economic target priorities differ by faction")
+	# Forward construction must have local military support and a reserved budget.
+	GameState.match_time = 240.0
+	worker.stop()
+	var direction: Vector2 = (human_keep.world_position_2d() - home).normalized()
+	for i in range(fighters.size()):
+		fighters[i].stop()
+		fighters[i].position = Coords.to_pixels(home + direction * 42.0 + direction.orthogonal() * (float(i) - 2.0) * 2.0)
+	var funds: int = p.gold
+	p.gold = 0
+	_expect(not ai._try_native_outpost(), "Expansion does not bypass construction budget")
+	p.gold = 10000
+	var site: Variant = ai._native_outpost_site(worker)
+	_expect(site is Vector2, "Supported territory provides forward tower site")
+	if site is Vector2:
+		var expansion_gold: int = p.gold
+		_expect(ai._try_native_outpost(), "AI orders supported forward tower")
+		var pending: Dictionary = worker.pending_build_order_2d()
+		_expect(not pending.is_empty() and pending.get("id") == &"tower" and p.gold == expansion_gold, "Outpost uses normal deferred construction payment")
+		_expect(ai._native_outpost_count() == 1 and not ai._try_native_outpost(), "Pending outpost counted and duplicate order prevented")
+		if not pending.is_empty():
+			var forward_at: Vector2 = pending.position
+			worker.position = Coords.to_pixels(forward_at + Vector2(0, 1))
+			worker._build_tick(0.016)
+			var towers: Array[Node] = ai._native_forward_towers()
+			_expect(towers.size() == 1 and p.gold == expansion_gold - int(FactionDB.building(&"tower").cost), "Forward tower is paid and built through simulation")
+			if not towers.is_empty():
+				var tower = towers[0]
+				tower._construction_tick(float(tower.data.build_time))
+				var soldier = fighters[0]
+				soldier.position = Coords.to_pixels(forward_at + direction * 6.0)
+				_expect(ai._native_retreat_anchor(soldier).is_equal_approx(forward_at), "Finished forward tower provides nearer retreat anchor")
+				tower.apply_damage(tower.hp * 2)
+				_expect(ai._native_retreat_anchor(soldier).is_equal_approx(home), "Destroyed tower is not a retreat anchor")
+	p.gold = funds
 	_expect(_count_3d(world) == 0, "No 3D nodes created")
 	if failures == 0:
 		print("[PASS] native 2D strategic AI probe")
