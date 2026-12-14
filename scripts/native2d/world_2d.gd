@@ -531,6 +531,8 @@ func record_corpse_2d(dead_unit: Node2D, source: AnimatedSprite2D = null) -> Nod
 	corpse.global_position = dead_unit.global_position
 	if is_instance_valid(fog):
 		corpse.visible = fog.point_visible(corpse.world_position_2d())
+	if corpse.visible and animation_on_screen_2d(corpse.global_position) and DisplayServer.get_name().to_lower() != "headless":
+		AudioDirector.play_native_event(&"unit_death", dead_unit.get_faction_id(), 0.70 if dead_unit.is_hero() else 0.35)
 	return corpse
 
 
@@ -1739,8 +1741,6 @@ func spawn_combat_value_2d(actor: Node2D, amount: int, healing: bool) -> void:
 		return
 	if not animation_on_screen_2d(actor.global_position):
 		return
-	if not healing:
-		AudioDirector.play_native_event(&"combat_hit", GameState.faction_for_human(), 0.35)
 	if DisplayServer.get_name().to_lower() == "headless":
 		return
 	var key: String = "%d:%s" % [actor.get_instance_id(), healing]
@@ -1814,6 +1814,7 @@ func spawn_combat_fx_2d(source: Node2D, victim: Node2D, ranged: bool, tint: Colo
 			&"stone": tint = Color("#b7a58e")
 			&"bone": tint = Color("#e8d9af")
 			&"bolt": tint = Color("#d8bc77")
+	var faction: StringName = source.get_faction_id() if source.has_method("get_faction_id") else GameState.faction_for_human()
 	var start: Vector2 = to_local(source.global_position) + Vector2(0, -18)
 	var end: Vector2 = to_local(victim.global_position) + Vector2(0, -18)
 	var root := Node2D.new()
@@ -1841,6 +1842,8 @@ func spawn_combat_fx_2d(source: Node2D, victim: Node2D, ranged: bool, tint: Colo
 	impact.scale = Vector2.ONE * 0.65
 	var tween := root.create_tween()
 	if ranged:
+		if animation_on_screen_2d(source.global_position):
+			AudioDirector.play_native_event(&"projectile_launch", faction, 0.25)
 		impact.hide()
 		var shot := Node2D.new()
 		shot.position = start
@@ -1886,7 +1889,13 @@ func spawn_combat_fx_2d(source: Node2D, victim: Node2D, ranged: bool, tint: Colo
 		,0.0,1.0,flight)
 		tween.tween_callback(shot.hide)
 		tween.tween_callback(impact.show)
+		var impact_cue: StringName = &"fire_impact" if kind == &"fire" else (&"heavy_impact" if kind in [&"axe", &"stone"] else &"projectile_impact")
+		var impact_world: Vector2 = victim.global_position
+		tween.tween_callback(func():
+			if animation_on_screen_2d(impact_world) and (not is_instance_valid(fog) or fog.point_visible(Coords.to_world(impact_world))):
+				AudioDirector.play_native_event(impact_cue, faction, 0.45))
 	else:
+		AudioDirector.play_native_event(&"combat_hit", faction, 0.35)
 		var slash := Line2D.new()
 		slash.width = 4.0
 		slash.default_color = tint.lerp(Color("#fff3d2"),0.55)
@@ -1921,6 +1930,7 @@ func spawn_building_collapse_2d(building: Node2D, source: Sprite2D, footprint: V
 	var root := Node2D.new()
 	layer.add_child(root)
 	root.global_position = building.global_position
+	AudioDirector.play_native_event(&"keep_destroyed" if building.is_keep() else &"building_destroyed", building.get_faction_id(), 0.85)
 	var size_value: Vector2 = footprint * Coords.PIXELS_PER_UNIT
 	var span: float = clampf(maxf(size_value.x,size_value.y),24.0,220.0)
 	# Reuse the existing faction-colored artwork instead of a generic building.
@@ -1997,6 +2007,12 @@ func spawn_power_fx_2d(at: Vector2, radius: float, tint: Color, kind: String = "
 			motif = "swirl"
 		"life_drain", "fear", "ash_voice":
 			motif = "drain"
+	var cue: StringName = &"hero_power"
+	match motif:
+		"heal": cue = &"power_restore"
+		"summon": cue = &"power_summon"
+		"spikes", "drain", "swirl": cue = &"power_control"
+	AudioDirector.play_native_event(cue, GameState.faction_for_human(), 0.65)
 	var ring := Line2D.new()
 	ring.width = 3.0
 	ring.closed = true
