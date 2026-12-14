@@ -90,6 +90,8 @@ var _active_command_category: StringName = &""
 var _command_context: String = ""
 var _minimap_panel: PanelContainer
 var _save_controls: HBoxContainer
+const TutorialBody := preload("res://scripts/native2d/tutorial_2d.gd")
+var tutorial: PanelContainer
 var _selection_scroll: ScrollContainer
 var _selection_strip: HBoxContainer
 var _selection_buttons: Dictionary = {}
@@ -720,6 +722,8 @@ func _build_overlay() -> void:
 	_build_minimap_panel(layer)
 	_build_faction_panel(layer)
 	_build_save_panel(layer)
+	tutorial = TutorialBody.new()
+	layer.add_child(tutorial)
 	Selection.selection_changed.connect(_refresh_commands)
 	Selection.selection_changed.connect(_native_selection_sound)
 	CommandBus.command_applied.connect(_native_command_sound)
