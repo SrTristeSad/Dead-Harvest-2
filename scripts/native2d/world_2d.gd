@@ -751,7 +751,7 @@ func _issue_context_order() -> void:
 		elif clicked != null and clicked.has_method("get_footprint") and clicked.hp < clicked.max_hp and not clicked.under_construction:
 			CommandBus.submit_native_2d(&"repair", team, units, clicked)
 		else:
-			CommandBus.submit_move_2d(team, units, pos)
+			issue_ground_order_2d(pos)
 	elif Selection.has_building() and Selection.building.team == team:
 		CommandBus.submit_native_2d(&"rally", team, [], Selection.building, pos)
 
@@ -1497,9 +1497,39 @@ func issue_ground_order_2d(at: Vector2, attack_move: bool = false) -> void:
 	var units: Array = _commandable_units()
 	if not units.is_empty():
 		var kind: StringName = &"attack_move" if attack_move else &"move"
-		CommandBus.submit_native_2d(kind, GameState.human_team, units, null, at)
+		var result: Dictionary = CommandBus.submit_native_2d(kind, GameState.human_team, units, null, at)
+		if bool(result.get("ok", false)):
+			_show_ground_order_2d(units, attack_move)
 	elif not attack_move and Selection.has_building() and Selection.building.team == GameState.human_team:
 		CommandBus.submit_native_2d(&"rally", GameState.human_team, [], Selection.building, at)
+
+
+func _show_ground_order_2d(units: Array, attack_move: bool) -> void:
+	if DisplayServer.get_name().to_lower() == "headless":
+		return
+	var previous: Node = get_node_or_null("GroundOrderMarkers")
+	if previous != null:
+		remove_child(previous)
+		previous.queue_free()
+	var markers := Node2D.new()
+	markers.name = "GroundOrderMarkers"
+	markers.z_index = 4
+	add_child(markers)
+	var tint := Color("#f4b35f") if attack_move else Color("#a1e8a1")
+	for unit in units:
+		if not is_instance_valid(unit):
+			continue
+		var ring := Line2D.new()
+		ring.closed = true
+		ring.width = 2.0
+		ring.default_color = tint
+		ring.position = Coords.to_pixels(unit.move_target)
+		for i in range(16):
+			ring.add_point(Vector2.from_angle(TAU * float(i) / 16.0) * 10.0)
+		markers.add_child(ring)
+	var tween := markers.create_tween()
+	tween.tween_property(markers, "modulate:a", 0.0, 0.8)
+	tween.tween_callback(markers.queue_free)
 
 
 func issue_minimap_order_2d(at: Vector2) -> void:
