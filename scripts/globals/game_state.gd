@@ -37,6 +37,7 @@ var players: Dictionary = {}  # team:int -> Player
 var human_team: int = TEAM_KINGDOM
 var ai_team: int = TEAM_HORDE
 var match_active: bool = false
+var native_2d_match: bool = false
 var match_time: float = 0.0
 var match_stats: Dictionary = {}  # team:int -> stat dictionary
 var faction_power_points: Dictionary = {}  # team:int -> int
@@ -64,6 +65,7 @@ func reset_match() -> void:
 	var command_bus := get_node_or_null("/root/CommandBus")
 	if command_bus != null and command_bus.has_method("reset_for_match"):
 		command_bus.reset_for_match()
+	native_2d_match = false
 	players.clear()
 	match_stats.clear()
 	faction_power_points.clear()
@@ -281,8 +283,11 @@ func notify_base_under_attack(team: int, attacker_team: int, target_id: StringNa
 func _physics_process(delta: float) -> void:
 	if match_active and _can_advance_simulation():
 		match_time += delta
-		_tick_faction_power_tracks(delta)
-		_tick_hero_respawns(delta)
+		# Native gameplay currently ports the base rules only. These legacy
+		# tracks still reference 3D actors; re-enable after their migration.
+		if not native_2d_match:
+			_tick_faction_power_tracks(delta)
+			_tick_hero_respawns(delta)
 
 
 # --- Hero respawn (BFME rule: heroes are not permadead; they return at

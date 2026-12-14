@@ -128,7 +128,14 @@ func is_supported_kind(kind: StringName) -> bool:
 # The wire format stays [x, 0, z] while old saves/network consumers are migrated.
 # Native callers only provide planar coordinates.
 func submit_move_2d(team: int, actors: Array, world_pos: Vector2) -> Dictionary:
-	return submit_local_command(&"move", team, actors, null, Vector3(world_pos.x, 0.0, world_pos.y))
+	return submit_native_2d(&"move", team, actors, null, world_pos)
+
+
+func submit_native_2d(kind: StringName, team: int, actors: Array = [], target: Node = null, pos: Vector2 = Vector2.ZERO, data: Dictionary = {}) -> Dictionary:
+	# Native mode does not allow powers that still create legacy 3D objects.
+	if kind in [&"hero_power", &"faction_power"]:
+		return {"ok": false, "applied": 0, "reason": "power not migrated"}
+	return submit_local_command(kind, team, actors, target, Vector3(pos.x, 0.0, pos.y), data)
 
 
 func submit_local_command(kind: StringName, team: int, actors: Array = [], target: Node = null,
@@ -531,7 +538,10 @@ func _apply_move(actors: Array[Node], world_pos: Vector3, attack_move: bool) -> 
 	for i in range(actors.size()):
 		var actor: Node = actors[i]
 		var pos: Vector3 = _offset_for_formation(world_pos, i, actors.size())
-		if attack_move and actor.has_method("attack_move_to"):
+		if attack_move and actor.has_method("attack_move_to_2d"):
+			actor.attack_move_to_2d(Vector2(pos.x, pos.z))
+			applied += 1
+		elif attack_move and actor.has_method("attack_move_to"):
 			actor.attack_move_to(pos)
 			applied += 1
 		elif not attack_move and actor.has_method("move_to_2d"):
@@ -544,11 +554,14 @@ func _apply_move(actors: Array[Node], world_pos: Vector3, attack_move: bool) -> 
 
 
 func _apply_attack_target(actors: Array[Node], target: Node) -> int:
-	if target == null or not (target is Node3D):
+	if target == null or not (target is Node3D or target is Node2D):
 		return 0
 	var applied: int = 0
 	for actor in actors:
-		if actor.has_method("attack_target"):
+		if actor.has_method("attack_target_2d") and target is Node2D:
+			if actor.attack_target_2d(target):
+				applied += 1
+		elif actor.has_method("attack_target") and target is Node3D:
 			actor.attack_target(target)
 			applied += 1
 	return applied
@@ -589,6 +602,9 @@ func _apply_stop(actors: Array[Node]) -> int:
 
 
 func _apply_rally(target: Node, world_pos: Vector3) -> int:
+	if target != null and target.has_method("set_rally_2d"):
+		target.set_rally_2d(Vector2(world_pos.x, world_pos.z))
+		return 1
 	if target != null and target.has_method("set_rally"):
 		target.set_rally(world_pos)
 		return 1
@@ -636,6 +652,10 @@ func _apply_build_structure(actors: Array[Node], team: int, world_pos: Vector3, 
 			return 0
 		# Spend deferred to Unit._spawn_pending_building so a redirected
 		# worker doesn't burn gold for a building that never starts.
+		if actor.has_method("start_build_2d"):
+			if actor.start_build_2d(building_id, Vector2(world_pos.x, world_pos.z)):
+				return 1
+			continue
 		actor.start_build(building_id, world_pos)
 		return 1
 	return 0

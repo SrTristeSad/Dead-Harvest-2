@@ -1,0 +1,91 @@
+extends Node
+const Coords := preload("res://scripts/native2d/world_coords.gd")
+var failures: int = 0
+
+func _ready() -> void:
+	var scene: PackedScene = load("res://scenes/game_2d.tscn")
+	var world = scene.instantiate()
+	add_child(world)
+	await get_tree().process_frame
+	var team: int = GameState.human_team
+	var enemy: int = GameState.enemy_team_of(team)
+	var p = GameState.get_player(team)
+	_expect(GameState.match_active and GameState.native_2d_match, "Native match started")
+	var keep: Node2D
+	var farm: Node2D
+	var worker: Node2D
+	for b in p.buildings:
+		if b.is_keep():
+			keep = b
+		elif b.building_id == &"farm" and farm == null:
+			farm = b
+	for unit in p.units:
+		if unit.can_build():
+			worker = unit
+			break
+	_expect(keep != null and farm != null and worker != null, "Original map economic actors")
+	if keep == null or farm == null or worker == null:
+		get_tree().quit(1)
+		return
+	# Drive the original-rule state handlers deterministically, without waiting
+	# real seconds for each resource and training timer.
+	var gold: int = p.gold
+	worker.global_position = farm.global_position + Coords.to_pixels(Vector2(-2.6, 0))
+	var gather: Dictionary = CommandBus.submit_native_2d(&"harvest", team, [worker], farm)
+	_expect(int(gather.get("applied", 0)) == 1, "Harvest accepted through original command bus")
+	worker._harvest_tick(20.0 / farm.harvest_gold_per_second())
+	_expect(worker.harvest_cargo() == 20 and p.gold == gold, "20 cargo collected; no premature deposit")
+	worker.global_position = keep.global_position + Coords.to_pixels(Vector2(4, 0))
+	worker._harvest_tick(0.1)
+	_expect(p.gold == gold + 20 and worker.harvest_cargo() == 0, "Cargo deposited at keep")
+	worker.stop()
+	var at: Vector2 = keep.world_position_2d() + Vector2(0, 10)
+	gold = p.gold
+	var build: Dictionary = CommandBus.submit_native_2d(&"build_structure", team, [worker], null, at, {"building_id": "barracks"})
+	_expect(int(build.get("applied", 0)) == 1 and p.gold == gold, "Build order defers spending")
+	worker.global_position = Coords.to_pixels(at + Vector2(0, 2.9))
+	worker._build_tick(0.1)
+	var barracks: Node2D
+	for building in p.buildings:
+		if building.building_id == &"barracks":
+			barracks = building
+	_expect(barracks != null and p.gold == gold - int(FactionDB.building(&"barracks").cost), "Construction starts and charges catalog cost")
+	if barracks != null:
+		barracks._construction_tick(float(barracks.data.build_time))
+		_expect(not barracks.under_construction and barracks.hp == barracks.max_hp, "Construction completes at catalog time")
+		var options: Array[StringName] = FactionDB.producer_units(p.faction_id, &"barracks")
+		if not options.is_empty():
+			var id: StringName = options[0]
+			var count: int = p.units.size()
+			gold = p.gold
+			var order: Dictionary = CommandBus.submit_native_2d(&"train_unit", team, [], barracks, Vector2.ZERO, {"unit_id": String(id)})
+			_expect(int(order.get("applied", 0)) == 1 and p.gold == gold - FactionDB.unit_train_cost(id), "Training charges original batch cost")
+			if not barracks.queue.is_empty():
+				barracks._producer_tick(barracks.current_train_left)
+				_expect(p.units.size() == count + 1, "Training spawns native unit")
+	var attackers: Array = p.units.filter(func(unit): return unit.can_attack())
+	if not attackers.is_empty():
+		var attacker = attackers[0]
+		var target = world.spawn_unit_2d(&"drudge", enemy, attacker.world_position_2d() + Vector2(0.5, 0))
+		var before: int = target.hp
+		var expected: int = FactionDB.damage_after_bonus(attacker.get_archetype(), target.get_archetype(), int(attacker.data.damage), attacker.get_faction_id(), target.get_faction_id())
+		var order: Dictionary = CommandBus.submit_native_2d(&"attack_target", team, [attacker], target)
+		_expect(int(order.get("applied", 0)) == 1, "Native attack order")
+		attacker._attack_tick(0.1)
+		_expect(target.hp == maxi(0, before - expected), "Original base damage and counter table")
+	_expect(_count_3d(world) == 0, "Gameplay spawns no 3D nodes")
+	Selection.clear()
+	if failures == 0:
+		print("[PASS] native 2D gameplay probe")
+	get_tree().quit(0 if failures == 0 else 1)
+
+func _count_3d(root: Node) -> int:
+	var n: int = 1 if root is Node3D else 0
+	for child in root.get_children():
+		n += _count_3d(child)
+	return n
+
+func _expect(ok: bool, message: String) -> void:
+	if not ok:
+		push_error(message)
+		failures += 1

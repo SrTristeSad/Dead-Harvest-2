@@ -17,3 +17,7 @@ O perfil padrão usa Compatibility (OpenGL), não importa Blender e evita HDRI/s
 ## Migração para 2D nativo
 
 A versão 2.5D foi preservada na branch `backup/rts-2.5d-v0.0.11`. A main agora migra o núcleo por etapas, sem substituir as regras de economia e combate. Abra `scenes/game_2d.tscn` e execute com F6 para testar a primeira etapa: mapa original Forest Crossing, TileMapLayer, Camera2D, CharacterBody2D, StaticBody2D, seleção e movimento pelo CommandBus original. O F5 ainda abre o jogo legado para não remover sistemas antes de portar. Nesta etapa a cena nativa não inicia o relógio de partida nem oferece combate, coleta, recrutamento, IA, poderes ou saves: esses contratos serão migrados do núcleo original. O NavSystem compartilhado já usa AStarGrid2D com uma interface de compatibilidade temporária para os consumidores 3D. Não confundir a cena de migração com uma partida completa.
+
+### Etapa 2 — ciclo básico de partida
+
+A cena nativa agora inicia o relógio original e permite atacar unidades/edifícios, coletar ouro em fazendas/minas e entregá-lo no castelo, construir, reparar, recrutar e definir destino de tropas. Custos, taxas, filas e atributos vêm do catálogo original; o painel provisório permite emitir comandos sem usar a HUD 3D. O adversário ainda não tem IA estratégica nesta cena. Poderes, heróis avançados, melhorias, pesquisa, efeitos específicos de facção, visão, saves e multiplayer não foram portados. O F5 continua legado. Validação automática da etapa 2 pendente.

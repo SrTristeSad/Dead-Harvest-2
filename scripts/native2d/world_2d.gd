@@ -20,11 +20,15 @@ var _drag_start: Vector2 = Vector2.ZERO
 var _dragging: bool = false
 var _overlay: Control
 var _status: Label
+var _command_panel: HBoxContainer
+var _details: Label
+var _build_mode: StringName = &""
+var _match_result: String = ""
 
 
 func _ready() -> void:
-	# Do not start the old GameState simulation clock here: its faction-power
-	# and respawn paths still instantiate 3D actors. This is a migration scene.
+	# Native matches use the original match clock, with unported power and
+	# respawn tracks gated off in GameState.
 	if MultiplayerState.has_multiplayer_match():
 		push_error("Native 2D migration scene does not support LAN yet.")
 		return
@@ -33,6 +37,7 @@ func _ready() -> void:
 		push_error("Native map could not load: %s" % str(result.get("errors", [])))
 		return
 	build_world(result.map)
+	GameState.start_match()
 
 
 func build_world(map: Dictionary) -> void:
@@ -40,6 +45,8 @@ func build_world(map: Dictionary) -> void:
 	Selection.clear()
 	Selection.groups.clear()
 	Rules.register_players(map)
+	GameState.native_2d_match = true
+	add_to_group("native_rts_world")
 	var size: Array = map.get("size", [140.0, 140.0])
 	var extent := Vector2(float(size[0]), float(size[1]))
 	NavSystem.build_grid(extent.x * 0.5, extent.y * 0.5)
@@ -67,6 +74,7 @@ func build_world(map: Dictionary) -> void:
 	camera.position = Coords.to_pixels(human_start)
 	add_child(camera)
 	_build_overlay()
+	GameState.match_ended.connect(_on_native_match_ended)
 
 
 func _build_terrain(map: Dictionary, extent: Vector2) -> void:
@@ -107,13 +115,68 @@ func _build_terrain(map: Dictionary, extent: Vector2) -> void:
 
 
 func _spawn_building(obj: Dictionary) -> void:
+	spawn_building_2d(StringName(obj.get("id", "")), int(obj.get("team", 0)), Coords.from_map_position(obj.get("pos", [])), bool(obj.get("instant", false)))
+
+
+func spawn_building_2d(id: StringName, team: int, at: Vector2, instant: bool) -> Node2D:
 	var body = BuildingBody.new()
-	body.setup(StringName(obj.get("id", "")), int(obj.get("team", 0)), bool(obj.get("instant", false)))
+	body.setup(id, team, instant)
 	if body.data.is_empty():
 		body.free()
-		return
-	body.position = Coords.to_pixels(Coords.from_map_position(obj.get("pos", [])))
+		return null
+	body.position = Coords.to_pixels(at)
 	actors.add_child(body)
+	return body
+
+
+func spawn_unit_2d(id: StringName, team: int, at: Vector2, squad_id: StringName = &"") -> Node2D:
+	var unit = UnitBody.new()
+	unit.setup(id, team)
+	if unit.data.is_empty():
+		unit.free()
+		return null
+	unit.position = Coords.to_pixels(at)
+	unit.squad_id = squad_id
+	actors.add_child(unit)
+	if squad_id != &"":
+		SquadScript.assign(unit)
+	return unit
+
+
+func can_place_2d(id: StringName, team: int, at: Vector2, builder: Node = null) -> bool:
+	var spec: Dictionary = FactionDB.building(id)
+	if spec.is_empty() or not FactionDB.placeable_building_ids().has(id) or id == &"verdant_tree":
+		return false
+	var size: Array = map_data.get("size", [140, 140])
+	var extent := Vector2(float(size[0]), float(size[1]))
+	var fp: Vector2 = spec.footprint
+	var rect := Rect2(at - fp * 0.5, fp)
+	if not Rect2(-extent * 0.5, extent).encloses(rect):
+		return false
+	var radius: float = 60.0
+	if is_instance_valid(builder) and builder.get_unit_id() == &"wayfarer" and builder.get_faction_id() == &"sahanar":
+		radius *= 1.5
+	var within_radius: bool = false
+	for keep in get_tree().get_nodes_in_group("keep_team_%d" % team):
+		if is_instance_valid(keep) and not keep.dead and at.distance_to(keep.world_position_2d()) <= radius:
+			within_radius = true
+			break
+	if not within_radius:
+		return false
+	for building in get_tree().get_nodes_in_group("buildings"):
+		if not is_instance_valid(building) or not building is Node2D or building.dead:
+			continue
+		var other: Vector2 = building.get_footprint()
+		if rect.intersects(Rect2(building.world_position_2d() - other * 0.5, other)):
+			return false
+	# Buildings also cannot be placed on physical tree/rock blockers.
+	for actor in actors.get_children():
+		if actor is StaticBody2D and actor.has_method("_make_art") and actor.collision_layer == 1:
+			var radius_world: float = float(actor.get("_block_radius"))
+			var pos: Vector2 = Coords.to_world(actor.global_position)
+			if rect.intersects(Rect2(pos - Vector2.ONE * radius_world, Vector2.ONE * radius_world * 2.0)):
+				return false
+	return true
 
 
 func _spawn_prop(obj: Dictionary) -> void:
@@ -173,13 +236,16 @@ func _build_overlay() -> void:
 	_status.add_theme_color_override("font_outline_color", Color.BLACK)
 	_status.add_theme_constant_override("outline_size", 5)
 	_status.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_status.text = "MIGRAÇÃO 2D | selecionar com o botão esquerdo · mover com o direito · WASD / roda"
+	_status.text = "RTS 2D"
 	layer.add_child(_status)
 	_overlay = Control.new()
 	_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(_overlay)
 	_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_overlay.draw.connect(_draw_selection)
+	_build_command_panel(layer)
+	Selection.selection_changed.connect(_refresh_commands)
+	_refresh_commands()
 
 
 func _draw_selection() -> void:
@@ -192,7 +258,17 @@ func _draw_selection() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if actors == null:
 		return
+	if not GameState.match_active:
+		return
 	if event is InputEventMouseButton:
+		if _build_mode != &"" and event.pressed:
+			if event.button_index == MOUSE_BUTTON_LEFT:
+				_place_selected_building()
+				return
+			if event.button_index == MOUSE_BUTTON_RIGHT:
+				_build_mode = &""
+				queue_redraw()
+				return
 		if event.button_index == MOUSE_BUTTON_LEFT:
 			if event.pressed:
 				_drag_start = event.position
@@ -202,10 +278,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				_select_area(Rect2(_drag_start, event.position - _drag_start).abs(), event.shift_pressed)
 			_overlay.queue_redraw()
 		elif event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
-			Selection.prune_invalid()
-			var commandable: Array = Selection.units.filter(func(u): return u.team == GameState.human_team and u.has_method("move_to_2d"))
-			if not commandable.is_empty():
-				CommandBus.submit_move_2d(GameState.human_team, commandable, Coords.to_world(get_global_mouse_position()))
+			_issue_context_order()
 	elif event is InputEventMouseMotion and _dragging:
 		_overlay.queue_redraw()
 	elif event is InputEventKey and event.pressed and not event.echo:
@@ -217,7 +290,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			else:
 				Selection.recall_group(idx, event.shift_pressed)
 		elif key == KEY_ESCAPE:
+			_build_mode = &""
 			Selection.clear()
+		elif key == KEY_S and event.ctrl_pressed:
+			CommandBus.submit_native_2d(&"stop", GameState.human_team, _commandable_units())
 
 
 func _select_area(rect: Rect2, additive: bool) -> void:
@@ -257,3 +333,167 @@ func _select_area(rect: Rect2, additive: bool) -> void:
 		Selection.add_units(expanded)
 	else:
 		Selection.select_units(expanded)
+
+
+func _exit_tree() -> void:
+	if GameState.native_2d_match:
+		GameState.match_active = false
+		GameState.native_2d_match = false
+
+
+func _on_native_match_ended(winner: int) -> void:
+	_match_result = "VITÓRIA" if winner == GameState.human_team else "DERROTA"
+	_build_mode = &""
+
+
+func _commandable_units() -> Array:
+	Selection.prune_invalid()
+	return Selection.units.filter(func(unit): return is_instance_valid(unit) and unit.team == GameState.human_team and unit.has_method("move_to_2d") and not unit.dead)
+
+
+func _pick_actor(at: Vector2) -> Node2D:
+	var best: float = 28.0 / camera.zoom.x
+	var result: Node2D
+	for unit in get_tree().get_nodes_in_group("units"):
+		if not unit is Node2D or unit.dead:
+			continue
+		var d: float = unit.global_position.distance_to(at)
+		if d < best:
+			best = d
+			result = unit
+	if result != null:
+		return result
+	for b in get_tree().get_nodes_in_group("buildings"):
+		if not b is Node2D or b.dead:
+			continue
+		var fp: Vector2 = Coords.to_pixels(b.get_footprint())
+		if Rect2(b.global_position - fp * 0.5, fp).has_point(at):
+			return b
+	return null
+
+
+func _issue_context_order() -> void:
+	var pos: Vector2 = Coords.to_world(get_global_mouse_position())
+	var clicked: Node2D = _pick_actor(get_global_mouse_position())
+	var units: Array = _commandable_units()
+	var team: int = GameState.human_team
+	if not units.is_empty():
+		if clicked != null and clicked.team != team:
+			CommandBus.submit_native_2d(&"attack_target", team, units, clicked)
+		elif clicked != null and clicked.has_method("is_harvest_source") and clicked.is_harvest_source():
+			CommandBus.submit_native_2d(&"harvest", team, units, clicked)
+		elif clicked != null and clicked.has_method("get_footprint") and clicked.hp < clicked.max_hp and not clicked.under_construction:
+			CommandBus.submit_native_2d(&"repair", team, units, clicked)
+		else:
+			CommandBus.submit_move_2d(team, units, pos)
+	elif Selection.has_building() and Selection.building.team == team:
+		CommandBus.submit_native_2d(&"rally", team, [], Selection.building, pos)
+
+
+func _build_command_panel(layer: CanvasLayer) -> void:
+	var panel := PanelContainer.new()
+	layer.add_child(panel)
+	panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	panel.offset_top = -112
+	var col := VBoxContainer.new()
+	panel.add_child(col)
+	_details = Label.new()
+	_details.add_theme_font_size_override("font_size", 16)
+	col.add_child(_details)
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size.y = 70
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	col.add_child(scroll)
+	_command_panel = HBoxContainer.new()
+	scroll.add_child(_command_panel)
+
+
+func _refresh_commands() -> void:
+	if _command_panel == null:
+		return
+	for child in _command_panel.get_children():
+		_command_panel.remove_child(child)
+		child.queue_free()
+	var team: int = GameState.human_team
+	for unit in Selection.units:
+		if is_instance_valid(unit) and unit.team == team and unit.can_build():
+			for id in FactionDB.placeable_building_ids():
+				if unit.can_build_structure(id):
+					var spec: Dictionary = FactionDB.building(id)
+					_add_action("%s\n%d ouro" % [spec.get("display_name", id), spec.get("cost", 0)], _set_build_mode.bind(id))
+			return
+	if Selection.has_building() and Selection.building.team == team:
+		var building = Selection.building
+		var p = GameState.get_player(team)
+		if p != null and not building.under_construction:
+			for id in FactionDB.producer_units(p.faction_id, building.building_id):
+				var spec: Dictionary = FactionDB.unit(id)
+				_add_action("%s\n%d ouro" % [spec.get("display_name", id), FactionDB.unit_train_cost(id)], _train_selected.bind(id))
+	elif not Selection.units.is_empty():
+		_add_action("Parar", _stop_selected)
+
+
+func _add_action(caption: String, action: Callable) -> void:
+	var button := Button.new()
+	button.text = caption
+	button.custom_minimum_size = Vector2(112, 58)
+	button.pressed.connect(action)
+	_command_panel.add_child(button)
+
+
+func _set_build_mode(id: StringName) -> void:
+	_build_mode = id
+	queue_redraw()
+
+
+func _place_selected_building() -> void:
+	var id: StringName = _build_mode
+	var result: Dictionary = CommandBus.submit_native_2d(&"build_structure", GameState.human_team, _commandable_units(), null, Coords.to_world(get_global_mouse_position()), {"building_id": String(id)})
+	if int(result.get("applied", 0)) > 0:
+		_build_mode = &""
+	queue_redraw()
+
+
+func _train_selected(id: StringName) -> void:
+	if GameState.match_active and Selection.has_building() and Selection.building.team == GameState.human_team:
+		CommandBus.submit_native_2d(&"train_unit", GameState.human_team, [], Selection.building, Vector2.ZERO, {"unit_id": String(id)})
+
+
+func _stop_selected() -> void:
+	CommandBus.submit_native_2d(&"stop", GameState.human_team, _commandable_units())
+
+
+func _process(_delta: float) -> void:
+	if _status == null:
+		return
+	var p = GameState.get_player(GameState.human_team)
+	if p != null:
+		_status.text = "Ouro: %d    Unidades: %d    Tempo: %ds   %s" % [p.gold, p.units.size(), int(GameState.match_time), _match_result]
+	if _details != null:
+		if Selection.has_building():
+			var b = Selection.building
+			_details.text = "%s   HP %d/%d   Fila: %d" % [b.data.get("display_name", b.building_id), b.hp, b.max_hp, b.queue.size()]
+		else:
+			_details.text = "Selecionadas: %d | botão direito: mover / atacar / coletar / reparar" % Selection.units.size()
+	if _build_mode != &"":
+		queue_redraw()
+
+
+func _draw() -> void:
+	if _build_mode == &"" or actors == null:
+		return
+	var spec: Dictionary = FactionDB.building(_build_mode)
+	if spec.is_empty():
+		return
+	var at: Vector2 = get_global_mouse_position()
+	var size: Vector2 = Coords.to_pixels(spec.footprint)
+	var builder: Node
+	for unit in Selection.units:
+		if is_instance_valid(unit) and unit.can_build_structure(_build_mode):
+			builder = unit
+			break
+	var valid: bool = builder != null and can_place_2d(_build_mode, GameState.human_team, Coords.to_world(at), builder) and GameState.can_afford(GameState.human_team, int(spec.cost))
+	var tint: Color = Color("#90e998") if valid else Color("#f16a66")
+	var rect := Rect2(to_local(at) - size * 0.5, size)
+	draw_rect(rect, Color(tint, 0.22))
+	draw_rect(rect, tint, false, 2.0)
