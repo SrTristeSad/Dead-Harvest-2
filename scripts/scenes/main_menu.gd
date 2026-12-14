@@ -223,9 +223,11 @@ func _build_main_panel() -> void:
 	primary.add_theme_constant_override("separation", SPACING_STACK_MD)
 	vb.add_child(primary)
 
-	_add_slab(primary, "⛨", "CAMPAIGN", _on_campaign, false)
-	_add_slab(primary, "⚔", "SKIRMISH", _on_skirmish, false)
-	_add_slab(primary, "▤", "MAP EDITOR", _on_editor, false)
+	# The playable alpha is native 2D only. Keep the upstream scenes in
+	# source control, but do not route players into the unfinished legacy modes.
+	_add_slab(primary, "⚔", "JOGAR EM 2D", _on_skirmish, false)
+	_add_slab(primary, "⛨", "CAMPANHA (EM MIGRAÇÃO)", _on_campaign, true)
+	_add_slab(primary, "▤", "EDITOR (EM MIGRAÇÃO)", _on_editor, true)
 
 	# Divider
 	var divider := ColorRect.new()
@@ -628,9 +630,7 @@ func _start_selected_map() -> void:
 
 
 func _on_campaign() -> void:
-	MapSession.native_skirmish = false
-	# Campaign starts at "Take a Banner"; taking one advances into War Room.
-	SceneTransition.go("res://scenes/faction_select.tscn")
+	return # Campaign is not yet ported to the native 2D alpha.
 
 
 func _on_skirmish() -> void:
@@ -645,8 +645,7 @@ func _on_back_to_main() -> void:
 
 
 func _on_editor() -> void:
-	MapSession.native_skirmish = false
-	SceneTransition.go("res://scenes/map_editor.tscn")
+	return # Editor playtest still relies on the legacy scene.
 
 
 func _on_settings() -> void:
@@ -662,8 +661,7 @@ func _on_banners() -> void:
 
 
 func _on_start() -> void:
-	_start_selected_map()
-	SceneTransition.go("res://scenes/loading_screen.tscn")
+	_on_skirmish()
 
 
 func _on_quit() -> void:
