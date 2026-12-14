@@ -209,6 +209,20 @@ func _ready() -> void:
 		_expect(ai._native_outpost_count() == 1 and not ai._try_native_outpost(), "Pending outpost counted and duplicate order prevented")
 		if not pending.is_empty():
 			var forward_at: Vector2 = pending.position
+			_expect(ai._manage_native_garrisons() == 2, "Pending outpost receives two protective guards")
+			var guards: Array = p.units.filter(func(unit): return ai._native_is_guard(unit))
+			_expect(guards.size() == 2, "Exactly two guards assigned")
+			if guards.size() == 2:
+				_expect(guards[0].get_meta("ai_guard_goal") != guards[1].get_meta("ai_guard_goal"), "Guard positions are distinct")
+				for guard in guards:
+					guard.position = Coords.to_pixels(guard.get_meta("ai_guard_goal"))
+					guard.stop()
+				ai._manage_native_garrisons()
+				for guard in guards:
+					_expect(guard.holding_position, "Guard holds its defensive position")
+				var guarded_snapshot: Dictionary = save.capture(world)
+				_expect(save.validate(guarded_snapshot).ok, "Guard assignments validate in snapshot")
+
 			worker.position = Coords.to_pixels(forward_at + Vector2(0, 1))
 			worker._build_tick(0.016)
 			var towers: Array[Node] = ai._native_forward_towers()
@@ -221,6 +235,9 @@ func _ready() -> void:
 				_expect(ai._native_retreat_anchor(soldier).is_equal_approx(forward_at), "Finished forward tower provides nearer retreat anchor")
 				tower.apply_damage(tower.hp * 2)
 				_expect(ai._native_retreat_anchor(soldier).is_equal_approx(home), "Destroyed tower is not a retreat anchor")
+				ai._manage_native_garrisons()
+				for guard in guards:
+					_expect(not ai._native_is_guard(guard) and not guard.holding_position, "Destroyed post releases guards")
 	p.gold = funds
 	_expect(_count_3d(world) == 0, "No 3D nodes created")
 	if failures == 0:
