@@ -1209,7 +1209,7 @@ func _refresh_match_hud() -> void:
 	if _attack_move_mode:
 		_queue_details.text = "PATRULHA: escolha destino; direito cancela." if _patrol_mode else "ATAQUE-MOVER: escolha destino com o esquerdo; direito cancela."
 	elif _build_mode != &"":
-	var reason: String = build_preview_reason_2d(_build_mode, Coords.to_world(get_global_mouse_position()))
+		var reason: String = build_preview_reason_2d(_build_mode, Coords.to_world(get_global_mouse_position()))
 		_queue_details.text = "CONSTRUÇÃO: " + ("Local disponível — clique para ordenar; direito cancela." if reason.is_empty() else reason + " — direito cancela.")
 	elif _power_mode != &"" or _faction_power_mode != &"":
 		_queue_details.text = "PODER: escolha o alvo; direito cancela."
