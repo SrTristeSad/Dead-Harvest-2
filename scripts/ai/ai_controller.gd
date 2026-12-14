@@ -1248,8 +1248,8 @@ func _native_harvest_site_safe(source: Node) -> bool:
 	# A farm associated with a forward tower needs its protective garrison.
 	# Leave ordinary rear-area sources alone.
 	for tower in _native_forward_towers():
-		if tower.world_position_2d().distance_to(at) <= OUTPOST_DEVELOPMENT_RADIUS:
-			return _native_outpost_is_protected(tower)
+		if tower.world_position_2d().distance_to(at) <= OUTPOST_DEVELOPMENT_RADIUS and _native_outpost_is_protected(tower):
+			return true
 	# Remote sources outside the established home area need protection.
 	return at.distance_to(_keep.world_position_2d()) < OUTPOST_MIN_DISTANCE
 
@@ -1286,6 +1286,8 @@ func _native_outpost_development_site(tower: Node, builder: Node, id: StringName
 	for distance in [8.0, 11.0, 13.0]:
 		for angle in [0.0, -35.0, 35.0, -70.0, 70.0]:
 			var at: Vector2 = site + rear.rotated(deg_to_rad(angle)) * distance
+			if at.distance_to(_keep.world_position_2d()) < OUTPOST_MIN_DISTANCE:
+				continue
 			if not _native_recon_sees(at, sources) or not world.can_place_2d(id, team, at, builder):
 				continue
 			var path: Array[Vector2] = NavSystem.find_path_2d(builder.world_position_2d(), at)
