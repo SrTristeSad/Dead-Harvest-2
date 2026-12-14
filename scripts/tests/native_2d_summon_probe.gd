@@ -16,9 +16,9 @@ func _ready() -> void:
 	# Four corpses inside range and one outside, from normal unit deaths.
 	for i in range(4):
 		var victim = world.spawn_unit_2d(&"footguard", enemy, Vector2(i * 2, 22))
-		victim.apply_damage(victim.hp)
+		victim.apply_damage(victim.hp * 2)
 	var distant = world.spawn_unit_2d(&"footguard", enemy, Vector2(20, 22))
-	distant.apply_damage(distant.hp)
+	distant.apply_damage(distant.hp * 2)
 	_expect(get_tree().get_nodes_in_group("corpses").size() == 5, "Real deaths record corpses")
 	var before: int = player.units.size()
 	_expect(_cast(caster, &"ash_burst", Vector2(0, 22)) == 1, "Reanimate through command bus")
@@ -55,7 +55,7 @@ func _ready() -> void:
 		_expect(is_equal_approx(unit.temporary_time_left, 60.0), "Original 60s duration")
 		_expect(NavSystem.grid.is_cell_walkable(NavSystem.grid.world_to_cell(unit.world_position_2d())), "Summon avoids blocked cells")
 	_expect(_cast(bevan, &"bevan_march_templars", Vector2(-20, 18)) == 0, "Once per match")
-	bevan.apply_damage(bevan.hp)
+	bevan.apply_damage(bevan.hp * 2)
 	var replacement = world.spawn_unit_2d(&"commander_bevan", enemy, Vector2(-20, 18))
 	_expect(_cast(replacement, &"bevan_march_templars", Vector2(-20, 18)) == 0, "Once-per-match survives hero death")
 	var aman = world.spawn_unit_2d(&"aman_vizier", team, Vector2(20, 18))
