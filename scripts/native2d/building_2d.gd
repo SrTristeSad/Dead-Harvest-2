@@ -320,7 +320,11 @@ func apply_damage(amount: int, source: Node = null) -> void:
 		return
 	var killer: int = _combat_source_team(source)
 	GameState.notify_base_under_attack(team, killer, building_id)
+	var old_hp: int = hp
 	hp = maxi(0, hp - amount)
+	var feedback_world: Node = get_tree().get_first_node_in_group("native_rts_world")
+	if is_instance_valid(feedback_world):
+		feedback_world.spawn_combat_value_2d(self, old_hp - hp, false)
 	queue_redraw()
 	if hp == 0:
 		dead = true
@@ -482,7 +486,12 @@ func _producer_tick(delta: float) -> void:
 func heal(amount: int) -> void:
 	if dead or under_construction or amount <= 0:
 		return
+	var old_hp: int = hp
 	hp = min(max_hp, hp + amount)
+	var feedback_world: Node = get_tree().get_first_node_in_group("native_rts_world")
+	if is_instance_valid(feedback_world):
+		feedback_world.spawn_combat_value_2d(self, hp - old_hp, true)
+	queue_redraw()
 
 func _combat_source_team(source: Object) -> int:
 	if source != null and is_instance_valid(source) and "team" in source:
