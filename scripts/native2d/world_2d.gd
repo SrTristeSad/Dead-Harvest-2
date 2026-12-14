@@ -1352,7 +1352,7 @@ func _build_icon(id: StringName, team: int) -> Texture2D:
 	var art: Dictionary = BuildArt.asset_spec(role, team)
 	var icon: Texture2D
 	if not art.is_empty():
-		var texture: Texture2D = BuildArt.load_art(String(art.path))
+		var texture: Texture2D = BuildArt.texture_for_spec(art)
 		if texture != null:
 			var atlas := AtlasTexture.new()
 			atlas.atlas = texture
