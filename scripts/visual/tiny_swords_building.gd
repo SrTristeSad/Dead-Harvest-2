@@ -27,7 +27,43 @@ static func role_for(id: StringName, base: StringName) -> StringName:
 	return base
 
 
+static var _bundled_specs: Dictionary = {}
+
+
+static func _bundled_spec(role: StringName, team: int) -> Dictionary:
+	if not [1, 2].has(team):
+		return {}
+	var key: String = "%s/%d" % [role, team]
+	if _bundled_specs.has(key):
+		return _bundled_specs[key]
+	var name_str: String = "house"
+	match role:
+		&"keep": name_str = "castle"
+		&"tower": name_str = "tower"
+		&"mine": name_str = "mine"
+		&"barracks", &"archery", &"farm", &"stable", &"wind_stables", &"monastery": name_str = "house"
+		_: return {}
+	var path: String = "res://assets/tiny_swords_cc0/buildings/%s%s.png" % [name_str, "" if role == &"mine" else ("_blue" if team == 1 else "_red")]
+	var tex: Texture2D = load_art(path)
+	if tex == null:
+		return {}
+	var img: Image = tex.get_image()
+	if img == null:
+		return {}
+	if img.is_compressed():
+		img.decompress()
+	var bounds: Rect2i = img.get_used_rect()
+	if not bounds.has_area():
+		return {}
+	var spec: Dictionary = {"path": path, "rect": Rect2(bounds)}
+	_bundled_specs[key] = spec
+	return spec
+
+
 static func asset_spec(role: StringName, team: int) -> Dictionary:
+	var bundled: Dictionary = _bundled_spec(role, team)
+	if not bundled.is_empty():
+		return bundled
 	if not MODELS.has(role) or not [1, 2].has(team):
 		return {}
 	var e: Array = MODELS[role]
