@@ -46,6 +46,8 @@ const ANIMATION_VIEW_MARGIN: float = 160.0
 
 var _idle_worker_cursor: int = -1
 var _idle_button: Button
+var auto_collect_enabled_2d: bool = false
+var _auto_collect_left: float = 0.0
 var _queue_details: Label
 var _hud_refresh_left: float = 0.0
 var _attack_move_mode: bool = false
@@ -572,6 +574,11 @@ func schedule_husk_rebirth_2d(team: int, at: Vector2, delay: float, hp_ratio: fl
 func _physics_process(delta: float) -> void:
 	if not GameState.match_active or not GameState.native_2d_match:
 		return
+	if auto_collect_enabled_2d and not _leaving_match:
+		_auto_collect_left -= delta
+		if _auto_collect_left <= 0.0:
+			_auto_collect_left = 1.0
+			assign_idle_harvesters_2d()
 	var pending: Array[Dictionary] = []
 	for entry in _pending_husk_rebirths:
 		entry.left = float(entry.left) - delta
@@ -589,6 +596,39 @@ func _physics_process(delta: float) -> void:
 			husk.hp = maxi(1, roundi(float(husk.max_hp) * float(entry.hp_ratio)))
 	_pending_husk_rebirths = pending
 
+
+
+func assign_idle_harvesters_2d(limit: int = 4) -> int:
+	# Opt-in civilian assistance only. Never recruit, attack, spend money,
+	# interrupt a worker's current orders, or touch the enemy economy.
+	if not auto_collect_enabled_2d or not GameState.match_active or MultiplayerState.has_multiplayer_match():
+		return 0
+	var player = GameState.get_player(GameState.human_team)
+	if player == null:
+		return 0
+	var sources: Array[Node2D] = []
+	for building in player.buildings:
+		if is_instance_valid(building) and building.is_harvest_source():
+			sources.append(building)
+	var assigned: int = 0
+	for worker in player.units:
+		if assigned >= clampi(limit, 0, 8):
+			break
+		if not is_instance_valid(worker) or worker.dead or not worker.can_build() or worker.state != UnitBody.STATE_IDLE or worker.holding_position or worker.has_meta("temporary_summon") or worker.has_meta("mirage_decoy"):
+			continue
+		var at: Vector2 = worker.world_position_2d()
+		var best: Node2D
+		var distance: float = INF
+		for source in sources:
+			if not source.can_accept_harvester(worker):
+				continue
+			var d: float = at.distance_squared_to(source.world_position_2d())
+			if d < distance:
+				distance = d
+				best = source
+		if best != null and worker.start_harvest(best):
+			assigned += 1
+	return assigned
 
 
 func can_place_2d(id: StringName, team: int, at: Vector2, builder: Node = null, ignore_keep_radius: bool = false) -> bool:
@@ -703,14 +743,26 @@ static func _formation_offset(center: Vector2, idx: int, total: int) -> Vector2:
 func _build_overlay() -> void:
 	var layer := CanvasLayer.new()
 	add_child(layer)
+	var resource_panel := PanelContainer.new()
+	resource_panel.position = Vector2(12, 10)
+	resource_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var resource_frame := StyleBoxFlat.new()
+	resource_frame.bg_color = Color("#26241ff2")
+	resource_frame.border_color = Color("#b69b65")
+	resource_frame.set_border_width_all(1)
+	resource_frame.set_corner_radius_all(6)
+	resource_frame.content_margin_left = 14.0
+	resource_frame.content_margin_right = 14.0
+	resource_frame.content_margin_top = 8.0
+	resource_frame.content_margin_bottom = 8.0
+	resource_panel.add_theme_stylebox_override("panel", resource_frame)
+	layer.add_child(resource_panel)
 	_status = Label.new()
-	_status.position = Vector2(20, 18)
-	_status.add_theme_font_size_override("font_size", 25)
-	_status.add_theme_color_override("font_outline_color", Color.BLACK)
-	_status.add_theme_constant_override("outline_size", 5)
+	_status.add_theme_font_size_override("font_size", 24)
+	_status.add_theme_color_override("font_color", Color("#f1e2bd"))
 	_status.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_status.text = "Ouro · Exército · Trabalhadores"
-	layer.add_child(_status)
+	resource_panel.add_child(_status)
 	_notice_label = Label.new()
 	_notice_label.position = Vector2(20, 68)
 	_notice_label.add_theme_font_size_override("font_size", 17)
@@ -2345,6 +2397,14 @@ func _build_minimap_panel(layer: CanvasLayer) -> void:
 	home.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	home.pressed.connect(_focus_home_keep)
 	row.add_child(home)
+	var automatic := CheckButton.new()
+	automatic.text = "Coleta automática"
+	automatic.button_pressed = false
+	automatic.tooltip_text = "Opcional: envia trabalhadores ociosos a fontes próprias com vagas. Não controla tropas. Use manter posição para deixar um trabalhador parado."
+	automatic.toggled.connect(func(enabled: bool):
+		auto_collect_enabled_2d = enabled
+		_auto_collect_left = 0.0)
+	column.add_child(automatic)
 
 
 func center_camera_2d(at: Vector2) -> void:
