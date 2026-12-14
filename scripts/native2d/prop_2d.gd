@@ -267,11 +267,46 @@ func _draw() -> void:
 		&"snow_patch", &"ground_patch", &"dune":
 			var color := Color("#d6e3e6") if prop_id == &"snow_patch" else (Color("#c4a36a") if prop_id == &"dune" else Color(0.32,0.27,0.19,0.28))
 			draw_colored_polygon(PackedVector2Array([Vector2(-s,0),Vector2(-s*0.45,-s*0.45),Vector2(s*0.55,-s*0.36),Vector2(s,0),Vector2(s*0.3,s*0.35),Vector2(-s*0.6,s*0.28)]),color)
-		&"ruins_column", &"totem_post", &"brass_pipe":
-			var color := Color("#a38c68") if prop_id == &"brass_pipe" else Color("#8c8170")
-			draw_rect(Rect2(-s*0.35,-s*1.5,s*0.7,s*1.5),color)
-			draw_rect(Rect2(-s*0.46,-s*1.55,s*0.92,s*0.22),color.lightened(0.18))
-			draw_rect(Rect2(-s*0.35,-s*1.3,s*0.16,s*1.3),color.darkened(0.25))
+		&"ruins_column":
+			var stone := Color("#938a78")
+			var courses: int = 3 + _surface_variant
+			draw_set_transform(Vector2(s*0.24,s*0.13),0.0,Vector2(1.0,0.42))
+			draw_circle(Vector2.ZERO,s*0.82,shadow_tint)
+			draw_set_transform(Vector2.ZERO)
+			draw_rect(Rect2(-s*0.48,-s*0.17,s*0.96,s*0.25),stone.darkened(0.28))
+			draw_rect(Rect2(-s*0.40,-s*0.25,s*0.80,s*0.18),stone.lightened(0.14))
+			for row in range(courses):
+				var y: float = -s*(0.25+float(row+1)*0.28)
+				var width: float = s*(0.65-0.025*float(row))
+				var block_color: Color = stone.lightened(0.04*float(posmod(row+_surface_variant,3)))
+				draw_rect(Rect2(-width*0.5,y,width,s*0.265),block_color)
+				draw_rect(Rect2(width*0.24,y,width*0.26,s*0.265),block_color.darkened(0.25))
+				draw_line(Vector2(-width*0.5,y),Vector2(width*0.5,y),block_color.lightened(0.24),maxf(1.0,s*0.035))
+				if (row+_surface_variant)%3 == 0:
+					draw_line(Vector2(-width*0.1,y),Vector2(width*0.06,y+s*0.12),stone.darkened(0.35),maxf(1.0,s*0.035))
+			var top: float = -s*(0.25+float(courses)*0.28)
+			draw_colored_polygon(PackedVector2Array([Vector2(-s*0.32,top),Vector2(-s*0.19,top-s*0.09),Vector2(s*0.06,top-s*0.03),Vector2(s*0.24,top-s*0.12),Vector2(s*0.30,top)]),stone.lightened(0.22))
+			for i in range(3):
+				var at := Vector2((float(i)-1.0)*s*0.46,s*(0.13+0.08*float(posmod(i+_surface_variant,3))))
+				draw_colored_polygon(PackedVector2Array([at+Vector2(-0.13,0)*s,at+Vector2(-0.07,-0.13)*s,at+Vector2(0.12,-0.08)*s,at+Vector2(0.16,0.05)*s]),stone.darkened(0.12))
+		&"totem_post":
+			var wood := Color("#806044")
+			draw_rect(Rect2(-s*0.28,-s*1.8,s*0.56,s*1.8),wood)
+			draw_rect(Rect2(-s*0.28,-s*1.8,s*0.13,s*1.8),wood.lightened(0.22))
+			for i in range(3):
+				var y: float = -s*(0.5+float(i)*0.48)
+				draw_rect(Rect2(-s*0.36,y,s*0.72,s*0.14),wood.darkened(0.33))
+				draw_colored_polygon(PackedVector2Array([Vector2(0,y-s*0.25),Vector2(s*0.17,y-s*0.12),Vector2(0,y),Vector2(-s*0.17,y-s*0.12)]),Color("#c6a36c"))
+		&"brass_pipe":
+			var metal := Color("#a38c68")
+			draw_rect(Rect2(-s*0.28,-s*1.4,s*0.56,s*1.4),metal)
+			draw_rect(Rect2(-s*0.17,-s*1.4,s*0.12,s*1.4),metal.lightened(0.32))
+			for y in [-1.4,-0.7,-0.12]:
+				draw_rect(Rect2(-s*0.36,s*float(y),s*0.72,s*0.16),metal.darkened(0.22))
+			draw_set_transform(Vector2(0,-s*1.4),0.0,Vector2(1.0,0.42))
+			draw_circle(Vector2.ZERO,s*0.36,metal.lightened(0.25))
+			draw_circle(Vector2.ZERO,s*0.23,metal.darkened(0.65))
+			draw_set_transform(Vector2.ZERO)
 		&"bone_pile":
 			for i in range(4):
 				var offset := Vector2((float(i)-1.5)*s*0.24, sin(float(i)*2.0)*s*0.2)
