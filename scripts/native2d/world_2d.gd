@@ -22,6 +22,7 @@ var _save_slot_picker: OptionButton
 var _save_feedback: Label
 var _results_button: Button
 var _exit_confirm: ConfirmationDialog
+var _leaving_match: bool = false
 var _power_mode: StringName = &""
 var _faction_power_mode: StringName = &""
 var _faction_buttons: Dictionary = {}
@@ -514,7 +515,7 @@ func _draw_selection() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if actors == null:
+	if actors == null or _leaving_match:
 		return
 	if not GameState.match_active:
 		return
@@ -1123,24 +1124,32 @@ func _save_current_slot() -> void:
 
 
 func _load_current_slot() -> void:
+	if _leaving_match:
+		return
 	var result: Dictionary = NativeSave.read_slot(_save_slot_picker.get_selected_id())
 	if not result.ok:
 		_save_feedback.text = String(result.error)
 		return
 	MapSession.pending_native_2d_snapshot = result.snapshot
+	_leaving_match = true
 	var error: Error = get_tree().reload_current_scene()
 	if error != OK:
+		_leaving_match = false
 		MapSession.pending_native_2d_snapshot = {}
 		_save_feedback.text = "Não foi possível recarregar a cena"
 
 
 func _open_match_results() -> void:
-	if not GameState.match_active and not _match_result.is_empty():
+	if not _leaving_match and not GameState.match_active and not _match_result.is_empty():
+		_leaving_match = true
 		SceneTransition.go("res://scenes/results_screen.tscn")
 
 
 func _request_exit_to_menu() -> void:
+	if _leaving_match:
+		return
 	if not GameState.match_active:
+		_leaving_match = true
 		SceneTransition.go("res://scenes/main_menu.tscn")
 		return
 	if not is_instance_valid(_exit_confirm):
@@ -1150,6 +1159,7 @@ func _request_exit_to_menu() -> void:
 		_exit_confirm.ok_button_text = "Sair"
 		add_child(_exit_confirm)
 		_exit_confirm.confirmed.connect(func() -> void:
+			_leaving_match = true
 			SceneTransition.go("res://scenes/main_menu.tscn")
 		)
 	_exit_confirm.popup_centered()

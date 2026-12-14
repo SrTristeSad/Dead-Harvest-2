@@ -75,6 +75,7 @@ func _ready() -> void:
 	_build_header()
 	_build_columns()
 	_build_footer()
+	_update_multiplayer_controls()
 	var lobby_cb: Callable = Callable(self, "_on_multiplayer_lobby_changed")
 	if not MultiplayerState.lobby_changed.is_connected(lobby_cb):
 		MultiplayerState.lobby_changed.connect(lobby_cb)
@@ -1523,6 +1524,9 @@ func _start_loading_scene() -> void:
 	if _starting_match:
 		return
 	_starting_match = true
+	if is_instance_valid(_resume_dialog):
+		_resume_dialog.hide()
+	_update_multiplayer_controls()
 	LobbyDiscovery.stop_all()
 	SceneTransition.go("res://scenes/loading_screen.tscn")
 
