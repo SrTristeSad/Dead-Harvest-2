@@ -36,56 +36,89 @@ func _exit_tree() -> void:
 	if not _owner.is_empty():
 		NavSystem.release_area_2d(_owner)
 
+# Frame metadata from the existing Tiny Swords visual catalog.
+const TREE_META := [[256, 241, 190], [256, 249, 244], [192, 170, 147], [192, 168, 122]]
+const BUSH_META := [[79, 67], [76, 46], [84, 78], [79, 46]]
+const ROCK_META := [[51, 32], [53, 50], [52, 39], [56, 59]]
+static var _frames_cache: Dictionary = {}
+var _water_phase: float = 0.0
+var _water_elapsed: float = 0.0
+
 func _make_art() -> void:
-	# Use the first verified sheet of each prop. Alternate variants can be
-	# migrated later from the existing terrain catalog.
+	var variant: int = posmod(roundi(position.x * 0.31) * 31 + roundi(position.y * 0.19), 4)
+	if not _try_art(variant) and variant != 0:
+		_try_art(0)
+	set_process(prop_id in [&"water_pool", &"lava_pool"] and DisplayServer.get_name() != "headless")
+	_water_phase = float(variant) * 0.8
+
+func _try_art(variant: int) -> bool:
 	var path: String
 	var frame_size: Vector2i
 	var bottom: int
+	var visible_height: int
 	var display_height: float
 	match prop_id:
 		&"tree":
-			path = ROOT + "Resources/Wood/Trees/Tree1.png"
-			frame_size = Vector2i(192, 256)
-			bottom = 241
-			display_height = 4.2 * Coords.PIXELS_PER_UNIT * size_multiplier
+			path = ROOT + "Resources/Wood/Trees/Tree%d.png" % (variant + 1)
+			frame_size = Vector2i(192, int(TREE_META[variant][0]))
+			bottom = int(TREE_META[variant][1])
+			visible_height = int(TREE_META[variant][2])
+			display_height = 4.2
 		&"bush":
-			path = ROOT + "Decorations/Bushes/Bushe1.png"
+			path = ROOT + "Decorations/Bushes/Bushe%d.png" % (variant + 1)
 			frame_size = Vector2i(128, 128)
-			bottom = 79
-			display_height = 1.5 * Coords.PIXELS_PER_UNIT * size_multiplier
+			bottom = int(BUSH_META[variant][0])
+			visible_height = int(BUSH_META[variant][1])
+			display_height = 1.1
 		&"rock":
-			path = ROOT + "Decorations/Rocks/Rock1.png"
+			path = ROOT + "Decorations/Rocks/Rock%d.png" % (variant + 1)
 			frame_size = Vector2i(64, 64)
-			bottom = 51
-			display_height = 1.5 * Coords.PIXELS_PER_UNIT * size_multiplier
-		_: return
+			bottom = int(ROCK_META[variant][0])
+			visible_height = int(ROCK_META[variant][1])
+			display_height = 1.2
+		_: return false
 	if not ResourceLoader.exists(path):
-		return
-	var sheet: Texture2D = load(path) as Texture2D
-	if sheet == null or sheet.get_height() != frame_size.y or sheet.get_width() % frame_size.x != 0:
-		return
-	var frames := SpriteFrames.new()
-	frames.set_animation_speed(&"default", 6.0)
-	for x in range(0, sheet.get_width(), frame_size.x):
-		var atlas := AtlasTexture.new()
-		atlas.atlas = sheet
-		atlas.region = Rect2(x, 0, frame_size.x, frame_size.y)
-		atlas.filter_clip = true
-		frames.add_frame(&"default", atlas)
+		return false
+	var frames: SpriteFrames = _frames_cache.get(path) as SpriteFrames
+	if frames == null:
+		var sheet: Texture2D = load(path) as Texture2D
+		if sheet == null or sheet.get_height() != frame_size.y or sheet.get_width() % frame_size.x != 0:
+			return false
+		frames = SpriteFrames.new()
+		frames.set_animation_speed(&"default", 6.0)
+		for x in range(0, sheet.get_width(), frame_size.x):
+			var atlas := AtlasTexture.new()
+			atlas.atlas = sheet
+			atlas.region = Rect2(x, 0, frame_size.x, frame_size.y)
+			atlas.filter_clip = true
+			frames.add_frame(&"default", atlas)
+		_frames_cache[path] = frames
 	var anim := AnimatedSprite2D.new()
 	anim.sprite_frames = frames
 	anim.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	anim.scale = Vector2.ONE * display_height / float(frame_size.y)
+	anim.scale = Vector2.ONE * display_height * Coords.PIXELS_PER_UNIT * size_multiplier / float(visible_height)
 	anim.offset.y = float(frame_size.y) * 0.5 - float(bottom)
 	add_child(anim)
 	anim.play(&"default")
+	anim.frame = posmod(roundi(position.x + position.y), frames.get_frame_count(&"default"))
 	_sprite = anim
+	return true
+
+func _process(delta: float) -> void:
+	_water_elapsed += delta
+	if _water_elapsed >= 0.125:
+		_water_phase = fposmod(_water_phase + _water_elapsed, TAU)
+		_water_elapsed = 0.0
+		queue_redraw()
 
 func _draw() -> void:
+	var s: float = Coords.PIXELS_PER_UNIT * size_multiplier
+	if prop_id in [&"tree", &"pine_tree", &"palm_tree", &"dead_tree", &"rock", &"bush", &"cactus"]:
+		draw_set_transform(Vector2(s*0.18, s*0.07), 0.0, Vector2(1.0, 0.36))
+		draw_circle(Vector2.ZERO, s*0.85, Color(0.06, 0.09, 0.08, 0.20))
+		draw_set_transform(Vector2.ZERO)
 	if _sprite != null:
 		return
-	var s: float = Coords.PIXELS_PER_UNIT * size_multiplier
 	match prop_id:
 		&"water_pool", &"lava_pool":
 			var lava: bool = prop_id == &"lava_pool"
@@ -104,7 +137,7 @@ func _draw() -> void:
 			draw_colored_polygon(inner, deep)
 			for i in range(5):
 				var y: float = (float(i) - 2.0) * s * 0.48
-				var x: float = sin(float(i) * 2.4) * s * 0.5
+				var x: float = sin(float(i) * 2.4 + _water_phase) * s * 0.5
 				draw_line(Vector2(x - s * 0.45, y), Vector2(x + s * 0.45, y), light, maxf(1.0, s * 0.07))
 		&"pine_tree":
 			draw_rect(Rect2(-s * 0.14, -s, s * 0.28, s), Color("#795742"))
@@ -143,7 +176,10 @@ func _draw() -> void:
 				draw_line(offset-Vector2(s*0.27,s*0.13),offset+Vector2(s*0.27,s*0.13),Color("#cbbda3"),s*0.13)
 		&"tree":
 			draw_rect(Rect2(-s*0.15,-s*1.2,s*0.3,s*1.2),Color("#795742"))
-			draw_circle(Vector2(0,-s*1.4),s*0.9,Color("#426d43"))
+			draw_circle(Vector2(0,-s*1.4),s*0.9,Color("#34593b"))
+			draw_circle(Vector2(-s*0.45,-s*1.65),s*0.65,Color("#426d43"))
+			draw_circle(Vector2(s*0.43,-s*1.75),s*0.62,Color("#4a7947"))
+			draw_circle(Vector2(-s*0.08,-s*2.02),s*0.62,Color("#59874d"))
 		&"bush":
 			draw_circle(Vector2(0,-s*0.2),s*0.5,Color("#65914c"))
 		&"rock":
