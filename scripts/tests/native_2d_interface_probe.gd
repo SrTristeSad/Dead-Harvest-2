@@ -78,7 +78,7 @@ func _run() -> void:
 		world._refresh_match_hud()
 		_expect(world._queue_details.text.contains("Treinando:") and world._queue_details.text.contains("Fila"), "Queue progress shown")
 		player.gold = old_gold
-	var pair_id: StringName = &"tooth_and_claw"
+	var pair_id: StringName = FactionDB.HOUNDAR_PAIR_TRAIN_UNIT
 	var batch: int = FactionDB.unit_train_batch_count(pair_id)
 	_expect(batch > 1 and world._recruit_caption(pair_id).contains("×%d" % batch), "Batch recruitment displays unit quantity")
 	_expect(world._recruit_caption(pair_id).contains("%d ouro" % FactionDB.unit_train_cost(pair_id)), "Batch recruitment uses canonical batch price")
