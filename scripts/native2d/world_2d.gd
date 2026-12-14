@@ -69,6 +69,13 @@ var _drag_start: Vector2 = Vector2.ZERO
 var _dragging: bool = false
 var _overlay: Control
 var _status: Label
+var _notice_label: Label
+var _match_notices: Array[Dictionary] = []
+const NOTICE_LIMIT: int = 4
+const NOTICE_DURATION: float = 5.0
+var _floating_values: Dictionary = {}
+const FLOATING_VALUE_LIMIT: int = 64
+
 var _command_panel: HBoxContainer
 var _selection_scroll: ScrollContainer
 var _selection_strip: HBoxContainer
@@ -591,6 +598,17 @@ func _build_overlay() -> void:
 	_status.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_status.text = "RTS 2D"
 	layer.add_child(_status)
+	_notice_label = Label.new()
+	_notice_label.position = Vector2(20, 53)
+	_notice_label.add_theme_font_size_override("font_size", 17)
+	_notice_label.add_theme_color_override("font_outline_color", Color.BLACK)
+	_notice_label.add_theme_constant_override("outline_size", 4)
+	_notice_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(_notice_label)
+	GameState.base_under_attack.connect(_notice_base_attack)
+	GameState.building_completed.connect(_notice_building_complete)
+	GameState.unit_trained.connect(_notice_unit_trained)
+	GameState.hero_leveled.connect(_notice_hero_level)
 	_overlay = Control.new()
 	_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(_overlay)
@@ -602,6 +620,76 @@ func _build_overlay() -> void:
 	_build_save_panel(layer)
 	Selection.selection_changed.connect(_refresh_commands)
 	_refresh_commands()
+
+
+func _push_match_notice(key: String, message: String, urgent: bool = false) -> void:
+	if not GameState.match_active:
+		return
+	for notice in _match_notices:
+		if notice.key == key:
+			notice.count += 1
+			notice.left = NOTICE_DURATION
+			_refresh_match_notices()
+			return
+	if _match_notices.size() >= NOTICE_LIMIT:
+		var remove_index: int = 0
+		for i in range(_match_notices.size()):
+			if not bool(_match_notices[i].urgent):
+				remove_index = i
+				break
+		if not urgent and bool(_match_notices[remove_index].urgent):
+			return
+		_match_notices.remove_at(remove_index)
+	_match_notices.append({"key": key, "message": message, "urgent": urgent, "count": 1, "left": NOTICE_DURATION})
+	_refresh_match_notices()
+
+
+func _refresh_match_notices() -> void:
+	if not is_instance_valid(_notice_label):
+		return
+	var lines: Array[String] = []
+	var urgent: bool = false
+	for notice in _match_notices:
+		var line: String = str(notice.message)
+		if int(notice.count) > 1:
+			line += " ×%d" % int(notice.count)
+		lines.append(line)
+		urgent = urgent or bool(notice.urgent)
+	_notice_label.text = "\n".join(lines)
+	_notice_label.modulate = Color("#ffb1a0") if urgent else Color("#f1dfb7")
+
+
+func _tick_match_notices(delta: float) -> void:
+	if _match_notices.is_empty():
+		return
+	var changed: bool = false
+	for i in range(_match_notices.size() - 1, -1, -1):
+		_match_notices[i].left -= delta
+		if float(_match_notices[i].left) <= 0.0:
+			_match_notices.remove_at(i)
+			changed = true
+	if changed:
+		_refresh_match_notices()
+
+
+func _notice_base_attack(team: int, _attacker_team: int, id: StringName) -> void:
+	if team == GameState.human_team:
+		_push_match_notice("base_attack", "ATENÇÃO: %s sob ataque!" % str(FactionDB.building(id).get("display_name", id)), true)
+
+
+func _notice_building_complete(team: int, id: StringName) -> void:
+	if team == GameState.human_team:
+		_push_match_notice("building:" + String(id), "Construção concluída: %s" % str(FactionDB.building(id).get("display_name", id)))
+
+
+func _notice_unit_trained(team: int, id: StringName) -> void:
+	if team == GameState.human_team:
+		_push_match_notice("unit:" + String(id), "Tropa recrutada: %s" % str(FactionDB.unit(id).get("display_name", id)))
+
+
+func _notice_hero_level(team: int, id: StringName, new_level: int) -> void:
+	if team == GameState.human_team:
+		_push_match_notice("hero:%s:%d" % [id, new_level], "%s alcançou nível %d" % [FactionDB.unit(id).get("display_name", id), new_level])
 
 
 func _draw_selection() -> void:
@@ -738,6 +826,8 @@ func _exit_tree() -> void:
 
 func _on_native_match_ended(winner: int) -> void:
 	_match_result = "VITÓRIA" if winner == GameState.human_team else "DERROTA"
+	_match_notices.clear()
+	_refresh_match_notices()
 	_attack_move_mode = false
 	_patrol_mode = false
 	_build_mode = &""
@@ -1174,6 +1264,7 @@ func _stop_selected() -> void:
 func _process(delta: float) -> void:
 	if _status == null:
 		return
+	_tick_match_notices(delta)
 	if _power_mode != &"":
 		if not is_instance_valid(_power_caster) or _selected_hero() != _power_caster or not _power_caster.can_use_power(_power_mode):
 			_clear_power_mode()
@@ -1381,6 +1472,50 @@ func combat_fx_visible_2d(source: Node, victim: Node) -> bool:
 	if not is_instance_valid(fog):
 		return true
 	return fog.actor_visible(source) and fog.actor_visible(victim)
+
+
+func combat_value_visible_2d(actor: Node2D) -> bool:
+	return is_instance_valid(actor) and (not is_instance_valid(fog) or fog.actor_visible(actor))
+
+
+func spawn_combat_value_2d(actor: Node2D, amount: int, healing: bool) -> void:
+	if amount <= 0 or DisplayServer.get_name().to_lower() == "headless" or not combat_value_visible_2d(actor):
+		return
+	if not animation_on_screen_2d(actor.global_position):
+		return
+	var key: String = "%d:%s" % [actor.get_instance_id(), healing]
+	if _floating_values.has(key):
+		var previous: Dictionary = _floating_values[key]
+		if is_instance_valid(previous.label) and Time.get_ticks_msec() - int(previous.created) <= 180:
+			previous.amount += amount
+			previous.label.text = ("%s%d" % ["+" if healing else "-", int(previous.amount)])
+			return
+	if _floating_values.size() >= FLOATING_VALUE_LIMIT and not _floating_values.has(key):
+		return
+	var label := Label.new()
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	label.z_index = 8
+	label.position = to_local(actor.global_position) + Vector2(-12, -42)
+	label.text = "%s%d" % ["+" if healing else "-", amount]
+	label.add_theme_font_size_override("font_size", 18)
+	label.add_theme_color_override("font_color", Color("#a6ed94") if healing else Color("#ffb0a0"))
+	label.add_theme_color_override("font_outline_color", Color("#252028"))
+	label.add_theme_constant_override("outline_size", 4)
+	add_child(label)
+	# Replace any older entry for the same actor and effect, preventing
+	# unbounded labels even during rapid damage-over-time ticks.
+	if _floating_values.has(key):
+		var previous: Dictionary = _floating_values[key]
+		if is_instance_valid(previous.label):
+			previous.label.queue_free()
+	_floating_values[key] = {"label": label, "amount": amount, "created": Time.get_ticks_msec()}
+	var tween := label.create_tween().set_parallel(true)
+	tween.tween_property(label, "position", label.position + Vector2(0, -30), 0.65)
+	tween.tween_property(label, "modulate:a", 0.0, 0.65)
+	tween.chain().tween_callback(func():
+		if _floating_values.has(key) and _floating_values[key].label == label:
+			_floating_values.erase(key)
+		label.queue_free())
 
 
 func spawn_combat_fx_2d(source: Node2D, victim: Node2D, ranged: bool, tint: Color) -> void:
