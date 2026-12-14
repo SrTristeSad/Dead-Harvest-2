@@ -21,6 +21,10 @@ Selecione JOGAR EM 2D, escolha um mapa, duas facções e a dificuldade. Para a p
 - Use o painel inferior para construção, recrutamento, pesquisa e poderes.
 - Use o minimapa para navegar ou enviar ordens.
 
+## Aprender a jogar
+
+Durante uma partida, abra **Aprender a jogar** na parte superior da tela. O guia é opcional e registra seis objetivos conforme suas ações: selecionar um trabalhador, mover, ordenar coleta, concluir uma construção, concluir um recrutamento e dar uma ordem ofensiva. Você pode executar os objetivos fora de ordem, recolher o painel ou reiniciar o guia. A IA continua jogando normalmente. O guia não altera recursos, unidades ou regras e seu progresso não é salvo entre partidas.
+
 ## Checklist manual
 
 1. Recrute trabalhadores, colete ouro e construa uma fazenda.
