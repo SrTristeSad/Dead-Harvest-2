@@ -140,6 +140,16 @@ func _make_sprite() -> void:
 	add_child(_sprite)
 
 
+static func role_sign_2d(role: StringName) -> String:
+	match role:
+		&"barracks": return "Quartel"
+		&"archery": return "Arqueiros"
+		&"farm": return "Fazenda"
+		&"stable", &"wind_stables": return "Estábulo"
+		&"monastery": return "Mosteiro"
+		_: return ""
+
+
 func visual_profile_2d() -> Dictionary:
 	var faction: Dictionary = FactionArt.faction(get_faction_id())
 	return {"role": Art.role_for(building_id, FactionDB.base_producer_for(building_id)),
@@ -224,6 +234,17 @@ func _draw() -> void:
 	draw_rect(Rect2(marker_at,Vector2(marker_size.x*0.28,marker_size.y)),profile.charge)
 	var team_color: Color = Color("#4e9de3") if team == GameState.human_team else Color("#da6258")
 	draw_line(marker_at+Vector2(0,marker_size.y+2),marker_at+Vector2(marker_size.x,marker_size.y+2),team_color,3.0)
+	# The old CC0 edition shares house art across production roles.
+	# A compact ground sign communicates the function without a floating
+	# label over every building or changing its collision footprint.
+	var role_sign: String = role_sign_2d(profile.role)
+	if not role_sign.is_empty():
+		var font: Font = ThemeDB.fallback_font
+		var text_width: float = font.get_string_size(role_sign, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+		var plate := Rect2(-text_width * 0.5 - 6, marker_at.y + marker_size.y + 6, text_width + 12, 20)
+		draw_rect(plate, Color("#30271f"))
+		draw_rect(plate, Color(profile.charge, 0.85), false, 1.0)
+		draw_string(font, Vector2(-text_width * 0.5, plate.position.y + 15), role_sign, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color("#f7e6c6"))
 	if selected:
 		draw_rect(rect.grow(4.0), Color("#aaff8e"), false, 2.0)
 	if is_defense() or bool(data.get("producer_upgrade", false)):
