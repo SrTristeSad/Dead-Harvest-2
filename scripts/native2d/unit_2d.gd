@@ -85,6 +85,8 @@ var target: Node2D
 var attack_cooldown_left: float = 0.0
 var _attack_move_goal: Vector2 = Vector2.ZERO
 var _resume_attack_move: bool = false
+# Shared order-local pace state; weak references do not retain dead units.
+var _march_group: Dictionary = {}
 var holding_position: bool = false
 var patrol_active: bool = false
 var patrol_origin: Vector2 = Vector2.ZERO
@@ -238,7 +240,39 @@ func get_effective_move_speed() -> float:
 
 
 
+func set_march_group_2d(group: Dictionary) -> void:
+	_march_group = group
+
+
+func march_move_speed_2d() -> float:
+	var own_speed: float = get_effective_move_speed()
+	if _march_group.is_empty() or state not in [STATE_MOVE, STATE_ATTACK_MOVE] or own_speed <= 0.0:
+		return own_speed
+	# Compute once per physics frame, not once per member. Combat, frozen
+	# and rooted peers do not immobilize an entire army.
+	var tick: int = Engine.get_physics_frames()
+	if int(_march_group.get("tick", -1)) != tick:
+		var pace: float = INF
+		for member in _march_group.members:
+			var peer: Node = member.get_ref()
+			if not is_instance_valid(peer) or peer.dead:
+				continue
+			if peer._march_group.get("token") != _march_group.token:
+				continue
+			if peer.state not in [STATE_MOVE, STATE_ATTACK_MOVE] or peer._is_hard_disabled():
+				continue
+			var speed: float = peer.get_effective_move_speed()
+			if speed > 0.0:
+				pace = minf(pace, speed)
+		_march_group["pace"] = pace
+		_march_group["tick"] = tick
+	return minf(own_speed, float(_march_group.get("pace", INF)))
+
+
 func _cancel_orders() -> void:
+	if not _march_group.is_empty():
+		_march_group["tick"] = -1
+		_march_group = {}
 	holding_position = false
 	patrol_active = false
 	patrol_returning = false
@@ -339,7 +373,7 @@ func _travel_to(destination: Vector2, delta: float) -> bool:
 		velocity = Vector2.ZERO
 		return true
 	var offset: Vector2 = Coords.to_pixels(_path[_waypoint] - at)
-	var speed: float = get_effective_move_speed() * Coords.PIXELS_PER_UNIT
+	var speed: float = march_move_speed_2d() * Coords.PIXELS_PER_UNIT
 	velocity = offset.normalized() * minf(speed, offset.length() / maxf(delta, 0.001))
 	if speed > 0.0 and offset.length() > Coords.PIXELS_PER_UNIT * 0.5:
 		velocity = _steer_around_units(velocity, speed, delta)
