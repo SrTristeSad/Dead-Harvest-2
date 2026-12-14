@@ -413,6 +413,7 @@ func _think() -> void:
 		_defend_native_base()
 		_dispatch_native_scout()
 		_cast_native_hero_powers()
+		_cast_native_faction_power()
 
 
 func _upgrade_towers() -> void:
@@ -2225,6 +2226,94 @@ func _human_native_keep() -> Node2D:
 
 func _can_afford_development(cost: int) -> bool:
 	return GameState.can_afford(team, cost + (_native_pending_cost() + _native_next_build_cost() if native_2d else 0))
+
+
+# Global powers use the original point economy and cooldowns. Start with
+# repeatable effects that have observable tactical value; reserve ultimates.
+func _cast_native_faction_power() -> int:
+	if not native_2d or not GameState.match_active:
+		return 0
+	var player = GameState.get_player(team)
+	if player == null or GameState.faction_power_points_for_team(team) < 3:
+		return 0
+	var world: Node = get_tree().get_first_node_in_group("native_rts_world")
+	if world == null:
+		return 0
+	var sources: Array[Vector3] = _native_recon_sources()
+	var allies: Array[Node] = []
+	var enemies: Array[Node] = []
+	for unit in player.units:
+		if _is_ai_unit(unit) and not unit.dead:
+			allies.append(unit)
+	for unit in get_tree().get_nodes_in_group("team_%d" % GameState.enemy_team_of(team)):
+		if is_instance_valid(unit) and not unit.dead and _native_recon_sees(unit.world_position_2d(), sources):
+			enemies.append(unit)
+	var best_id: StringName = &""
+	var best_at: Vector2 = Vector2.ZERO
+	var best_score: float = 0.0
+	for id in FactionDB.faction_power_ids(player.faction_id):
+		if not GameState.can_use_faction_power(team, id):
+			continue
+		var power: Dictionary = FactionDB.faction_power(id)
+		if bool(power.get("once", false)):
+			continue
+		var kind: String = String(power.kind)
+		var radius: float = float(power.radius)
+		var cost: float = maxf(1.0, float(power.cost))
+		var candidates: Array[Node] = []
+		if kind == "heal_units":
+			for ally in allies:
+				if ally.hp < ally.max_hp:
+					candidates.append(ally)
+		elif kind in ["damage_aoe", "damage_root", "enemy_status", "enemy_dual_status", "hero_damage", "hero_damage_heal", "reveal_enemy_status"]:
+			candidates = enemies
+		elif kind in ["ally_status", "ally_dual_status"]:
+			for ally in allies:
+				if ally.state in [Unit.STATE_ATTACK, Unit.STATE_ATTACK_MOVE] and not ally.can_build():
+					candidates.append(ally)
+		else:
+			continue
+		# Bound candidate evaluation even with very large armies.
+		var stride: int = maxi(1, ceili(float(candidates.size()) / 24.0))
+		for i in range(0, candidates.size(), stride):
+			var at: Vector2 = candidates[i].world_position_2d()
+			if not world.contains_world_point_2d(at):
+				continue
+			var score: float = 0.0
+			if kind == "heal_units":
+				var missing: int = 0
+				for ally in allies:
+					if ally.world_position_2d().distance_to(at) <= radius:
+						missing += mini(maxi(0, ally.max_hp - ally.hp), int(power.magnitude))
+				if missing >= 100:
+					score = float(missing) / cost
+			elif kind in ["ally_status", "ally_dual_status"]:
+				var fighting: int = 0
+				for ally in allies:
+					if ally.state == Unit.STATE_ATTACK and ally.world_position_2d().distance_to(at) <= radius:
+						fighting += 1
+				if fighting >= 3:
+					score = float(fighting) * 30.0 / cost
+			else:
+				var hits: int = 0
+				var hero_found: bool = false
+				for foe in enemies:
+					if foe.world_position_2d().distance_to(at) <= radius:
+						hits += 1
+						hero_found = hero_found or foe.is_hero()
+				if kind in ["hero_damage", "hero_damage_heal"]:
+					if hero_found:
+						score = float(power.magnitude) / cost
+				elif hits >= 3:
+					score = float(hits) * maxf(35.0, float(power.magnitude)) / cost
+			if score > best_score:
+				best_score = score
+				best_id = id
+				best_at = at
+	if best_id == &"":
+		return 0
+	var result: Dictionary = CommandBus.submit_native_2d(&"faction_power", team, [], null, best_at, {"power_id": String(best_id)})
+	return int(result.get("applied", 0))
 
 
 func _cast_native_hero_powers() -> void:
