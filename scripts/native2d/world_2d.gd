@@ -1782,6 +1782,8 @@ func spawn_combat_fx_2d(source: Node2D, victim: Node2D, ranged: bool, tint: Colo
 	# Presentation only: damage already resolves through the simulation.
 	if DisplayServer.get_name().to_lower() == "headless" or not combat_fx_visible_2d(source, victim):
 		return
+	if not animation_on_screen_2d(source.global_position) and not animation_on_screen_2d(victim.global_position):
+		return
 	var layer: Node2D = get_node_or_null("CombatVisuals") as Node2D
 	if layer == null:
 		layer = Node2D.new()
@@ -1794,42 +1796,66 @@ func spawn_combat_fx_2d(source: Node2D, victim: Node2D, ranged: bool, tint: Colo
 	var end: Vector2 = to_local(victim.global_position) + Vector2(0, -18)
 	var root := Node2D.new()
 	layer.add_child(root)
-	var impact := Line2D.new()
-	impact.width = 2.5
-	impact.closed = true
-	impact.default_color = tint.lightened(0.25)
+	var impact := Node2D.new()
+	impact.position = end
+	root.add_child(impact)
+	var flash := Polygon2D.new()
+	var points := PackedVector2Array()
 	for i in range(12):
 		var angle: float = TAU * float(i) / 12.0
-		impact.add_point(Vector2(cos(angle), sin(angle)) * (12.0 if i % 2 == 0 else 5.0))
-	impact.position = end
-	impact.scale = Vector2.ONE * 0.55
-	root.add_child(impact)
+		points.append(Vector2.from_angle(angle) * (11.0 if i % 2 == 0 else 3.5))
+	flash.polygon = points
+	flash.color = tint.lerp(Color("#fff3d2"),0.72)
+	impact.add_child(flash)
+	var sparks: Array[Line2D] = []
+	for i in range(6):
+		var spark := Line2D.new()
+		var direction := Vector2.from_angle(float(i)*TAU/6.0 + (end-start).angle())
+		spark.points = PackedVector2Array([direction*4.0,direction*10.0])
+		spark.width = 2.0
+		spark.default_color = tint.lightened(0.35)
+		impact.add_child(spark)
+		sparks.append(spark)
+	impact.scale = Vector2.ONE * 0.65
 	var tween := root.create_tween()
 	if ranged:
 		impact.hide()
-		var shot := Line2D.new()
-		shot.width = 3.0
-		shot.default_color = tint
-		var direction: Vector2 = (end - start).normalized()
-		shot.add_point(-direction * 22.0)
-		shot.add_point(Vector2.ZERO)
+		var shot := Node2D.new()
 		shot.position = start
 		root.add_child(shot)
-		var flight: float = clampf(start.distance_to(end) / 1200.0, 0.06, 0.28)
-		tween.tween_property(shot, "position", end, flight)
+		var trail := Line2D.new()
+		trail.points = PackedVector2Array([Vector2(-22,0),Vector2.ZERO])
+		trail.width = 2.0
+		trail.default_color = Color(tint,0.42)
+		shot.add_child(trail)
+		var core := Line2D.new()
+		core.points = PackedVector2Array([Vector2(-12,0),Vector2(3,0)])
+		core.width = 3.0
+		core.default_color = tint.lightened(0.35)
+		shot.add_child(core)
+		var flight: float = clampf(start.distance_to(end) / 1000.0, 0.08, 0.35)
+		var rise: float = minf(24.0,start.distance_to(end)*0.08)
+		tween.tween_method(func(t: float):
+			shot.position = start.lerp(end,t) + Vector2(0,-sin(t*PI)*rise)
+			var tangent: Vector2 = end-start + Vector2(0,-cos(t*PI)*PI*rise)
+			shot.rotation = tangent.angle()
+		,0.0,1.0,flight)
 		tween.tween_callback(shot.hide)
 		tween.tween_callback(impact.show)
 	else:
 		var slash := Line2D.new()
 		slash.width = 4.0
-		slash.default_color = tint
-		var angle: float = (start - end).angle()
-		for i in range(9):
-			slash.add_point(Vector2.from_angle(angle - 0.9 + float(i) * 0.225) * 20.0)
+		slash.default_color = tint.lerp(Color("#fff3d2"),0.55)
+		var angle: float = (start-end).angle()
+		for i in range(11):
+			slash.add_point(Vector2.from_angle(angle-1.0+float(i)*0.2)*20.0)
 		slash.position = end
 		root.add_child(slash)
-	tween.tween_property(impact, "scale", Vector2.ONE * 1.65, 0.19)
-	tween.parallel().tween_property(root, "modulate:a", 0.0, 0.19)
+	tween.tween_property(impact,"scale",Vector2.ONE*1.7,0.20)
+	tween.parallel().tween_property(flash,"modulate:a",0.0,0.10)
+	tween.parallel().tween_property(root,"modulate:a",0.0,0.20)
+	for spark in sparks:
+		tween.parallel().tween_property(spark,"scale",Vector2.ONE*1.5,0.20)
 	tween.tween_callback(root.queue_free)
 
 
