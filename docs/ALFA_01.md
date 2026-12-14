@@ -34,8 +34,8 @@ Anote mapa, facções, dificuldade, seed, resolução, revisão e passos para re
 
 ## Limitações conhecidas
 
-- O pacote automatizado usa recursos originais do repositório e desenhos alternativos; não inclui o Tiny Swords local.
-- No projeto-fonte, PREPARAR_2D.bat importa o ZIP Tiny Swords fornecido pelo usuário. Não é obrigatório.
+- O pacote automatizado inclui a edição antiga CC0 do Tiny Swords. Alguns produtores e heróis compartilham sprites provisoriamente; cavaleiros montados usam arte original do projeto.
+- Não é necessário instalar o Tiny Swords separadamente. Os recursos da edição recente não são incluídos.
 - Multiplayer, campanha e editor legado não estão disponíveis. Saves 3D antigos são incompatíveis.
 - Uma pesquisa ainda depende de definição de regra no projeto original.
 - Avaliação visual, sonora e equilíbrio de partidas completas ainda são necessários.
