@@ -49,7 +49,58 @@ static func role_for(id: StringName, archetype: StringName, mounted: bool = fals
 	return ""
 
 
+static func _bundled_frames(role: String, team: int) -> SpriteFrames:
+	if not [1, 2].has(team):
+		return null
+	var old_role: String = role
+	if role in ["lancer", "monk", ""]:
+		old_role = "warrior"
+	if old_role not in ["pawn", "warrior", "archer"]:
+		return null
+	var color_name: String = "blue" if team == 1 else "red"
+	var key: String = "cc0/%s/%s" % [role, color_name]
+	if _cache.has(key):
+		return _cache[key] as SpriteFrames
+	var path: String = "res://assets/tiny_swords_cc0/units/%s_%s.png" % [old_role, color_name]
+	if not ResourceLoader.exists(path):
+		return null
+	var sheet: Texture2D = load(path) as Texture2D
+	if sheet == null or sheet.get_width() < 1152 or sheet.get_height() < 576:
+		return null
+	var rows: Dictionary = {"idle": [0, 6], "walk": [1, 6], "attack": [2, 6]}
+	if old_role == "warrior":
+		rows.merge({"attack_up": [6, 6], "attack_down": [4, 6], "attack_up_right": [2, 6], "attack_down_right": [3, 6]})
+	elif old_role == "archer":
+		rows["attack"] = [4, 8]
+		rows.merge({"attack_up": [2, 8], "attack_down": [6, 8], "attack_up_right": [3, 8], "attack_down_right": [5, 8]})
+	elif old_role == "pawn":
+		rows.merge({"idle_pickaxe": [0, 6], "walk_pickaxe": [1, 6], "attack_pickaxe": [2, 6], "idle_gold": [4, 6], "walk_gold": [5, 6]})
+	var result := SpriteFrames.new()
+	result.remove_animation(&"default")
+	for name_key in rows:
+		var info: Array = rows[name_key]
+		var row: int = int(info[0])
+		var count: int = int(info[1])
+		if (row + 1) * 192 > sheet.get_height() or count * 192 > sheet.get_width():
+			continue
+		var animation: StringName = StringName(name_key)
+		result.add_animation(animation)
+		result.set_animation_speed(animation, 10.0)
+		result.set_animation_loop(animation, not String(name_key).begins_with("attack"))
+		for col in range(count):
+			var atlas := AtlasTexture.new()
+			atlas.atlas = sheet
+			atlas.region = Rect2(col * 192, row * 192, 192, 192)
+			atlas.filter_clip = true
+			result.add_frame(animation, atlas)
+	_cache[key] = result
+	return result
+
+
 static func frames_for(role: String, team: int) -> SpriteFrames:
+	var bundled: SpriteFrames = _bundled_frames(role, team)
+	if bundled != null:
+		return bundled
 	if (not ROLES.has(role) and role != "lancer") or not [1, 2].has(team):
 		return null
 	var color_name: String = "Blue" if team == 1 else "Red"
