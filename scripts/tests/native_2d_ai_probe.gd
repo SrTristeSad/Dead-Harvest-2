@@ -129,7 +129,9 @@ func _ready() -> void:
 	var home: Vector2 = keep.world_position_2d()
 	var reserve = world.spawn_unit_2d(&"pit_reaver", team, home + Vector2(0, 6))
 	var available: Array[Node] = []
-	for fighter in fighters:
+	for i in range(fighters.size()):
+		var fighter = fighters[i]
+		fighter.position = Coords.to_pixels(home + Vector2(-26, float(i)))
 		available.append(fighter)
 	available.append(reserve)
 	var outgoing: Array[Node] = ai._native_wave_attackers(available, [[&"melee", 5]], 1)
