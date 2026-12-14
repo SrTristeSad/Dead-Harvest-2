@@ -655,7 +655,11 @@ func apply_piercing_damage(amount: int, pierce_ratio: float, source: Object = nu
 
 func heal(amount: int) -> void:
 	if not dead and amount > 0:
+		var old_hp: int = hp
 		hp = mini(max_hp, hp + amount)
+		var feedback_world: Node = get_tree().get_first_node_in_group("native_rts_world")
+		if is_instance_valid(feedback_world):
+			feedback_world.spawn_combat_value_2d(self, hp - old_hp, true)
 		queue_redraw()
 
 
@@ -1519,7 +1523,11 @@ func _is_native_dead(actor: Node) -> bool:
 func _apply_status_damage(amount: int, source: Object = null) -> void:
 	if dead or amount <= 0:
 		return
+	var old_hp: int = hp
 	hp = maxi(0, hp - amount)
+	var feedback_world: Node = get_tree().get_first_node_in_group("native_rts_world")
+	if is_instance_valid(feedback_world):
+		feedback_world.spawn_combat_value_2d(self, old_hp - hp, false)
 	if unit_id == &"skullpaint" and hp > 0 and hp <= int(floor(float(max_hp) * 0.5)):
 		_activate_skullpaint_frenzy()
 	queue_redraw()
