@@ -26,6 +26,20 @@ func _run() -> void:
 			if not spec.is_empty():
 				var art: Texture2D = BuildArt.texture_for_spec(spec)
 				_expect(art != null and Rect2(Vector2.ZERO, art.get_size()).encloses(spec.rect), "Building crop is within original texture")
+	# The fire-themed specialist sheets are independent of the knight atlas.
+	_expect(UnitArt.role_for(&"pyre_lobber", &"ranged") == "tnt", "Pyre lobber has throwing specialist art")
+	_expect(UnitArt.role_for(&"mira_lampbearer", &"hero") == "torch", "Lampbearer has torch specialist art")
+	for team_id in [1, 2]:
+		for role in ["torch", "tnt"]:
+			var frames: SpriteFrames = UnitArt.frames_for(role, team_id)
+			_expect(frames != null and frames.has_animation(&"idle") and frames.has_animation(&"walk") and frames.has_animation(&"attack"), "Specialist has three core animations")
+			if frames != null:
+				var atlas: AtlasTexture = frames.get_frame_texture(&"idle", 0) as AtlasTexture
+				_expect(atlas != null and atlas.atlas.resource_path.contains("/" + role + "_"), "Specialist uses distinct original sheet")
+				var portrait: Texture2D = UnitArt.portrait_for(frames)
+				_expect(portrait != null and portrait.get_width() < 192 and portrait.get_height() < 192, "Portrait cropped to visible artwork")
+	_expect(UnitArt.silhouette_scale_2d(&"melee", 90, "warrior").x > UnitArt.silhouette_scale_2d(&"ranged", 40, "archer").x, "Heavy infantry has wider visual silhouette")
+	_expect(UnitArt.silhouette_scale_2d(&"cavalry", 100, "mounted") == Vector2.ONE, "Mounted proportions preserved")
 	# All six production roles must have their own composed image, not
 	# silently fall back to a single house. Repeated queries reuse textures.
 	for team_id in [1, 2]:
