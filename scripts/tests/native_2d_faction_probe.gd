@@ -62,6 +62,38 @@ func _ready() -> void:
 	ally.hp = 1
 	ai._cast_native_hero_powers()
 	_expect(ally.hp > 1 and hero.get_power_cooldown(&"heal_aura") > 0.0, "AI uses healing when allies injured")
+	# Audit the catalog and the native support contracts across all factions.
+	var hero_support = preload("res://scripts/native2d/hero_power_support.gd")
+	var research_support = preload("res://scripts/native2d/research_support.gd")
+	var global_count: int = 0
+	for faction in [&"dardanor", &"mirgath", &"verdant", &"ashen", &"sahanar", &"granmar", &"pirust", &"houndar"]:
+		var powers: Array[StringName] = FactionDB.faction_power_ids(faction)
+		_expect(powers.size() == 5, "Five global powers for " + String(faction))
+		global_count += powers.size()
+		for id in powers:
+			_expect(FactionDB.faction_power(id).faction == faction, "Global power ownership matches faction")
+		for tech in FactionDB.techs_for_faction(faction):
+			var tech_id: StringName = StringName(tech.id)
+			_expect(research_support.supported(tech_id) == (tech_id != &"stone_speak_vow"), "Native research availability matches migration contract: " + String(tech_id))
+	_expect(global_count == 40, "All forty global powers retained")
+	for id in FactionDB.powers:
+		_expect(hero_support.supported(StringName(id)), "Hero power has native support: " + String(id))
+	# A separate Verdant controller can use healing through the original bus.
+	var verdant_ai = ai_script.new()
+	verdant_ai.team = team
+	verdant_ai.native_2d = true
+	world.add_child(verdant_ai)
+	var wounded_a = world.spawn_unit_2d(&"thornblade", team, Vector2(-50, -50))
+	var wounded_b = world.spawn_unit_2d(&"thornblade", team, Vector2(-49, -50))
+	wounded_a.hp = 1
+	wounded_b.hp = 1
+	GameState.add_faction_power_points(team, 20)
+	var old_points: int = GameState.faction_power_points_for_team(team)
+	_expect(verdant_ai._cast_native_faction_power() == 1, "AI casts a useful repeatable faction power")
+	_expect(wounded_a.hp > 1 and wounded_b.hp > 1, "AI global heal reaches wounded allies")
+	_expect(GameState.faction_power_points_for_team(team) == old_points - 8, "AI global heal pays exact original cost")
+	_expect(GameState.faction_power_cooldown(team, &"verdant_sap_surge") > 0.0, "AI global heal respects cooldown")
+	_expect(not bool(GameState._ensure_faction_power_once_used(team).get("verdant_greenheart_call", false)), "AI reserves one-use ultimate")
 	_expect(_count_3d(world) == 0, "Global powers and AI create no 3D nodes")
 	if failures == 0:
 		print("[PASS] native 2D faction powers and passives probe")
