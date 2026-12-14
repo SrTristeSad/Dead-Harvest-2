@@ -1,6 +1,8 @@
 extends Node
 const Catalog := preload("res://scripts/data/map_catalog.gd")
 const Save := preload("res://scripts/native2d/native_match_save.gd")
+const UnitArt := preload("res://scripts/visual/tiny_swords_unit.gd")
+const BuildArt := preload("res://scripts/visual/tiny_swords_building.gd")
 var failures: int = 0
 
 func _ready() -> void:
@@ -8,6 +10,21 @@ func _ready() -> void:
 
 
 func _run() -> void:
+	# The playable alpha must include actual artwork, not merely adapters.
+	for team_id in [1, 2]:
+		for role in ["pawn", "warrior", "archer"]:
+			var frames: SpriteFrames = UnitArt.frames_for(role, team_id)
+			_expect(frames != null and frames.has_animation(&"idle") and frames.has_animation(&"walk") and frames.has_animation(&"attack"), "Bundled art animates %s team %d" % [role, team_id])
+			if frames != null:
+				var atlas: AtlasTexture = frames.get_frame_texture(&"idle", 0) as AtlasTexture
+				_expect(atlas != null and atlas.atlas.resource_path.begins_with("res://assets/tiny_swords_cc0/"), "Real included sprite, not procedural substitute")
+		for role in [&"keep", &"farm", &"tower", &"mine"]:
+			var spec: Dictionary = BuildArt.asset_spec(role, team_id)
+			_expect(not spec.is_empty() and String(spec.get("path", "")).begins_with("res://assets/tiny_swords_cc0/"), "Bundled structure art: %s" % role)
+			if not spec.is_empty():
+				var art: Texture2D = BuildArt.load_art(String(spec.path))
+				_expect(art != null and Rect2(Vector2.ZERO, art.get_size()).encloses(spec.rect), "Building crop is within original texture")
+	_expect(ResourceLoader.exists("res://assets/tiny_swords_cc0/terrain/ground.png") and ResourceLoader.exists("res://assets/tiny_swords_cc0/terrain/tree.png"), "Bundled tilemap and trees present")
 	MapSession.clear()
 	MapSession.native_skirmish = true
 	var setup = load("res://scenes/skirmish_setup.tscn").instantiate()
@@ -46,6 +63,15 @@ func _run() -> void:
 		_expect(player.has_keep() and foe.has_keep() and not player.units.is_empty() and not foe.units.is_empty(), "Both bases and troops spawn")
 		_expect(world.ai_controller._difficulty_id() == &"hard", "Difficulty propagated")
 		_expect(world.fog != null and GameState.match_active and _count_3d(world) == 0, "Playable native scene")
+		var source: TileSetAtlasSource = world.terrain.tile_set.get_source(0) as TileSetAtlasSource
+		_expect(source != null and source.texture.resource_path.ends_with("tiny_swords_cc0/terrain/ground.png"), "Actual map uses bundled pixel-art tiles")
+		for actor in player.units:
+			if actor.can_build():
+				_expect(is_instance_valid(actor._sprite), "Starting worker uses actual sprite")
+		for building in player.buildings:
+			if building.is_keep():
+				_expect(is_instance_valid(building._sprite), "Starting castle uses actual sprite")
+
 		if i == maps.size() - 1:
 			GameState.match_time = 37.5
 			last_snapshot = Save.capture(world)
