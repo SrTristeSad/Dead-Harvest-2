@@ -13,6 +13,9 @@ func _ready() -> void:
 	var enemy: int = GameState.enemy_team_of(team)
 	var vrenn = world.spawn_unit_2d(&"vrenn_jarl", team, Vector2(0, 0))
 	var victim = world.spawn_unit_2d(&"footguard", enemy, Vector2(2, 0))
+	# Durable fixture survives the 80-damage hit, so knockback can be tested.
+	victim.hp = 500
+	victim.max_hp = 500
 	var before: int = victim.hp
 	vrenn.gain_xp(300)
 	_expect(_cast(vrenn, &"rune_guard", Vector2.ZERO) == 1, "Hammerfall casts")

@@ -1831,7 +1831,7 @@ func _steer_around_units(desired: Vector2, speed: float, delta: float) -> Vector
 			correction -= direction * speed * (1.0 - d / clearance)
 		elif ahead > 0.25:
 			var cross_value: float = heading.cross(direction)
-			var side: float = 1.0 if cross_value <= 0.0 else -1.0
+			var side: float = 1.0 if cross_value >= 0.0 else -1.0
 			var weight: float = clampf((reach + clearance - d) / reach, 0.0, 1.0)
 			correction += heading.orthogonal() * side * speed * weight * ahead * 0.7
 	var steered: Vector2 = (desired + correction.limit_length(speed * 0.85)).limit_length(speed)
@@ -1872,13 +1872,18 @@ func _tick_vrenn_ice_aura() -> void:
 
 
 func _apply_hammerfall_2d(at: Vector2, radius: float, amount: int) -> void:
-	var hit: Array = _apply_area_damage(at, radius, amount)
-	for victim in hit:
-		if not _is_live_actor(victim) or not victim.has_method("knockback_2d"):
-			continue
-		victim.knockback_2d(victim.world_position_2d() - at)
-		if level >= 3:
-			victim.add_status_effect(&"stun", 1.0, 1.0, self)
+	var enemy: int = GameState.enemy_team_of(team)
+	# Original Hammerfall applies direct damage, not the splash-immunity rule.
+	for group in ["team_%d" % enemy, "buildings_team_%d" % enemy]:
+		for victim in get_tree().get_nodes_in_group(group):
+			if not _is_live_actor(victim) or victim.world_position_2d().distance_to(at) > radius:
+				continue
+			_apply_direct_damage(victim, amount)
+			if not _is_live_actor(victim) or not victim.has_method("knockback_2d"):
+				continue
+			victim.knockback_2d(victim.world_position_2d() - at)
+			if level >= 3:
+				victim.add_status_effect(&"stun", 1.0, 1.0, self)
 
 
 func _apply_strike_line_2d(at: Vector2, radius: float, amount: int, spec: Dictionary) -> void:
