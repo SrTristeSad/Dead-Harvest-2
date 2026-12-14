@@ -351,6 +351,9 @@ func _think() -> void:
 	if _keep == null:
 		return
 
+	if native_2d:
+		_manage_native_worker_evacuation()
+
 	# 1) Make sure we have at least one builder in the pipeline.
 	_train_builder_if_low()
 
@@ -501,6 +504,8 @@ func _dispatch_repairs() -> void:
 		var unit_node: Node = u
 		if not (unit_node.has_method("can_build") and unit_node.can_build()):
 			continue
+		if native_2d and _native_worker_evacuating(unit_node):
+			continue
 		if unit_node.state == Unit.STATE_BUILD or unit_node.state == Unit.STATE_REPAIR or unit_node.state == Unit.STATE_DEAD:
 			continue
 		var best: Node = null
@@ -537,7 +542,7 @@ func _dispatch_harvesters() -> void:
 		var unit_node: Node = u
 		if not (unit_node.has_method("can_build") and unit_node.can_build()):
 			continue
-		if unit_node.state != Unit.STATE_IDLE:
+		if unit_node.state != Unit.STATE_IDLE or (native_2d and _native_worker_evacuating(unit_node)):
 			continue
 		var source: Node = _best_harvest_source_for(unit_node, sources)
 		if source != null and unit_node.has_method("start_harvest"):
@@ -662,6 +667,8 @@ func _find_idle_builder() -> Node:
 	var fallback: Node = null
 	for worker in p.units:
 		if not _is_ai_unit(worker) or not worker.can_build():
+			continue
+		if native_2d and _native_worker_evacuating(worker):
 			continue
 		if worker.state in [Unit.STATE_BUILD, Unit.STATE_DEAD]:
 			continue
@@ -1203,7 +1210,7 @@ func _try_native_outpost() -> bool:
 	if not _can_afford_development(cost + 150):
 		return false
 	for worker in p.units:
-		if not _is_ai_unit(worker) or worker.dead or worker.state != Unit.STATE_IDLE or not worker.can_build() or not worker.can_build_structure(&"tower"):
+		if not _is_ai_unit(worker) or worker.dead or worker.state != Unit.STATE_IDLE or not worker.can_build() or not worker.can_build_structure(&"tower") or _native_worker_evacuating(worker):
 			continue
 		var at: Variant = _native_outpost_site(worker)
 		if at == null:
@@ -1317,7 +1324,7 @@ func _try_native_outpost_development() -> bool:
 		var builder: Node
 		var nearest: float = INF
 		for worker in p.units:
-			if not _is_ai_unit(worker) or worker.dead or not worker.can_build() or not worker.can_build_structure(id) or worker.state != Unit.STATE_IDLE:
+			if not _is_ai_unit(worker) or worker.dead or not worker.can_build() or not worker.can_build_structure(id) or worker.state != Unit.STATE_IDLE or _native_worker_evacuating(worker):
 				continue
 			var distance: float = worker.world_position_2d().distance_to(site)
 			if distance < nearest:
@@ -1332,6 +1339,82 @@ func _try_native_outpost_development() -> bool:
 		if int(result.get("applied", 0)) > 0:
 			return true
 	return false
+
+
+func _native_worker_evacuating(worker: Node) -> bool:
+	return worker.has_meta("ai_evac_until")
+
+
+func _native_worker_threat(at: Vector2, threats: Array[Vector2]) -> bool:
+	for point in threats:
+		if at.distance_to(point) < 9.0:
+			return true
+	return false
+
+
+func _native_worker_shelter(worker: Node, threats: Array[Vector2]) -> Vector2:
+	var home: Vector2 = _keep.world_position_2d()
+	var start: Vector2 = worker.world_position_2d()
+	var best: Vector2 = Vector2.INF
+	var score: float = INF
+	for radius in [6.0, 9.0, 12.0]:
+		for i in range(12):
+			var candidate: Vector2 = home + Vector2.RIGHT.rotated(TAU * float(i) / 12.0) * radius
+			if _native_worker_threat(candidate, threats):
+				continue
+			if not NavSystem.grid.is_cell_walkable(NavSystem.grid.world_to_cell(candidate)):
+				continue
+			var path: Array[Vector2] = NavSystem.find_path_2d(start, candidate)
+			if path.is_empty() or path[-1].distance_to(candidate) > 0.5:
+				continue
+			var distance: float = start.distance_to(candidate)
+			if distance < score:
+				best = candidate
+				score = distance
+	return best
+
+
+func _manage_native_worker_evacuation() -> int:
+	if not native_2d or not is_instance_valid(_keep) or _keep.dead or not NavSystem.is_ready_for_queries():
+		return 0
+	var p = GameState.get_player(team)
+	if p == null:
+		return 0
+	var sources: Array[Vector3] = _native_recon_sources()
+	var threats: Array[Vector2] = []
+	for foe in get_tree().get_nodes_in_group("team_%d" % GameState.enemy_team_of(team)):
+		if is_instance_valid(foe) and not foe.dead and foe.can_attack() and _native_recon_sees(foe.world_position_2d(), sources):
+			threats.append(foe.world_position_2d())
+	var count: int = 0
+	for worker in p.units:
+		if not _is_ai_unit(worker) or worker.dead or not worker.can_build():
+			continue
+		var at: Vector2 = worker.world_position_2d()
+		var danger: bool = _native_worker_threat(at, threats)
+		var exposed_job: bool = false
+		if worker.state == Unit.STATE_HARVEST and is_instance_valid(worker._harvest_target):
+			exposed_job = not _native_harvest_site_safe(worker._harvest_target) or _native_worker_threat(worker._harvest_target.world_position_2d(), threats)
+		elif worker.state == Unit.STATE_BUILD:
+			var order: Dictionary = worker.pending_build_order_2d()
+			if not order.is_empty():
+				exposed_job = _native_worker_threat(order.position, threats)
+		elif worker.state == Unit.STATE_REPAIR and is_instance_valid(worker._repair_target):
+			exposed_job = _native_worker_threat(worker._repair_target.world_position_2d(), threats)
+		if _native_worker_evacuating(worker):
+			if not danger and GameState.match_time >= float(worker.get_meta("ai_evac_until")) and worker.state != Unit.STATE_MOVE:
+				worker.remove_meta("ai_evac_until")
+			elif not danger or (worker.state == Unit.STATE_MOVE and not _native_worker_threat(worker.move_target, threats)):
+				continue
+		if not danger and not exposed_job:
+			continue
+		var refuge: Vector2 = _native_worker_shelter(worker, threats)
+		if not refuge.is_finite():
+			continue
+		var result: Dictionary = CommandBus.submit_native_2d(&"move", team, [worker], null, refuge)
+		if int(result.get("applied", 0)) > 0:
+			worker.set_meta("ai_evac_until", GameState.match_time + 12.0)
+			count += 1
+	return count
 
 
 func _native_is_guard(unit: Node) -> bool:
