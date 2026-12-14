@@ -285,7 +285,9 @@ func _build_ground_patches(map: Dictionary) -> void:
 	layer.modulate = landscape_profile.ground
 	add_child(layer)
 	var ground: Dictionary = map.get("ground", {})
+	var patch_index: int = -1
 	for patch in ground.get("patches", []):
+		patch_index += 1
 		var dims: Array = patch.get("size", [])
 		if dims.size() < 2:
 			continue
@@ -316,6 +318,72 @@ func _build_ground_patches(map: Dictionary) -> void:
 		shape.vertex_colors = colors
 		shape.polygons = triangles
 		layer.add_child(shape)
+		# Only explicitly authored long terrain features receive a surface
+		# accent. No automatic roads across keeps, blockers or rivers.
+		var feature: StringName = ground_feature_kind_2d(String(map.get("id", "")), patch_index)
+		if feature != &"":
+			_add_ground_feature_2d(layer, shape.position, shape.rotation, radius, feature)
+
+
+static func ground_feature_kind_2d(map_id: String, patch_index: int) -> StringName:
+	match map_id:
+		"salt_river_bend":
+			if patch_index == 0:
+				return &"river"
+		"ulpian_capital":
+			if patch_index == 4:
+				return &"coast"
+		"spine_pass":
+			if patch_index == 0:
+				return &"rocky_trail"
+		"idrisar_caravan":
+			if patch_index == 0:
+				return &"sand_trail"
+	return &""
+
+
+func _add_ground_feature_2d(layer: Node2D, at: Vector2, angle: float, radius: Vector2, feature: StringName) -> void:
+	var surface := Node2D.new()
+	surface.position = at
+	surface.rotation = angle
+	layer.add_child(surface)
+	var water: bool = feature in [&"river", &"coast"]
+	var long_axis: bool = radius.y >= radius.x
+	var length: float = maxf(radius.x, radius.y)
+	var width: float = minf(radius.x, radius.y)
+	var axis := Vector2(0, 1) if long_axis else Vector2(1, 0)
+	var side := Vector2(axis.y, -axis.x)
+	var curve := PackedVector2Array()
+	for i in range(25):
+		var t: float = float(i) / 24.0
+		var along: float = (t * 2.0 - 1.0) * length * 0.82
+		var shift: float = sin(t * TAU) * width * 0.13
+		curve.append(axis * along + side * shift)
+	var bank := Line2D.new()
+	bank.points = curve
+	bank.width = width * (1.10 if water else 0.80)
+	bank.default_color = Color("#768c83") if water else Color("#77694e")
+	bank.default_color.a = 0.50
+	bank.begin_cap_mode = Line2D.LINE_CAP_ROUND
+	bank.end_cap_mode = Line2D.LINE_CAP_ROUND
+	bank.joint_mode = Line2D.LINE_JOINT_ROUND
+	surface.add_child(bank)
+	var inner := Line2D.new()
+	inner.points = curve
+	inner.width = width * (0.82 if water else 0.56)
+	inner.default_color = Color("#527e8b") if water else (Color("#ab8b56") if feature == &"sand_trail" else Color("#77746b"))
+	inner.default_color.a = 0.66
+	inner.begin_cap_mode = Line2D.LINE_CAP_ROUND
+	inner.end_cap_mode = Line2D.LINE_CAP_ROUND
+	inner.joint_mode = Line2D.LINE_JOINT_ROUND
+	surface.add_child(inner)
+	for i in range(2, 23, 3):
+		var mark := Line2D.new()
+		var center: Vector2 = curve[i]
+		mark.points = PackedVector2Array([center - side * width * 0.10, center + side * width * 0.10 + axis * 4.0])
+		mark.width = 2.0
+		mark.default_color = Color(0.76, 0.88, 0.87, 0.35) if water else Color(0.85, 0.76, 0.61, 0.22)
+		surface.add_child(mark)
 
 
 func _spawn_building(obj: Dictionary) -> void:
