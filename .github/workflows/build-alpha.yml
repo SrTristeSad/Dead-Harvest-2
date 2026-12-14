@@ -9,6 +9,7 @@ on:
       - 'scripts/**'
       - 'scenes/**'
       - 'project.godot'
+      - 'assets/tiny_swords_cc0/**'
 permissions:
   contents: read
 concurrency:
@@ -58,10 +59,16 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p /tmp/alpha-smoke
+          # Release templates disallow --scene. Run the release entry point,
+          # then verify the same exported resources with a debug package.
           cp build/linux/Banners-of-the-Eight.x86_64 /tmp/alpha-smoke/
           chmod +x /tmp/alpha-smoke/Banners-of-the-Eight.x86_64
+          /tmp/godot/godot --headless --path . --export-debug "Linux" /tmp/alpha-smoke/native-smoke.x86_64
+          chmod +x /tmp/alpha-smoke/native-smoke.x86_64
           cd /tmp/alpha-smoke
-          timeout 120 ./Banners-of-the-Eight.x86_64 --headless --scene res://scenes/tests/native_2d_menu_probe.tscn 2>&1 | tee /tmp/alpha-smoke.log
+          timeout 30 ./Banners-of-the-Eight.x86_64 --headless --quit-after 60 2>&1 | tee /tmp/alpha-release.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Failed to load script|file not found' /tmp/alpha-release.log; then exit 1; fi
+          timeout 120 ./native-smoke.x86_64 --headless --scene res://scenes/tests/native_2d_menu_probe.tscn 2>&1 | tee /tmp/alpha-smoke.log
           grep -F '[PASS] native 2D menu, eight maps, results and resume probe' /tmp/alpha-smoke.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Failed to load script|file not found' /tmp/alpha-smoke.log; then exit 1; fi
       - name: Add license and alpha instructions
