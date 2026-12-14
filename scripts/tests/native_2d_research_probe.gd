@@ -34,7 +34,9 @@ func _ready() -> void:
 	barracks._tech_research_tick(25.0)
 	_expect(player.has_researched_tech(&"tempered_steel") and int(unit.data.damage) == roundi(old_damage * 1.25), "Research applies to existing unit")
 	_expect(_order(&"research_tech", barracks, {"tech_id": "tempered_steel"}) == 0, "Completed research denied")
-	_expect(_order(&"research_tech", barracks, {"tech_id": "marshals_standard"}) == 0, "Unported research cannot consume gold")
+	_expect(_order(&"research_tech", barracks, {"tech_id": "marshals_standard"}) == 1, "XP research is now available")
+	barracks._tech_research_tick(20.0)
+	_expect(player.has_researched_tech(&"marshals_standard") and is_equal_approx(unit._xp_gain_multiplier(), 1.5), "XP multiplier inherited")
 	_expect(_order(&"research_tech", barracks, {"tech_id": "plated_surcoat"}) == 1, "HP research starts")
 	barracks._tech_research_tick(25.0)
 	_expect(unit.max_hp == roundi(old_hp * 1.25) and absf(float(unit.hp) / unit.max_hp - 0.5) < 0.03, "HP ratio maintained")
@@ -56,7 +58,7 @@ func _ready() -> void:
 			total += 1
 			if Tech.supported(spec.id):
 				supported += 1
-	_expect(total == 42 and supported == 38, "Research support gate covers actual catalog")
+	_expect(total == 42 and supported == 39, "Research support gate covers actual catalog")
 	_expect(_count_3d(world) == 0, "No 3D nodes")
 	if failures == 0:
 		print("[PASS] native 2D upgrades and research probe")

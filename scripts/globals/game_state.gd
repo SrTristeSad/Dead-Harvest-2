@@ -38,6 +38,7 @@ var human_team: int = TEAM_KINGDOM
 var ai_team: int = TEAM_HORDE
 var match_active: bool = false
 var native_2d_match: bool = false
+var _native_hero_once: Dictionary = {}
 var match_time: float = 0.0
 var match_stats: Dictionary = {}  # team:int -> stat dictionary
 var faction_power_points: Dictionary = {}  # team:int -> int
@@ -66,6 +67,7 @@ func reset_match() -> void:
 	if command_bus != null and command_bus.has_method("reset_for_match"):
 		command_bus.reset_for_match()
 	native_2d_match = false
+	_native_hero_once.clear()
 	players.clear()
 	match_stats.clear()
 	faction_power_points.clear()
@@ -287,7 +289,7 @@ func _physics_process(delta: float) -> void:
 		# tracks still reference 3D actors; re-enable after their migration.
 		if not native_2d_match:
 			_tick_faction_power_tracks(delta)
-			_tick_hero_respawns(delta)
+		_tick_hero_respawns(delta)
 
 
 # --- Hero respawn (BFME rule: heroes are not permadead; they return at
@@ -329,6 +331,8 @@ func _tick_hero_respawns(delta: float) -> void:
 
 
 func _spawn_respawned_hero(team: int, entry: Dictionary) -> bool:
+	if native_2d_match:
+		return _spawn_native_respawned_hero(team, entry)
 	var keep: Node3D = _first_standing_keep(team)
 	if keep == null:
 		return false
@@ -845,3 +849,46 @@ func _default_match_stats(team: int) -> Dictionary:
 	for key: String in MATCH_STAT_KEYS:
 		stats[key] = 0
 	return stats
+
+
+func _spawn_native_respawned_hero(team: int, entry: Dictionary) -> bool:
+	var world: Node = get_tree().get_first_node_in_group("native_rts_world")
+	if world == null:
+		return false
+	var uid: StringName = StringName(entry.get("unit_id", ""))
+	if uid == &"":
+		return true
+	for keep in get_tree().get_nodes_in_group("keep_team_%d" % team):
+		if not is_instance_valid(keep) or not keep is Node2D or keep.dead or keep.under_construction:
+			continue
+		var hero: Node2D = world.spawn_unit_2d(uid, team, keep.world_position_2d() + Vector2(6, 6))
+		if hero == null:
+			return false
+		hero.gain_xp(int(entry.get("xp", 0)))
+		hero_respawned.emit(team, uid)
+		return true
+	return false
+
+
+func native_hero_owned_or_pending(team: int, uid: StringName) -> bool:
+	var p = get_player(team)
+	if p == null:
+		return false
+	for unit in p.units:
+		if is_instance_valid(unit) and not unit.dead and unit.unit_id == uid:
+			return true
+	for building in p.buildings:
+		if is_instance_valid(building) and not building.dead and building.queue.has(uid):
+			return true
+	for entry in p.pending_hero_respawns:
+		if StringName(entry.get("unit_id", "")) == uid:
+			return true
+	return false
+
+
+func native_hero_power_once_used(team: int, uid: StringName, power: StringName) -> bool:
+	return bool(_native_hero_once.get("%d:%s:%s" % [team, uid, power], false))
+
+
+func mark_native_hero_power_once(team: int, uid: StringName, power: StringName) -> void:
+	_native_hero_once["%d:%s:%s" % [team, uid, power]] = true

@@ -739,7 +739,7 @@ func _train_hero_if_possible() -> void:
 			continue
 		if udata.archetype != FactionDB.ARCH_HERO:
 			continue
-		if owned_or_queued.has(hid):
+		if owned_or_queued.has(hid) or (native_2d and GameState.native_hero_owned_or_pending(team, hid)):
 			continue
 		if not FactionDB.unit_unlocked(team, hid):
 			continue

@@ -133,9 +133,9 @@ func submit_move_2d(team: int, actors: Array, world_pos: Vector2) -> Dictionary:
 
 func submit_native_2d(kind: StringName, team: int, actors: Array = [], target: Node = null, pos: Vector2 = Vector2.ZERO, data: Dictionary = {}) -> Dictionary:
 	# Native mode does not allow powers that still create legacy 3D objects.
-	if kind in [&"hero_power", &"faction_power"]:
+	if kind == &"faction_power":
 		return {"ok": false, "applied": 0, "reason": "power not migrated"}
-	if kind in [&"train_unit", &"rally", &"upgrade_tower", &"upgrade_producer", &"research_tech"]:
+	if kind in [&"train_unit", &"rally", &"upgrade_tower", &"upgrade_producer", &"research_tech", &"hero_power"]:
 		if not is_instance_valid(target) or not ("team" in target) or int(target.get("team")) != team:
 			return {"ok": false, "applied": 0, "reason": "foreign building"}
 	return submit_local_command(kind, team, actors, target, Vector3(pos.x, 0.0, pos.y), data)
@@ -665,6 +665,8 @@ func _apply_build_structure(actors: Array[Node], team: int, world_pos: Vector3, 
 
 
 func _apply_hero_power(target: Node, power_id: StringName, world_pos: Vector3) -> int:
+	if is_instance_valid(target) and target.has_method("use_power_2d"):
+		return 1 if target.use_power_2d(power_id, Vector2(world_pos.x, world_pos.z)) else 0
 	if target != null and power_id != &"" and target.has_method("use_power") and target.use_power(power_id, world_pos):
 		return 1
 	return 0

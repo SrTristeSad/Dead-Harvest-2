@@ -41,6 +41,7 @@ var tech_research_left: float = 0.0
 var _tech_research_target: StringName = &""
 var _assigned_harvesters: Array = []
 var _tower_cd_left: float = 0.0
+var _train_speed_buffs: Array = []
 
 
 func setup(id: StringName, owner_team: int, instant: bool = true) -> void:
@@ -158,6 +159,7 @@ func _draw() -> void:
 func _physics_process(delta: float) -> void:
 	if dead or not GameState.match_active:
 		return
+	_tick_train_speed_buffs(delta)
 	if under_construction:
 		_construction_tick(delta)
 	elif upgrading_producer:
@@ -186,7 +188,10 @@ func _construction_tick(delta: float) -> void:
 
 
 func _effective_train_speed_mult() -> float:
-	return 1.0 # Temporary: original hero/tech train-speed buffs not ported.
+	var mult: float = 1.0
+	for buff in _train_speed_buffs:
+		mult *= max(0.01, float(buff.get("value", 1.0)))
+	return mult
 
 
 func _spawn_unit(uid: StringName, squad_tag: StringName = &"") -> void:
@@ -335,6 +340,8 @@ func enqueue_unit(uid: StringName) -> bool:
 	if not options.has(uid):
 		return false
 	if not FactionDB.unit_unlocked(team, uid):
+		return false
+	if udata.archetype == FactionDB.ARCH_HERO and GameState.native_hero_owned_or_pending(team, uid):
 		return false
 	var batch_count: int = FactionDB.unit_train_batch_count(uid)
 	var train_cost: int = FactionDB.unit_train_cost(uid)
@@ -633,3 +640,19 @@ func _refresh_work_look() -> void:
 	if is_instance_valid(_sprite):
 		_sprite.modulate = Color(0.75, 0.75, 0.65, 0.85) if upgrading_producer or researching_tech else Color.WHITE
 	queue_redraw()
+
+func add_train_speed_buff(value: float, duration: float) -> void:
+	if value <= 0.0 or duration <= 0.0:
+		return
+	_train_speed_buffs.append({"value": value, "time_left": duration})
+
+func _tick_train_speed_buffs(delta: float) -> void:
+	if _train_speed_buffs.is_empty():
+		return
+	var still_active: Array = []
+	for buff in _train_speed_buffs:
+		buff.time_left -= delta
+		if buff.time_left > 0.0:
+			still_active.append(buff)
+	_train_speed_buffs = still_active
+

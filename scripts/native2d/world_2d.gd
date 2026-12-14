@@ -12,6 +12,9 @@ const MapCatalog := preload("res://scripts/data/map_catalog.gd")
 const DEFAULT_MAP := "res://maps/forest_crossing.json"
 const AIController := preload("res://scripts/ai/ai_controller.gd")
 const NativeTech := preload("res://scripts/native2d/research_support.gd")
+const NativePowers := preload("res://scripts/native2d/hero_power_support.gd")
+var _power_mode: StringName = &""
+var _power_caster: Node2D
 var _command_signature: String = ""
 
 @export var enable_ai: bool = true
@@ -314,6 +317,13 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not GameState.match_active:
 		return
 	if event is InputEventMouseButton:
+		if _power_mode != &"" and event.pressed:
+			if event.button_index == MOUSE_BUTTON_LEFT:
+				_cast_selected_power()
+				return
+			if event.button_index == MOUSE_BUTTON_RIGHT:
+				_clear_power_mode()
+				return
 		if _build_mode != &"" and event.pressed:
 			if event.button_index == MOUSE_BUTTON_LEFT:
 				_place_selected_building()
@@ -343,6 +353,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			else:
 				Selection.recall_group(idx, event.shift_pressed)
 		elif key == KEY_ESCAPE:
+			_clear_power_mode()
 			_build_mode = &""
 			Selection.clear()
 		elif key == KEY_S and event.ctrl_pressed:
@@ -468,6 +479,22 @@ func _refresh_commands() -> void:
 		_command_panel.remove_child(child)
 		child.queue_free()
 	var team: int = GameState.human_team
+	var hero: Node2D = _selected_hero()
+	if hero != null:
+		for power_id in FactionDB.powers_for_hero(hero.unit_id):
+			var spec: Dictionary = FactionDB.power(power_id)
+			var label: String = String(spec.get("display_name", power_id))
+			if not NativePowers.supported(power_id):
+				label += "\nPorte pendente"
+			elif hero.level < int(spec.get("level_required", 1)):
+				label += "\nNível %d" % int(spec.level_required)
+			elif GameState.native_hero_power_once_used(team, hero.unit_id, power_id):
+				label += "\nUtilizado"
+			elif hero.get_power_cooldown(power_id) > 0.0:
+				label += "\n%ds" % ceili(hero.get_power_cooldown(power_id))
+			_add_action(label, _set_power_mode.bind(power_id), not hero.can_use_power(power_id))
+		_add_action("Parar", _stop_selected)
+		return
 	for unit in Selection.units:
 		if is_instance_valid(unit) and unit.team == team and unit.can_build():
 			for id in FactionDB.placeable_building_ids():
@@ -512,6 +539,7 @@ func _add_action(caption: String, action: Callable, disabled: bool = false) -> v
 
 
 func _set_build_mode(id: StringName) -> void:
+	_clear_power_mode()
 	_build_mode = id
 	queue_redraw()
 
@@ -571,12 +599,34 @@ func _process(_delta: float) -> void:
 				_command_signature = signature
 				_refresh_commands()
 		else:
-			_details.text = "Selecionadas: %d | botão direito: mover / atacar / coletar / reparar" % Selection.units.size()
+			var hero: Node2D = _selected_hero()
+			if hero != null:
+				_details.text = "%s | Nível %d | XP %d/%s | HP %d/%d" % [hero.data.get("display_name", hero.unit_id), hero.level, hero.xp, str(hero.get_xp_to_next()) if hero.get_xp_to_next() >= 0 else "MAX", hero.hp, hero.max_hp]
+				var parts: Array[String] = []
+				for id in FactionDB.powers_for_hero(hero.unit_id):
+					parts.append("%s:%d:%s" % [id, ceili(hero.get_power_cooldown(id)), hero.can_use_power(id)])
+				var signature: String = "%s/%d/%s" % [hero.get_instance_id(), hero.level, parts]
+				if signature != _command_signature:
+					_command_signature = signature
+					_refresh_commands()
+			else:
+				_details.text = "Selecionadas: %d | botão direito: mover / atacar / coletar / reparar" % Selection.units.size()
+	if _power_mode != &"":
+		if not is_instance_valid(_power_caster) or _selected_hero() != _power_caster or not _power_caster.can_use_power(_power_mode):
+			_clear_power_mode()
+		else:
+			queue_redraw()
 	if _build_mode != &"":
 		queue_redraw()
 
 
 func _draw() -> void:
+	if _power_mode != &"" and is_instance_valid(_power_caster):
+		var radius: float = minf(30.0, _power_caster._power_radius(FactionDB.power(_power_mode))) * Coords.PIXELS_PER_UNIT
+		var at: Vector2 = to_local(get_global_mouse_position())
+		draw_circle(at, radius, Color(0.5, 0.75, 1.0, 0.08))
+		draw_arc(at, radius, 0.0, TAU, 64, Color("#a2dcff"), 2.0)
+		return
 	if _build_mode == &"" or actors == null:
 		return
 	var spec: Dictionary = FactionDB.building(_build_mode)
@@ -594,3 +644,62 @@ func _draw() -> void:
 	var rect := Rect2(to_local(at) - size * 0.5, size)
 	draw_rect(rect, Color(tint, 0.22))
 	draw_rect(rect, tint, false, 2.0)
+
+
+func _selected_hero() -> Node2D:
+	if Selection.units.size() != 1:
+		return null
+	var actor = Selection.units[0]
+	if is_instance_valid(actor) and actor is Node2D and actor.team == GameState.human_team and not actor.dead and actor.has_method("is_hero") and actor.is_hero():
+		return actor
+	return null
+
+
+func _set_power_mode(id: StringName) -> void:
+	var hero: Node2D = _selected_hero()
+	if hero == null or not hero.can_use_power(id):
+		return
+	_build_mode = &""
+	_power_caster = hero
+	_power_mode = id
+	queue_redraw()
+
+
+func _clear_power_mode() -> void:
+	_power_mode = &""
+	_power_caster = null
+	queue_redraw()
+
+
+func _cast_selected_power() -> void:
+	if is_instance_valid(_power_caster) and _selected_hero() == _power_caster:
+		CommandBus.submit_native_2d(&"hero_power", GameState.human_team, [], _power_caster, Coords.to_world(get_global_mouse_position()), {"power_id": String(_power_mode)})
+	_clear_power_mode()
+	_refresh_commands()
+
+
+func contains_world_point_2d(at: Vector2) -> bool:
+	var size: Array = map_data.get("size", [140, 140])
+	var extent := Vector2(float(size[0]), float(size[1]))
+	return at.is_finite() and Rect2(-extent * 0.5, extent).has_point(at)
+
+
+func spawn_power_fx_2d(at: Vector2, radius: float, tint: Color) -> void:
+	if DisplayServer.get_name().to_lower() == "headless":
+		return
+	var ring := Line2D.new()
+	ring.name = "HeroPowerRing"
+	ring.width = 3.0
+	ring.closed = true
+	ring.default_color = tint
+	ring.z_index = 5
+	var extent: float = maxf(1.0, minf(radius, 30.0)) * Coords.PIXELS_PER_UNIT
+	for i in range(64):
+		var angle: float = TAU * float(i) / 64.0
+		ring.add_point(Vector2(cos(angle), sin(angle)) * extent)
+	ring.position = Coords.to_pixels(at)
+	add_child(ring)
+	var tween := ring.create_tween().set_parallel(true)
+	tween.tween_property(ring, "modulate:a", 0.0, 0.65)
+	tween.tween_property(ring, "scale", Vector2.ONE * 1.12, 0.65)
+	tween.chain().tween_callback(ring.queue_free)

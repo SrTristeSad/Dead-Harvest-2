@@ -91,6 +91,17 @@ var _status_effects: Array = []
 var _buffs: Array = []
 var _skullpaint_frenzy_active: bool = false
 var _skullpaint_frenzy_time_left: float = 0.0
+const NativePowers := preload("res://scripts/native2d/hero_power_support.gd")
+const THRONG_WAGES_KILL_GOLD := 5
+const ZEB_LIFE_DRAIN_BASE_RATIO := 0.5
+const OVERDRIVE_ATTACK_SPEED_MULT := 1.5
+const HOWL_MOVE_SPEED_MULT := 1.25
+var level: int = 1
+var xp: int = 0
+var _power_cooldowns: Dictionary = {}
+signal hero_leveled(unit: Node, new_level: int)
+signal hero_xp_changed(unit: Node)
+signal hero_power_used(unit: Node, power_id: StringName)
 
 
 func setup(id: StringName, owner_team: int) -> void:
@@ -253,6 +264,7 @@ func _physics_process(delta: float) -> void:
 		return
 	_tick_skullpaint_frenzy(delta)
 	_tick_buffs(delta)
+	_tick_power_cooldowns(delta)
 	if _is_hard_disabled():
 		velocity = Vector2.ZERO
 		_play_animation(&"idle")
@@ -397,15 +409,19 @@ func _perform_attack() -> void:
 	damage = roundi(float(damage) * mult)
 	var victim: Node2D = target
 	var at: Vector2 = victim.world_position_2d()
+	var hp_before: int = victim.hp
 	_face_2d(at)
 	_play_animation(&"attack")
 	_attack_anim_left = 0.6
 	victim.apply_damage(damage, self)
 	var killed: bool = not _is_live_actor(victim)
+	_apply_life_drain_on_hit(maxi(0, hp_before - int(victim.hp)))
 	_apply_roster_on_hit(victim, damage, killed, at)
 	if unit_id == &"brassguard":
 		_apply_area_damage(at, BRASSGUARD_SPLASH_RADIUS * _tech_effect_mult(&"splash_radius_mult"),
 			maxi(1, roundi(float(damage) * BRASSGUARD_SPLASH_FALLOFF)), victim)
+	if killed and victim.has_method("is_native_rts_unit"):
+		_award_kill_xp(victim)
 
 
 func apply_damage(amount: int, source: Object = null) -> void:
@@ -439,6 +455,8 @@ func _die(source: Object) -> void:
 	var killer: int = int(source.get("team")) if is_instance_valid(source) and "team" in source else GameState.TEAM_NEUTRAL
 	var hero_killer: bool = is_instance_valid(source) and source.has_method("is_hero") and source.is_hero()
 	GameState.record_unit_death(team, killer, is_hero(), hero_killer, not can_build(), unit_id, Coords.to_legacy(world_position_2d()))
+	if is_hero() and not has_meta("temporary_summon") and not has_meta("mirage_decoy"):
+		GameState.queue_hero_respawn(team, unit_id, level, xp)
 	var player = GameState.get_player(team)
 	if player != null:
 		player.remove_unit(self)
@@ -696,6 +714,8 @@ func _draw() -> void:
 		draw_line(Vector2(0, -radius * 2.0), Vector2(0, -radius * 0.4), Color("#e6ddcb"), 3.0)
 	if selected:
 		draw_arc(Vector2.ZERO, radius + 4.0, 0, TAU, 32, Color("#aaff8e"), 2.0)
+	if is_hero():
+		draw_string(ThemeDB.fallback_font, Vector2(-12, -radius * 4.0 - 6), "Lv%d" % level, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color("#ffdb75"))
 	if not _status_effects.is_empty():
 		var status_color: Color = Color("#7fd6f2") if _is_hard_disabled() else (Color("#ee9d54") if has_status_effect(&"burn") else Color("#da6771") if has_status_effect(&"bleed") else Color("#9ed483"))
 		draw_circle(Vector2(0, -radius * 3.0 - 12), 4.0, status_color)
@@ -1210,3 +1230,383 @@ func _schedule_husk_rebirth() -> void:
 	var world: Node = get_tree().get_first_node_in_group("native_rts_world")
 	if world != null:
 		world.schedule_husk_rebirth_2d(team, world_position_2d(), HUSK_REBIRTH_DELAY, HUSK_REBIRTH_HP_RATIO)
+
+func gain_xp(amount: int) -> void:
+	if not is_hero() or amount <= 0:
+		return
+	if level >= FactionDB.HERO_MAX_LEVEL:
+		return
+	xp += amount
+	hero_xp_changed.emit(self)
+	# Level up while threshold is met (handles double-thresholds).
+	while level < FactionDB.HERO_MAX_LEVEL:
+		var needed: int = FactionDB.hero_xp_to_next(level)
+		if needed < 0 or xp < needed:
+			break
+		_level_up()
+
+
+func _level_up() -> void:
+	level += 1
+	# +damage is applied at attack time via data.damage*level scalar; persist by
+	# updating data.damage directly so existing dmg pipeline picks it up.
+	# data is a per-instance snapshot via FactionDB.unit() returning a dict ref.
+	# To avoid mutating the shared dict, rebuild a local copy on first level-up.
+	if not data.has("__local_copy"):
+		data = data.duplicate(true)
+		data["__local_copy"] = true
+	data.damage = int(round(float(data.damage) * (1.0 + FactionDB.HERO_DAMAGE_PER_LEVEL)))
+	# +HP: bump max_hp and heal the delta.
+	var new_max := int(round(float(max_hp) * (1.0 + FactionDB.HERO_HP_PER_LEVEL)))
+	var delta := new_max - max_hp
+	max_hp = new_max
+	hp = min(max_hp, hp + delta)
+	# Master Korrin aura remains in the pending passive-power port.
+	queue_redraw()
+	hero_leveled.emit(self, level)
+	GameState.notify_hero_leveled(team, unit_id, level)
+	hero_xp_changed.emit(self)
+
+
+func get_level() -> int:
+	return level
+
+
+func get_xp() -> int:
+	return xp
+
+
+func get_xp_to_next() -> int:
+	return FactionDB.hero_xp_to_next(level)
+
+
+func _xp_gain_multiplier() -> float:
+	return max(0.0, _tech_effect_mult(&"xp_gain_mult"))
+
+
+func _tick_power_cooldowns(delta: float) -> void:
+	if _power_cooldowns.is_empty():
+		return
+	var keys := _power_cooldowns.keys()
+	for k in keys:
+		var v: float = float(_power_cooldowns[k])
+		v = max(0.0, v - delta)
+		if v <= 0.0:
+			_power_cooldowns.erase(k)
+		else:
+			_power_cooldowns[k] = v
+
+
+func get_power_cooldown(power_id: StringName) -> float:
+	return float(_power_cooldowns.get(power_id, 0.0))
+
+
+func _power_cooldown(pdata: Dictionary) -> float:
+	if level >= 3 and pdata.has("level3_cooldown"):
+		return float(pdata.get("level3_cooldown", pdata.get("cooldown", 0.0)))
+	if level >= 2 and pdata.has("level2_cooldown"):
+		return float(pdata.get("level2_cooldown", pdata.get("cooldown", 0.0)))
+	return float(pdata.get("cooldown", 0.0))
+
+
+func _power_magnitude(pdata: Dictionary) -> int:
+	if level >= 3 and pdata.has("level3_magnitude"):
+		return int(pdata.get("level3_magnitude", pdata.get("magnitude", 0)))
+	if level >= 2 and pdata.has("level2_magnitude"):
+		return int(pdata.get("level2_magnitude", pdata.get("magnitude", 0)))
+	return int(pdata.get("magnitude", 0))
+
+
+func _power_radius(pdata: Dictionary) -> float:
+	if level >= 3 and pdata.has("level3_radius"):
+		return float(pdata.get("level3_radius", pdata.get("radius", 0.0)))
+	if level >= 2 and pdata.has("level2_radius"):
+		return float(pdata.get("level2_radius", pdata.get("radius", 0.0)))
+	return float(pdata.get("radius", 0.0))
+
+
+func _apply_life_drain_on_hit(damage_dealt: int) -> void:
+	if unit_id != &"zeb_caretaker" or damage_dealt <= 0:
+		return
+	var ratio: float = ZEB_LIFE_DRAIN_BASE_RATIO
+	if level >= 3:
+		ratio = 1.0
+	elif level >= 2:
+		ratio = 0.75
+	heal(max(1, int(round(float(damage_dealt) * ratio))))
+
+
+func _is_positive_status(kind: StringName, value: float) -> bool:
+	if kind == &"fire_while_moving" or kind == &"max_pack_bonus" or kind == &"counter_immunity" or kind == &"reaping_surge":
+		return true
+	if kind == &"ignore_splash" or kind == &"attack_pierce_ratio":
+		return true
+	if kind == &"regen":
+		return true
+	if kind == &"damage_mult":
+		return value > 1.0
+	if kind == &"move_speed_mult" or kind == &"attack_speed_mult":
+		return value > 1.0
+	if kind == &"damage_taken_mult":
+		return value < 1.0
+	if kind == &"hero_damage_taken_mult":
+		return value < 1.0
+	return false
+
+
+func dispel_positive_effects() -> void:
+	_buffs.clear()
+	for i in range(_status_effects.size() - 1, -1, -1):
+		var effect: Dictionary = _status_effects[i] as Dictionary
+		var kind: StringName = effect.get("kind", &"")
+		var value: float = float(effect.get("value", 0.0))
+		if _is_positive_status(kind, value):
+			_status_effects.remove_at(i)
+
+
+func _apply_buff_damage_speed(at: Vector2, radius: float, pdata: Dictionary, duration: float) -> void:
+	var damage_mult: float = float(pdata.get("damage_mult", 1.20))
+	var speed_mult: float = float(pdata.get("speed_mult", 1.20))
+	if level >= 3:
+		damage_mult = float(pdata.get("level3_damage_mult", damage_mult))
+		speed_mult = float(pdata.get("level3_speed_mult", speed_mult))
+	elif level >= 2:
+		damage_mult = float(pdata.get("level2_damage_mult", damage_mult))
+		speed_mult = float(pdata.get("level2_speed_mult", speed_mult))
+	_apply_buff_aura(at, radius, "damage_mult", damage_mult, duration)
+	_apply_ally_status_at(at, radius, &"move_speed_mult", speed_mult, duration)
+
+
+func _apply_heal_buff_damage(at: Vector2, radius: float, amount: int, pdata: Dictionary) -> void:
+	var heal_amount: int = amount
+	var damage_mult: float = float(pdata.get("damage_mult", 1.10))
+	if level >= 3:
+		heal_amount = int(pdata.get("level3_heal", max(amount, 100)))
+		damage_mult = float(pdata.get("level3_damage_mult", max(damage_mult, 1.20)))
+	elif level >= 2:
+		heal_amount = int(pdata.get("level2_heal", max(amount, 80)))
+		damage_mult = float(pdata.get("level2_damage_mult", max(damage_mult, 1.15)))
+	_apply_heal_aura(at, radius, heal_amount)
+	_apply_buff_aura(at, radius, "damage_mult", damage_mult, 8.0)
+
+
+func _apply_life_drain_power(at: Vector2, radius: float, amount: int) -> void:
+	var victim: Node = _nearest_enemy_at(at, radius)
+	if victim == null:
+		return
+	var dealt: int = _apply_direct_damage(victim, amount)
+	if dealt <= 0:
+		return
+	var ratio: float = ZEB_LIFE_DRAIN_BASE_RATIO
+	if level >= 3:
+		ratio = 1.0
+	elif level >= 2:
+		ratio = 0.75
+	heal(max(1, int(round(float(dealt) * ratio))))
+
+
+func _apply_mark_damage_taken(at: Vector2, radius: float, value: float, duration: float) -> void:
+	var victim: Node = _nearest_enemy_at(at, radius)
+	if victim == null or not victim.has_method("add_status_effect"):
+		return
+	victim.add_status_effect(&"damage_taken_mult", value, duration, self)
+	if level >= 3:
+		victim.add_status_effect(&"move_speed_mult", 0.70, duration, self)
+
+
+func _apply_brass_verdict(at: Vector2, radius: float, duration: float) -> void:
+	_apply_ally_status_at(at, radius, &"counter_immunity", 1.0, duration)
+
+
+func _apply_first_pack(at: Vector2, radius: float, duration: float) -> void:
+	_apply_ally_status_at(at, radius, &"max_pack_bonus", 1.0, duration)
+
+
+func _apply_ash_voice(at: Vector2, radius: float, duration: float, dispel: bool) -> void:
+	_apply_enemy_status_at(at, radius, &"move_speed_mult", 0.80, duration)
+	_apply_enemy_status_at(at, radius, &"attack_speed_mult", 0.70, duration)
+	if dispel:
+		_dispel_enemy_buffs_at(at, radius)
+
+
+func _apply_rally_train(pdata: Dictionary) -> void:
+	var duration: float = float(pdata.get("magnitude", 20))
+	var mult: float = float(pdata.get("train_speed_mult", 1.25))
+	if level >= 3:
+		duration = float(pdata.get("level3_duration", duration))
+		mult = float(pdata.get("level3_train_speed_mult", mult))
+	for b in get_tree().get_nodes_in_group("buildings_team_%d" % team):
+		if not is_instance_valid(b):
+			continue
+		if "dead" in b and b.dead:
+			continue
+		if b.has_method("add_train_speed_buff"):
+			b.add_train_speed_buff(mult, duration)
+
+
+func _award_kill_xp(victim: Node2D) -> void:
+	var xp_value: int = maxi(10, int(victim.get_cost() * 0.2))
+	xp_value = maxi(1, roundi(float(xp_value) * _xp_gain_multiplier()))
+	if get_faction_id() == &"mirgath":
+		GameState.add_gold(team, THRONG_WAGES_KILL_GOLD)
+	if is_hero():
+		gain_xp(xp_value)
+		return
+	var best: Node2D
+	var radius: float = 30.0
+	for actor in get_tree().get_nodes_in_group("team_%d" % team):
+		if not _is_live_actor(actor) or not actor.has_method("is_hero") or not actor.is_hero():
+			continue
+		var dist: float = actor.world_position_2d().distance_to(victim.world_position_2d())
+		if dist < radius:
+			radius = dist
+			best = actor
+	if best != null:
+		best.gain_xp(int(xp_value * 0.5))
+
+
+func can_use_power(power_id: StringName) -> bool:
+	if not is_hero() or dead or not GameState.match_active or _is_hard_disabled() or has_status_effect(&"ability_disable"):
+		return false
+	if not NativePowers.supported(power_id):
+		return false
+	var spec: Dictionary = FactionDB.power(power_id)
+	if level < int(spec.get("level_required", 1)) or not FactionDB.powers_for_hero(unit_id).has(power_id):
+		return false
+	if GameState.native_hero_power_once_used(team, unit_id, power_id):
+		return false
+	return get_power_cooldown(power_id) <= 0.0
+
+
+func use_power_2d(power_id: StringName, at: Vector2) -> bool:
+	if not can_use_power(power_id):
+		return false
+	var world: Node = get_tree().get_first_node_in_group("native_rts_world")
+	if world == null or not world.contains_world_point_2d(at):
+		return false
+	var spec: Dictionary = FactionDB.power(power_id)
+	var radius: float = _power_radius(spec)
+	var magnitude: int = _power_magnitude(spec)
+	match String(spec.kind):
+		"heal": _apply_heal_aura(at, radius, magnitude)
+		"damage":
+			_apply_damage_aoe(at, radius, magnitude, spec)
+		"buff_damage": _apply_buff_aura(at, radius, "damage_mult", 1.5, 8.0)
+		"strike_line":
+			# Smite is the only supported strike-line power for now.
+			var victim: Node = _nearest_enemy_at(at, maxf(0.5, radius))
+			if victim != null:
+				var hit_pos: Vector2 = victim.world_position_2d()
+				_apply_direct_damage(victim, magnitude)
+				if level >= 3:
+					_apply_area_damage(hit_pos, 3.0, 100, victim)
+		"root", "fear": _apply_enemy_status_at(at, radius, &"root", 1.0, float(magnitude))
+		"life_drain": _apply_life_drain_power(at, radius, magnitude)
+		"overdrive": _apply_buff_aura(at, radius, "attack_speed_mult", OVERDRIVE_ATTACK_SPEED_MULT, float(magnitude))
+		"move_speed_aura":
+			_apply_ally_status_at(at, radius, &"move_speed_mult", float(spec.get("move_speed_mult", HOWL_MOVE_SPEED_MULT)), float(magnitude))
+			if power_id == &"green_wyldwood" and level >= 3:
+				_apply_heal_aura(at, radius, int(spec.get("level3_heal", 100)))
+		"self_speed": add_status_effect(&"move_speed_mult", 2.0, float(magnitude), self)
+		"buff_damage_speed": _apply_buff_damage_speed(at, radius, spec, float(magnitude))
+		"heal_buff_damage": _apply_heal_buff_damage(at, radius, magnitude, spec)
+		"civic_light": _apply_civic_light(at, radius, magnitude)
+		"ash_voice": _apply_ash_voice(at, radius, float(magnitude), bool(spec.get("level2_dispel", false)) and level >= 2)
+		"global_fire_move":
+			_apply_ally_status_at(at, radius, &"fire_while_moving", 1.0, float(magnitude))
+			if level >= 3:
+				_apply_ally_status_at(at, radius, &"move_speed_mult", float(spec.get("level3_move_speed_mult", 1.30)), float(magnitude))
+		"mark_damage_taken": _apply_mark_damage_taken(at, radius, 1.2, float(magnitude))
+		"rally_train": _apply_rally_train(spec)
+		"brass_verdict": _apply_brass_verdict(at, radius, float(magnitude))
+		"first_pack": _apply_first_pack(at, radius, float(magnitude))
+		_: return false
+	_power_cooldowns[power_id] = _power_cooldown(spec)
+	if bool(spec.get("once", false)) or (level >= 3 and bool(spec.get("level3_once", false))):
+		GameState.mark_native_hero_power_once(team, unit_id, power_id)
+	world.spawn_power_fx_2d(at, radius, spec.get("color", Color.WHITE))
+	hero_power_used.emit(self, power_id)
+	return true
+
+
+func _units_in_radius(owner: int, at: Vector2, radius: float) -> Array:
+	var found: Array = []
+	for actor in get_tree().get_nodes_in_group("team_%d" % owner):
+		if _is_live_actor(actor) and actor.has_method("is_native_rts_unit") and actor.world_position_2d().distance_to(at) <= radius:
+			found.append(actor)
+	return found
+
+
+func _nearest_enemy_at(at: Vector2, radius: float) -> Node:
+	var enemy: int = GameState.enemy_team_of(team)
+	if enemy == GameState.TEAM_NEUTRAL:
+		return null
+	var best: Node
+	var distance: float = radius + 0.0001
+	for group in ["team_%d" % enemy, "buildings_team_%d" % enemy]:
+		for actor in get_tree().get_nodes_in_group(group):
+			if not _is_live_actor(actor):
+				continue
+			var d: float = actor.world_position_2d().distance_to(at)
+			if d < distance:
+				distance = d
+				best = actor
+	return best
+
+
+func _apply_direct_damage(victim: Node, amount: int) -> int:
+	if not _is_live_actor(victim) or amount <= 0:
+		return 0
+	var before: int = int(victim.hp)
+	victim.apply_damage(amount, self)
+	return maxi(0, before - int(victim.hp))
+
+
+func _apply_heal_aura(at: Vector2, radius: float, amount: int) -> void:
+	for actor in _units_in_radius(team, at, radius):
+		actor.heal(amount)
+
+
+func _apply_damage_aoe(at: Vector2, radius: float, amount: int, spec: Dictionary = {}) -> void:
+	var hit: Array = _apply_area_damage(at, radius, amount)
+	var status: StringName = StringName(spec.get("level3_mechanical_status", ""))
+	var duration: float = float(spec.get("level3_mechanical_status_duration", 0.0))
+	if level >= 3 and status != &"" and duration > 0.0:
+		for actor in hit:
+			if _is_live_actor(actor) and actor.has_method("is_native_rts_unit") and actor.unit_id in [&"steam_walker", &"brassguard"]:
+				actor.add_status_effect(status, float(spec.get("level3_mechanical_status_value", 1.0)), duration, self)
+
+
+func _apply_buff_aura(at: Vector2, radius: float, kind: String, value: float, duration: float) -> void:
+	for actor in _units_in_radius(team, at, radius):
+		actor.add_buff(kind, value, duration)
+
+
+func _apply_enemy_status_at(at: Vector2, radius: float, kind: StringName, value: float, duration: float) -> void:
+	var enemy: int = GameState.enemy_team_of(team)
+	if enemy != GameState.TEAM_NEUTRAL:
+		for actor in _units_in_radius(enemy, at, radius):
+			actor.add_status_effect(kind, value, duration, self)
+
+
+func _apply_ally_status_at(at: Vector2, radius: float, kind: StringName, value: float, duration: float) -> void:
+	for actor in _units_in_radius(team, at, radius):
+		actor.add_status_effect(kind, value, duration, self)
+
+
+func _dispel_enemy_buffs_at(at: Vector2, radius: float) -> void:
+	var enemy: int = GameState.enemy_team_of(team)
+	if enemy != GameState.TEAM_NEUTRAL:
+		for actor in _units_in_radius(enemy, at, radius):
+			actor.dispel_positive_effects()
+
+
+func _apply_civic_light(at: Vector2, radius: float, amount: int) -> void:
+	var enemy: int = GameState.enemy_team_of(team)
+	if enemy != GameState.TEAM_NEUTRAL:
+		for actor in _units_in_radius(enemy, at, radius):
+			actor.dispel_positive_effects()
+			if actor.get_faction_id() == &"ashen":
+				_apply_direct_damage(actor, maxi(1, amount))
+	if level >= 3:
+		_apply_heal_aura(at, radius, 80)
