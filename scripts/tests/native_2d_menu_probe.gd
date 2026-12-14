@@ -3,6 +3,8 @@ const Catalog := preload("res://scripts/data/map_catalog.gd")
 const Save := preload("res://scripts/native2d/native_match_save.gd")
 const UnitArt := preload("res://scripts/visual/tiny_swords_unit.gd")
 const BuildArt := preload("res://scripts/visual/tiny_swords_building.gd")
+const Palette := preload("res://scripts/visual/faction_palette_2d.gd")
+const BuildingBody := preload("res://scripts/native2d/building_2d.gd")
 var failures: int = 0
 
 func _ready() -> void:
@@ -25,6 +27,18 @@ func _run() -> void:
 				var art: Texture2D = BuildArt.load_art(String(spec.path))
 				_expect(art != null and Rect2(Vector2.ZERO, art.get_size()).encloses(spec.rect), "Building crop is within original texture")
 	_expect(ResourceLoader.exists("res://assets/tiny_swords_cc0/terrain/ground.png") and ResourceLoader.exists("res://assets/tiny_swords_cc0/terrain/tree.png"), "Bundled tilemap and trees present")
+	var colors: Dictionary = {}
+	for faction_id in [&"dardanor", &"mirgath", &"verdant", &"ashen", &"sahanar", &"granmar", &"pirust", &"houndar"]:
+		var color: Color = Palette.faction_color(faction_id)
+		colors[color] = true
+		var ally: ShaderMaterial = Palette.material_for(faction_id, 1)
+		var foe_art: ShaderMaterial = Palette.material_for(faction_id, 2)
+		_expect(ally != foe_art and ally.shader == foe_art.shader, "Shared shader, separate source palettes")
+		_expect(ally == Palette.material_for(faction_id, 1), "Material reused for identical faction and team")
+		_expect(ally.get_shader_parameter("faction_tint") == color, "Faction-specific color configured")
+		_expect(not bool(ally.get_shader_parameter("red_source")) and bool(foe_art.get_shader_parameter("red_source")), "Team source colors separated")
+	_expect(colors.size() == 8, "Eight distinct faction palettes")
+	_expect(BuildingBody.role_sign_2d(&"farm") != BuildingBody.role_sign_2d(&"barracks"), "Shared house art has distinct functional signs")
 	MapSession.clear()
 	MapSession.native_skirmish = true
 	var setup = load("res://scenes/skirmish_setup.tscn").instantiate()
@@ -68,9 +82,15 @@ func _run() -> void:
 		for actor in player.units:
 			if actor.can_build():
 				_expect(is_instance_valid(actor._sprite), "Starting worker uses actual sprite")
+				if is_instance_valid(actor._sprite):
+					_expect(actor._sprite.material == Palette.material_for(actor.get_faction_id(), actor.team), "Worker uses faction palette")
+
 		for building in player.buildings:
 			if building.is_keep():
 				_expect(is_instance_valid(building._sprite), "Starting castle uses actual sprite")
+				if is_instance_valid(building._sprite):
+					_expect(building._sprite.material == Palette.material_for(building.get_faction_id(), building.team), "Castle uses faction palette")
+
 
 		if i == maps.size() - 1:
 			GameState.match_time = 37.5
