@@ -35,6 +35,8 @@ const KIND_ATTACK_TARGET := &"attack_target"
 const KIND_REPAIR := &"repair"
 const KIND_HARVEST := &"harvest"
 const KIND_STOP := &"stop"
+const KIND_HOLD := &"hold_position"
+const KIND_PATROL := &"patrol"
 const KIND_RALLY := &"rally"
 const KIND_TRAIN_UNIT := &"train_unit"
 const KIND_UPGRADE_TOWER := &"upgrade_tower"
@@ -51,6 +53,8 @@ const SUPPORTED_KINDS: Array[StringName] = [
 	KIND_REPAIR,
 	KIND_HARVEST,
 	KIND_STOP,
+	KIND_HOLD,
+	KIND_PATROL,
 	KIND_RALLY,
 	KIND_TRAIN_UNIT,
 	KIND_UPGRADE_TOWER,
@@ -216,6 +220,10 @@ func apply_command(command: Dictionary) -> Dictionary:
 			result["applied"] = _apply_harvest(actors, target)
 		KIND_STOP:
 			result["applied"] = _apply_stop(actors)
+		KIND_HOLD:
+			result["applied"] = _apply_hold(actors)
+		KIND_PATROL:
+			result["applied"] = _apply_patrol(actors, Vector2(world_pos.x, world_pos.z))
 		KIND_RALLY:
 			result["applied"] = _apply_rally(target, world_pos)
 		KIND_TRAIN_UNIT:
@@ -695,6 +703,31 @@ func _apply_harvest(actors: Array[Node], target: Node) -> int:
 		if actor.has_method("start_harvest") and actor.start_harvest(target):
 			applied += 1
 	return applied
+
+
+func _apply_hold(actors: Array[Node]) -> int:
+	var applied: int = 0
+	for actor in actors:
+		if actor.has_method("hold_position_2d") and not actor.dead:
+			actor.hold_position_2d()
+			applied += 1
+	return applied
+
+
+func _apply_patrol(actors: Array[Node], destination: Vector2) -> int:
+	if not destination.is_finite() or not GameState.native_2d_match:
+		return 0
+	var world: Node = get_tree().get_first_node_in_group("native_rts_world")
+	if world == null or not world.contains_world_point_2d(destination):
+		return 0
+	var units: Array[Node] = []
+	for actor in actors:
+		if actor.has_method("patrol_to_2d") and not actor.dead:
+			units.append(actor)
+	var slots: Array[Vector2] = native_formation_destinations(units, destination)
+	for i in range(units.size()):
+		units[i].patrol_to_2d(slots[i])
+	return units.size()
 
 
 func _apply_stop(actors: Array[Node]) -> int:
