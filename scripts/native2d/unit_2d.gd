@@ -6,6 +6,7 @@ extends CharacterBody2D
 const Coords := preload("res://scripts/native2d/world_coords.gd")
 const UnitArt := preload("res://scripts/visual/tiny_swords_unit.gd")
 const FactionArt := preload("res://scripts/data/faction_catalog.gd")
+const FactionPalette := preload("res://scripts/visual/faction_palette_2d.gd")
 const MountedArt := preload("res://scripts/visual/original_mounted_pixel_art.gd")
 const STATE_IDLE := 0
 const STATE_MOVE := 1
@@ -933,6 +934,8 @@ func _make_sprite() -> void:
 	_sprite.name = "UnitSprite"
 	_sprite.set_meta("role", role)
 	_sprite.sprite_frames = frames
+	if role not in ["mounted", "mounted_archer"]:
+		_sprite.material = FactionPalette.material_for(get_faction_id(), team)
 	_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_sprite.scale = Vector2.ONE * pixel_scale * (1.12 if hero else 1.0)
 	_sprite.offset.y = feet_offset
@@ -1061,6 +1064,8 @@ func _draw() -> void:
 		draw_circle(Vector2(-radius * 0.32, -radius * 1.15), radius * 0.6, Color("#668e44"))
 	elif _sprite == null:
 		_draw_fallback_unit(radius, visual_faction_colors_2d())
+	# A separate ground ring always communicates allegiance, even when
+	# the faction palette is the same for both players.
 	if holding_position:
 		draw_line(Vector2(-radius * 0.65, radius * 0.7), Vector2(radius * 0.65, radius * 0.7), Color("#e3bf72"), 3.0)
 	if selected:
