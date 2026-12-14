@@ -357,6 +357,11 @@ func _think() -> void:
 	# 2) Try to advance build order (one building per think tick).
 	var built := _try_next_build_step()
 
+	# Expand before allocating idle workers to harvesting, but never replace
+	# a core construction order or spend its reserved budget.
+	if native_2d and not built:
+		_try_native_outpost()
+
 	# 3) Train units from existing producers.
 	_train_from_producers()
 
@@ -1096,6 +1101,137 @@ func _dispatch_native_scout() -> int:
 	return 0
 
 
+const OUTPOST_MIN_DISTANCE: float = 32.0
+const OUTPOST_START_TIME: float = 240.0
+const OUTPOST_MAX_COUNT: int = 2
+
+
+func _native_forward_towers() -> Array[Node]:
+	var towers: Array[Node] = []
+	var p = GameState.get_player(team)
+	if p == null or not is_instance_valid(_keep):
+		return towers
+	var home: Vector2 = _keep.world_position_2d()
+	for building in p.buildings:
+		if _is_ai_building(building) and not building.dead and building.is_defense() and building.world_position_2d().distance_to(home) >= OUTPOST_MIN_DISTANCE:
+			towers.append(building)
+	return towers
+
+
+func _native_outpost_count() -> int:
+	var count: int = _native_forward_towers().size()
+	var p = GameState.get_player(team)
+	if p == null or not is_instance_valid(_keep):
+		return count
+	for worker in p.units:
+		if not _is_ai_unit(worker) or worker.dead or not worker.can_build():
+			continue
+		var order: Dictionary = worker.pending_build_order_2d()
+		if not order.is_empty() and StringName(order.id) == &"tower" and Vector2(order.position).distance_to(_keep.world_position_2d()) >= OUTPOST_MIN_DISTANCE:
+			count += 1
+	return count
+
+
+func _native_outpost_site(builder: Node) -> Variant:
+	var world: Node = get_tree().get_first_node_in_group("native_rts_world")
+	var enemy_keep: Node2D = _human_native_keep()
+	if world == null or not is_instance_valid(_keep) or enemy_keep == null:
+		return null
+	var p = GameState.get_player(team)
+	var home: Vector2 = _keep.world_position_2d()
+	var enemy_at: Vector2 = enemy_keep.world_position_2d()
+	var forward: Vector2 = (enemy_at - home).normalized()
+	var sources: Array[Vector3] = _native_recon_sources()
+	var towers: Array[Node] = _native_forward_towers()
+	var best: Variant = null
+	var best_score: float = -INF
+	for distance in [36.0, 42.0, 48.0]:
+		for angle in [0.0, -25.0, 25.0, -50.0, 50.0]:
+			var at: Vector2 = home + forward.rotated(deg_to_rad(angle)) * distance
+			if at.distance_to(enemy_at) < 24.0 or not _native_recon_sees(at, sources):
+				continue
+			if not world.can_place_2d(&"tower", team, at, builder):
+				continue
+			var separated: bool = true
+			for tower in towers:
+				if tower.world_position_2d().distance_to(at) < 18.0:
+					separated = false
+					break
+			if not separated:
+				continue
+			var support: int = 0
+			for unit in p.units:
+				if _is_ai_unit(unit) and not unit.dead and not unit.can_build() and unit.can_attack() and not _native_is_withdrawing(unit) and unit.world_position_2d().distance_to(at) <= 16.0:
+					support += 1
+			if support < 3:
+				continue
+			var threatened: bool = false
+			for foe in get_tree().get_nodes_in_group("team_%d" % GameState.enemy_team_of(team)):
+				if is_instance_valid(foe) and not foe.dead and foe.can_attack() and _native_recon_sees(foe.world_position_2d(), sources) and foe.world_position_2d().distance_to(at) < 12.0:
+					threatened = true
+					break
+			if threatened:
+				continue
+			var path: Array[Vector2] = NavSystem.find_path_2d(builder.world_position_2d(), at)
+			if path.is_empty() or path[-1].distance_to(at) > 0.5:
+				continue
+			var score: float = distance + float(support) * 3.0 - absf(angle) * 0.15
+			if score > best_score:
+				best_score = score
+				best = at
+	return best
+
+
+func _try_native_outpost() -> bool:
+	if not native_2d or GameState.match_time < OUTPOST_START_TIME or not is_instance_valid(_keep) or _keep.dead:
+		return false
+	if _native_outpost_count() >= OUTPOST_MAX_COUNT or _native_pending_count(GameState.get_player(team), &"tower") > 0 or _native_base_threat() != null:
+		return false
+	var p = GameState.get_player(team)
+	var producer_ready: bool = false
+	for building in p.buildings:
+		if _is_ai_building(building) and not building.dead and not building.under_construction and building.is_producer():
+			producer_ready = true
+			break
+	if not producer_ready:
+		return false
+	var cost: int = int(FactionDB.building(&"tower").get("cost", 0))
+	if not _can_afford_development(cost + 150):
+		return false
+	for worker in p.units:
+		if not _is_ai_unit(worker) or worker.dead or worker.state != Unit.STATE_IDLE or not worker.can_build() or not worker.can_build_structure(&"tower"):
+			continue
+		var at: Variant = _native_outpost_site(worker)
+		if at == null:
+			continue
+		var result: Dictionary = CommandBus.submit_native_2d(&"build_structure", team, [worker], null, at, {"building_id": "tower"})
+		return int(result.get("applied", 0)) > 0
+	return false
+
+
+func _native_retreat_anchor(unit: Node) -> Vector2:
+	var home: Vector2 = _keep.world_position_2d()
+	var at: Vector2 = unit.world_position_2d()
+	var best: Vector2 = home
+	var distance: float = at.distance_to(home)
+	var sources: Array[Vector3] = _native_recon_sources()
+	for tower in _native_forward_towers():
+		if tower.under_construction or tower.hp < tower.max_hp * 0.6:
+			continue
+		var point: Vector2 = tower.world_position_2d()
+		if at.distance_to(point) >= distance or at.distance_to(point) > 26.0:
+			continue
+		var safe: bool = true
+		for foe in get_tree().get_nodes_in_group("team_%d" % GameState.enemy_team_of(team)):
+			if is_instance_valid(foe) and not foe.dead and foe.can_attack() and _native_recon_sees(foe.world_position_2d(), sources) and foe.world_position_2d().distance_to(point) < 10.0:
+				safe = false
+				break
+		if safe:
+			distance = at.distance_to(point)
+			best = point
+	return best
+
+
 func _native_is_withdrawing(unit: Node) -> bool:
 	return float(unit.get_meta("ai_withdraw_until", -1.0)) > GameState.match_time
 
@@ -1156,10 +1292,11 @@ func _manage_native_retreats() -> int:
 		var ratio: float = float(unit.hp) / maxf(1.0, float(unit.max_hp))
 		if ratio > threshold:
 			continue
-		var direction: Vector2 = (unit.world_position_2d() - home).normalized()
-		var rally: Vector2 = home + direction * 7.0
+		var anchor: Vector2 = _native_retreat_anchor(unit)
+		var direction: Vector2 = (unit.world_position_2d() - anchor).normalized()
+		var rally: Vector2 = anchor + direction * 7.0
 		var path: Array[Vector2] = NavSystem.find_path_2d(unit.world_position_2d(), rally)
-		if path.is_empty() or path[-1].distance_to(home) > 12.0:
+		if path.is_empty() or path[-1].distance_to(anchor) > 12.0:
 			continue
 		var result: Dictionary = CommandBus.submit_native_2d(&"move", team, [unit], null, path[-1])
 		if int(result.get("applied", 0)) > 0:
