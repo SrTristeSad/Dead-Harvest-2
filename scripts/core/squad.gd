@@ -45,16 +45,18 @@ static func assign(unit: Node) -> Node:
 		unit.get_parent().add_child(squad)
 		squad.add_to_group("squads")
 		squad.add_to_group("squad_team_%d" % p_team)
-		_registry[_key(p_team, tag)] = squad
+		_registry[_key(p_team, tag)] = weakref(squad)
 	squad.call("_add_member", unit)
 	return squad
 
 
 static func lookup(p_team: int, tag: StringName) -> Node:
 	var key: String = _key(p_team, tag)
-	var squad: Variant = _registry.get(key)
-	if squad is Node and is_instance_valid(squad):
-		return squad
+	var entry: Variant = _registry.get(key)
+	if is_instance_valid(entry) and entry is WeakRef:
+		var squad: Variant = entry.get_ref()
+		if is_instance_valid(squad) and squad is Node:
+			return squad
 	_registry.erase(key)
 	return null
 
@@ -113,3 +115,9 @@ static func training_serial() -> int:
 
 static func preserve_training_serial(saved: int) -> void:
 	_serial = maxi(_serial, saved)
+
+
+func _exit_tree() -> void:
+	var key: String = _key(team, squad_id)
+	if lookup(team, squad_id) == self:
+		_registry.erase(key)

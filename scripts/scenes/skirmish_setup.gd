@@ -21,6 +21,7 @@ const MapCatalogScript := preload("res://scripts/data/map_catalog.gd")
 const FALLBACK_MAP := "res://maps/forest_crossing.json"
 const SKIRMISH_PRESET_PATH := "user://skirmish_setup_preset.cfg"
 const SKIRMISH_PRESET_SECTION := "skirmish"
+const NativeSave := preload("res://scripts/native2d/native_match_save.gd")
 const MATCH_MODE_AI := &"ai"
 const MATCH_MODE_LAN_HOST := &"lan_host"
 const MATCH_MODE_LAN_JOIN := &"lan_join"
@@ -52,6 +53,9 @@ var _lobby_scan_button: Button
 var _lobby_host_list: ItemList
 var _lobby_status_label: Label
 var _muster_button: Button
+var _engine_button: Button
+var _resume_button: Button
+var _resume_dialog: AcceptDialog
 var _starting_match: bool = false
 var _discovered_hosts: Array = []
 
@@ -227,6 +231,21 @@ func _build_columns() -> void:
 		["Fog of war",     "Enabled",         []],
 	]:
 		sb.add_child(_make_setting_row(String(entry[0]), String(entry[1]), entry[2]))
+	# Explicit engine switch; the old lobby UI remains available for 3D.
+	var engine_row := HBoxContainer.new()
+	var engine_label := Label.new()
+	engine_label.text = "Motor"
+	engine_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	engine_row.add_child(engine_label)
+	_engine_button = _make_button("", false)
+	_engine_button.name = "MatchEngineButton"
+	_engine_button.pressed.connect(_toggle_match_engine)
+	engine_row.add_child(_engine_button)
+	sb.add_child(engine_row)
+	_resume_button = _make_button("Carregar partida 2D", false)
+	_resume_button.name = "ResumeNativeButton"
+	_resume_button.pressed.connect(_open_native_slots)
+	sb.add_child(_resume_button)
 	# AI difficulty cycler.
 	sb.add_child(_make_difficulty_row())
 	# Seed row (mono + reroll).
@@ -1042,6 +1061,8 @@ func _make_multiplayer_box() -> Control:
 
 
 func _cycle_match_mode() -> void:
+	if MapSession.native_skirmish:
+		return
 	if _match_mode == MATCH_MODE_AI:
 		_set_match_mode(MATCH_MODE_LAN_HOST)
 	elif _match_mode == MATCH_MODE_LAN_HOST:
@@ -1051,7 +1072,7 @@ func _cycle_match_mode() -> void:
 
 
 func _set_match_mode(mode: StringName) -> void:
-	_match_mode = mode
+	_match_mode = MATCH_MODE_AI if MapSession.native_skirmish else mode
 	if _match_mode != MATCH_MODE_LAN_JOIN:
 		LobbyDiscovery.stop_scanning()
 	_update_multiplayer_controls()
@@ -1059,12 +1080,21 @@ func _set_match_mode(mode: StringName) -> void:
 
 
 func _update_multiplayer_controls() -> void:
+	if is_instance_valid(_engine_button):
+		_engine_button.text = "2D nativo" if MapSession.native_skirmish else "3D legado"
+		_engine_button.disabled = _starting_match
+	if is_instance_valid(_resume_button):
+		_resume_button.visible = MapSession.native_skirmish
+		_resume_button.disabled = _starting_match
 	if _mp_mode_button != null:
 		_mp_mode_button.text = _match_mode_label()
+		_mp_mode_button.disabled = MapSession.native_skirmish or _starting_match
 	if _mp_address_edit != null:
+		_mp_address_edit.get_parent().visible = not MapSession.native_skirmish
 		_mp_address_edit.editable = _match_mode == MATCH_MODE_LAN_JOIN
 		_mp_address_edit.modulate.a = 1.0 if _mp_address_edit.editable else 0.45
 	if _mp_port_spin != null:
+		_mp_port_spin.get_parent().visible = not MapSession.native_skirmish
 		_mp_port_spin.editable = _match_mode != MATCH_MODE_AI
 		_mp_port_spin.modulate.a = 1.0 if _match_mode != MATCH_MODE_AI else 0.45
 	if _mp_status_label != null:
@@ -1084,7 +1114,7 @@ func _update_multiplayer_controls() -> void:
 			MATCH_MODE_LAN_JOIN:
 				_muster_button.text = "Join + ready →" if not MultiplayerState.local_ready else "Waiting for host"
 			_:
-				_muster_button.text = "Muster the host →"
+				_muster_button.text = "Jogar em 2D" if MapSession.native_skirmish else "Muster the host →"
 		_muster_button.disabled = _starting_match
 
 
@@ -1109,6 +1139,8 @@ func _foe_controller_label() -> String:
 
 
 func _multiplayer_status_text() -> String:
+	if MapSession.native_skirmish:
+		return "2D nativo: partida local contra IA. Para LAN, selecione 3D legado."
 	if MultiplayerState.has_multiplayer_match() and MultiplayerState.mode == _match_mode:
 		var ready: Dictionary = MultiplayerState.ready_summary()
 		if not bool(ready.get("config_match", true)):
@@ -1209,6 +1241,13 @@ func _on_back() -> void:
 
 func _on_muster() -> void:
 	if _starting_match:
+		return
+	if MapSession.native_skirmish:
+		var check: Dictionary = _prepare_native_match()
+		if not check.ok:
+			_set_footer_status(String(check.error), true)
+			return
+		_start_loading_scene()
 		return
 	var m: Dictionary = _maps[_selected_map_index]
 	var path: String = _selected_map_path()
@@ -1369,6 +1408,7 @@ func _save_preset_to_path(path: String) -> Dictionary:
 	config.set_value(SKIRMISH_PRESET_SECTION, "seed", _seed)
 	config.set_value(SKIRMISH_PRESET_SECTION, "ai_difficulty", String(_ai_difficulty))
 	config.set_value(SKIRMISH_PRESET_SECTION, "match_mode", String(_match_mode))
+	config.set_value(SKIRMISH_PRESET_SECTION, "native_2d", MapSession.native_skirmish)
 	config.set_value(SKIRMISH_PRESET_SECTION, "mp_address", _mp_address.strip_edges())
 	config.set_value(SKIRMISH_PRESET_SECTION, "mp_port", _mp_port)
 	var err: int = config.save(path)
@@ -1400,7 +1440,8 @@ func _load_preset_from_path(path: String) -> Dictionary:
 	_ai_difficulty = MapSession.normalize_ai_difficulty(config.get_value(SKIRMISH_PRESET_SECTION, "ai_difficulty", String(_ai_difficulty)))
 	if _difficulty_value_label != null:
 		_difficulty_value_label.text = _difficulty_display(_ai_difficulty)
-	_match_mode = _normalize_match_mode(config.get_value(SKIRMISH_PRESET_SECTION, "match_mode", _match_mode))
+	MapSession.native_skirmish = bool(config.get_value(SKIRMISH_PRESET_SECTION, "native_2d", MapSession.native_skirmish))
+	_match_mode = MATCH_MODE_AI if MapSession.native_skirmish else _normalize_match_mode(config.get_value(SKIRMISH_PRESET_SECTION, "match_mode", _match_mode))
 	_mp_address = String(config.get_value(SKIRMISH_PRESET_SECTION, "mp_address", _mp_address)).strip_edges()
 	if _mp_address == "":
 		_mp_address = "127.0.0.1"
@@ -1697,3 +1738,95 @@ class _Banner:
 					draw_circle(Vector2(cx + cos(a3) * r * 0.85, cy + sin(a3) * r * 0.85), r * 0.28, charge_color)
 			_:
 				draw_circle(Vector2(cx, cy), r * 0.7, charge_color)
+
+
+func _toggle_match_engine() -> void:
+	if _starting_match:
+		return
+	MapSession.native_skirmish = not MapSession.native_skirmish
+	if MapSession.native_skirmish:
+		_match_mode = MATCH_MODE_AI
+		LobbyDiscovery.stop_all()
+	_update_multiplayer_controls()
+	_repaint_combatants()
+
+
+func _prepare_native_match() -> Dictionary:
+	var path: String = _selected_map_path()
+	var checked: Dictionary = MapRegistry.load_map_path(path)
+	if not checked.get("ok", false):
+		return {"ok": false, "error": "Mapa indisponível: " + path}
+	MapSession.select_builtin(path)
+	MapSession.native_skirmish = true
+	MapSession.selected_native_seed = _seed
+	MapSession.select_factions(_player_faction_id, _foe_faction_id)
+	MapSession.select_ai_difficulty(_ai_difficulty)
+	_match_mode = MATCH_MODE_AI
+	LobbyDiscovery.stop_all()
+	MultiplayerState.configure_offline(_player_faction_id, _foe_faction_id, path, _seed)
+	return {"ok": true}
+
+
+func _open_native_slots() -> void:
+	if _starting_match:
+		return
+	if is_instance_valid(_resume_dialog):
+		_resume_dialog.queue_free()
+	_resume_dialog = AcceptDialog.new()
+	_resume_dialog.title = "Carregar partida 2D"
+	_resume_dialog.ok_button_text = "Voltar"
+	add_child(_resume_dialog)
+	var list := VBoxContainer.new()
+	list.add_theme_constant_override("separation", 10)
+	_resume_dialog.add_child(list)
+	for slot in range(1, NativeSave.SLOT_COUNT + 1):
+		var button := Button.new()
+		var read: Dictionary = NativeSave.read_slot(slot)
+		button.text = "Slot %d — vazio ou inválido" % slot
+		button.disabled = not read.ok
+		if read.ok:
+			var snap: Dictionary = read.snapshot
+			var faction: String = ""
+			for player in snap.players:
+				if int(player.team) == int(snap.human_team):
+					faction = String(player.faction).capitalize()
+			button.text = "Slot %d — %s | %s | %d min" % [slot, snap.map.get("display_name", snap.map.get("id", "Mapa")), faction, int(float(snap.time) / 60.0)]
+			button.pressed.connect(_resume_native_slot.bind(slot))
+		list.add_child(button)
+	_resume_dialog.popup_centered(Vector2i(560, 240))
+
+
+func _prepare_native_resume(snapshot: Dictionary) -> Dictionary:
+	var checked: Dictionary = NativeSave.validate(snapshot)
+	if not checked.ok:
+		return checked
+	_match_mode = MATCH_MODE_AI
+	LobbyDiscovery.stop_all()
+	var path: String = MapCatalogScript.builtin_map_path(String(snapshot.map.get("id", "")))
+	MapSession.select_builtin(path)
+	MapSession.native_skirmish = true
+	MapSession.selected_native_seed = int(snapshot.map.get("seed", 0))
+	MapSession.pending_native_2d_snapshot = snapshot.duplicate(true)
+	var human: StringName = &"dardanor"
+	var foe: StringName = &"mirgath"
+	for player in snapshot.players:
+		if int(player.team) == int(snapshot.human_team):
+			human = StringName(player.faction)
+		elif int(player.team) == int(snapshot.ai_team):
+			foe = StringName(player.faction)
+	MapSession.select_factions(human, foe)
+	MapSession.select_ai_difficulty(StringName(snapshot.get("difficulty", "normal")))
+	MultiplayerState.configure_offline(human, foe, path, MapSession.selected_native_seed)
+	return {"ok": true}
+
+
+func _resume_native_slot(slot: int) -> void:
+	var read: Dictionary = NativeSave.read_slot(slot)
+	if not read.ok:
+		_set_footer_status(String(read.error), true)
+		return
+	var result: Dictionary = _prepare_native_resume(read.snapshot)
+	if not result.ok:
+		_set_footer_status(String(result.error), true)
+		return
+	_start_loading_scene()

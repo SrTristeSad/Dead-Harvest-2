@@ -124,6 +124,13 @@ func _run() -> void:
 	_expect(restored.fog.point_explored(Vector2(30, 25)) and restored.fog.point_visible(Vector2(30, 25)), "Explored cells and reveal restored")
 	_expect(restored._pending_husk_rebirths.size() == 1 and is_equal_approx(float(restored._pending_husk_rebirths[0].left), 3.0), "Pending husk timer")
 	_expect(restored.camera.position == camera_pos and restored.camera.zoom == Vector2(0.8, 0.8), "Camera restored")
+	var squad_count: int = 0
+	for actor in restored_player.units:
+		if actor.squad_id != &"":
+			var squad: Node = preload("res://scripts/core/squad.gd").for_unit(actor)
+			_expect(is_instance_valid(squad) and squad.alive_members().has(actor), "Restored squad has new live membership")
+			squad_count += 1
+	_expect(squad_count > 0, "Squad fixture restored")
 	_expect(_count_3d(restored) == 0, "Restored match has no 3D actors")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 	if failures == 0:

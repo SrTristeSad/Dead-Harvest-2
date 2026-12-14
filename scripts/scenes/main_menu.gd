@@ -251,7 +251,7 @@ func _build_main_panel() -> void:
 	vb.add_child(_make_faction_strip())
 
 	var version := Label.new()
-	version.text = "V0.3 · SKIRMISH PREVIEW"
+	version.text = "NATIVE 2D · SKIRMISH TEST BUILD"
 	version.add_theme_font_size_override("font_size", FONT_LABEL_CAPS)
 	version.add_theme_color_override("font_color", COL_TERTIARY_DIM)
 	vb.add_child(version)
@@ -628,13 +628,14 @@ func _start_selected_map() -> void:
 
 
 func _on_campaign() -> void:
+	MapSession.native_skirmish = false
 	# Campaign starts at "Take a Banner"; taking one advances into War Room.
 	SceneTransition.go("res://scenes/faction_select.tscn")
 
 
 func _on_skirmish() -> void:
-	# Old inline cycler is preserved as a fallback (still wired) but the
-	# default action now opens the dedicated three-column setup screen.
+	MapSession.native_skirmish = true
+	# Use the original setup UI with the new native engine selected.
 	SceneTransition.go("res://scenes/skirmish_setup.tscn")
 
 
@@ -644,6 +645,7 @@ func _on_back_to_main() -> void:
 
 
 func _on_editor() -> void:
+	MapSession.native_skirmish = false
 	SceneTransition.go("res://scenes/map_editor.tscn")
 
 

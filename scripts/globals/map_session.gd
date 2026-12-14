@@ -16,6 +16,9 @@ var return_to_editor_after_playtest: bool = false
 var pending_match_snapshot: Dictionary = {}
 # Native single-player saves must never enter the legacy 3D loader.
 var pending_native_2d_snapshot: Dictionary = {}
+# Main-menu Skirmish selects 2D; legacy campaign/editor/LAN stay separate.
+var native_skirmish: bool = false
+var selected_native_seed: int = -1
 
 # Canonical factions selected before a match. The old `*_gameplay` names are
 # retained as compatibility mirrors, but now store the same canonical ids as
@@ -46,6 +49,8 @@ func clear() -> void:
 	selected_ai_difficulty = &"normal"
 	pending_match_snapshot = {}
 	pending_native_2d_snapshot = {}
+	native_skirmish = false
+	selected_native_seed = -1
 	last_match_stats = {}
 
 
@@ -54,6 +59,7 @@ func has_selected_map() -> bool:
 
 
 func select_builtin(path: String) -> void:
+	pending_native_2d_snapshot = {}
 	selected_map_path = path
 	selected_user_map_id = ""
 	playtest_map = {}
@@ -131,3 +137,9 @@ func consume_pending_match_snapshot() -> Dictionary:
 	var out: Dictionary = pending_match_snapshot
 	pending_match_snapshot = {}
 	return out
+
+
+func tactical_scene_path() -> String:
+	if native_skirmish and not MultiplayerState.has_multiplayer_match() and not has_pending_match_snapshot():
+		return "res://scenes/game_2d.tscn"
+	return "res://scenes/game.tscn"

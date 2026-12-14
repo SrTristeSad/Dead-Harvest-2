@@ -470,7 +470,7 @@ func _pip_rank(id: StringName) -> int:
 
 
 func _route_to_game() -> void:
-	SceneTransition.go("res://scenes/game.tscn")
+	SceneTransition.go(MapSession.tactical_scene_path())
 
 
 func _unhandled_input(event: InputEvent) -> void:

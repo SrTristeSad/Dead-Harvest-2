@@ -1,0 +1,71 @@
+extends Node
+const Catalog := preload("res://scripts/data/map_catalog.gd")
+const Save := preload("res://scripts/native2d/native_match_save.gd")
+var failures: int = 0
+
+func _ready() -> void:
+	call_deferred("_run")
+
+
+func _run() -> void:
+	MapSession.clear()
+	MapSession.native_skirmish = true
+	var setup = load("res://scenes/skirmish_setup.tscn").instantiate()
+	add_child(setup)
+	_expect(setup._engine_button.text == "2D nativo", "Native setup selected")
+	_expect(setup._mp_mode_button.disabled, "LAN disabled for native")
+	setup._toggle_match_engine()
+	_expect(not MapSession.native_skirmish and not setup._mp_mode_button.disabled and MapSession.tactical_scene_path() == "res://scenes/game.tscn", "Legacy engine remains accessible")
+	setup._toggle_match_engine()
+	_expect(MapSession.native_skirmish and MapSession.tactical_scene_path() == "res://scenes/game_2d.tscn", "Native loading destination")
+	var maps: Array = Catalog.skirmish_ui_maps()
+	_expect(maps.size() == 8, "Eight original skirmish maps")
+	var last_snapshot: Dictionary = {}
+	for i in range(maps.size()):
+		var entry: Dictionary = maps[i]
+		setup._select_map(i)
+		setup._player_faction_id = &"pirust"
+		setup._foe_faction_id = &"granmar"
+		setup._ai_difficulty = &"hard"
+		setup._seed = 8765 + i
+		_expect(setup._prepare_native_match().ok, "Selected map prepared")
+		var world = load("res://scenes/game_2d.tscn").instantiate()
+		add_child(world)
+		var player = GameState.get_player(GameState.human_team)
+		var foe = GameState.get_player(GameState.ai_team)
+		_expect(String(world.map_data.id) == String(entry.id), "Correct map loaded: " + String(entry.id))
+		_expect(int(world.map_data.seed) == 8765 + i, "Selected seed used")
+		_expect(player.faction_id == &"pirust" and foe.faction_id == &"granmar", "Faction selections respected")
+		_expect(player.has_keep() and foe.has_keep() and not player.units.is_empty() and not foe.units.is_empty(), "Both bases and troops spawn")
+		_expect(world.ai_controller._difficulty_id() == &"hard", "Difficulty propagated")
+		_expect(world.fog != null and GameState.match_active and _count_3d(world) == 0, "Playable native scene")
+		if i == maps.size() - 1:
+			GameState.match_time = 37.5
+			last_snapshot = Save.capture(world)
+			GameState.end_match(GameState.human_team)
+			_expect(world._results_button.visible and MapSession.last_match_winner_team == GameState.human_team and is_equal_approx(MapSession.last_match_time, 37.5), "Results payload")
+		remove_child(world)
+		world.free()
+	_expect(setup._prepare_native_resume(last_snapshot).ok, "Menu prepares native resume")
+	_expect(MapSession.tactical_scene_path() == "res://scenes/game_2d.tscn", "Resume routes to native scene")
+	var restored = load("res://scenes/game_2d.tscn").instantiate()
+	add_child(restored)
+	_expect(MapSession.pending_native_2d_snapshot.is_empty() and is_equal_approx(GameState.match_time, 37.5), "Menu resume snapshot consumed")
+	_expect(String(restored.map_data.id) == String(maps[-1].id), "Resume correct selected map")
+	_expect(_count_3d(restored) == 0, "Resume native")
+	if failures == 0:
+		print("[PASS] native 2D menu, eight maps, results and resume probe")
+	get_tree().quit(0 if failures == 0 else 1)
+
+
+func _count_3d(root: Node) -> int:
+	var count: int = 1 if root is Node3D else 0
+	for child in root.get_children():
+		count += _count_3d(child)
+	return count
+
+
+func _expect(ok: bool, message: String) -> void:
+	if not ok:
+		push_error(message)
+		failures += 1

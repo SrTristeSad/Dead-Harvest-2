@@ -20,6 +20,8 @@ const NativeSave := preload("res://scripts/native2d/native_match_save.gd")
 var _pending_husk_rebirths: Array[Dictionary] = []
 var _save_slot_picker: OptionButton
 var _save_feedback: Label
+var _results_button: Button
+var _exit_confirm: ConfirmationDialog
 var _power_mode: StringName = &""
 var _faction_power_mode: StringName = &""
 var _faction_buttons: Dictionary = {}
@@ -56,17 +58,28 @@ func _ready() -> void:
 	if not pending.is_empty():
 		var checked: Dictionary = NativeSave.validate(pending)
 		if checked.ok:
+			MapSession.native_skirmish = true
+			MapSession.selected_map_path = MapCatalog.builtin_map_path(String(pending.map.get("id", "")))
+			MapSession.selected_native_seed = int(pending.map.get("seed", 0))
 			enable_ai = bool(pending.get("enable_ai", true))
 			enable_fog = bool(pending.get("enable_fog", true))
 			build_world(pending.map, pending)
 			GameState.start_match(float(pending.get("time", 0.0)))
 			return
 		push_error("Native save rejected: " + String(checked.error))
-	var result: Dictionary = MapRegistry.load_map_path(DEFAULT_MAP)
+	var path: String = MapSession.selected_map_path if not MapSession.selected_map_path.is_empty() else DEFAULT_MAP
+	var result: Dictionary = MapRegistry.load_map_path(path)
 	if not bool(result.get("ok", false)):
 		push_error("Native map could not load: %s" % str(result.get("errors", [])))
 		return
-	build_world(result.map)
+	MapSession.selected_map_path = path
+	MapSession.native_skirmish = true
+	var map: Dictionary = result.map.duplicate(true)
+	if MapSession.selected_native_seed >= 0:
+		map["seed"] = MapSession.selected_native_seed
+	else:
+		MapSession.selected_native_seed = int(map.get("seed", 0))
+	build_world(map)
 	GameState.start_match()
 
 
@@ -605,6 +618,13 @@ func _exit_tree() -> void:
 func _on_native_match_ended(winner: int) -> void:
 	_match_result = "VITÓRIA" if winner == GameState.human_team else "DERROTA"
 	_build_mode = &""
+	_clear_power_mode()
+	MapSession.last_match_winner_team = winner
+	MapSession.last_match_human_team = GameState.human_team
+	MapSession.last_match_time = GameState.match_time
+	MapSession.last_match_stats = GameState.match_stats_snapshot()
+	if is_instance_valid(_results_button):
+		_results_button.visible = true
 
 
 func _commandable_units() -> Array:
@@ -1075,6 +1095,15 @@ func _build_save_panel(layer: CanvasLayer) -> void:
 	load_button.text = "Carregar"
 	load_button.pressed.connect(_load_current_slot)
 	row.add_child(load_button)
+	var leave := Button.new()
+	leave.text = "Menu"
+	leave.pressed.connect(_request_exit_to_menu)
+	row.add_child(leave)
+	_results_button = Button.new()
+	_results_button.text = "Resultados"
+	_results_button.visible = false
+	_results_button.pressed.connect(_open_match_results)
+	col.add_child(_results_button)
 	_save_feedback = Label.new()
 	col.add_child(_save_feedback)
 
@@ -1103,3 +1132,24 @@ func _load_current_slot() -> void:
 	if error != OK:
 		MapSession.pending_native_2d_snapshot = {}
 		_save_feedback.text = "Não foi possível recarregar a cena"
+
+
+func _open_match_results() -> void:
+	if not GameState.match_active and not _match_result.is_empty():
+		SceneTransition.go("res://scenes/results_screen.tscn")
+
+
+func _request_exit_to_menu() -> void:
+	if not GameState.match_active:
+		SceneTransition.go("res://scenes/main_menu.tscn")
+		return
+	if not is_instance_valid(_exit_confirm):
+		_exit_confirm = ConfirmationDialog.new()
+		_exit_confirm.title = "Sair da partida"
+		_exit_confirm.dialog_text = "A partida continuará somente a partir do último salvamento. Voltar ao menu?"
+		_exit_confirm.ok_button_text = "Sair"
+		add_child(_exit_confirm)
+		_exit_confirm.confirmed.connect(func() -> void:
+			SceneTransition.go("res://scenes/main_menu.tscn")
+		)
+	_exit_confirm.popup_centered()
