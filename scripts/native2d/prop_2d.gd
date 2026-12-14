@@ -196,16 +196,39 @@ func _draw() -> void:
 			var light := Color("#ffc264") if lava else Color("#b9e1dc")
 			if _surface_outline.is_empty():
 				_surface_outline = surface_outline_2d(s, _surface_variant)
-			draw_colored_polygon(_surface_outline, shore)
-			draw_colored_polygon(_surface_ring(0.91), shallow)
-			draw_colored_polygon(_surface_ring(0.73), deep)
+			# Keep every visual band inside the existing surface footprint.
+			draw_colored_polygon(_surface_outline, shore.darkened(0.12))
+			draw_colored_polygon(_surface_ring(0.975), shore.lightened(0.16))
+			draw_colored_polygon(_surface_ring(0.92), shallow.lightened(0.15))
+			draw_colored_polygon(_surface_ring(0.84), shallow)
+			draw_colored_polygon(_surface_ring(0.73), shallow.lerp(deep, 0.55))
+			draw_colored_polygon(_surface_ring(0.63), deep)
+			draw_colored_polygon(_surface_ring(0.42), deep.darkened(0.08))
+			# Stable, irregular shoreline details; no match RNG or collision changes.
+			for i in range(0, _surface_outline.size(), 3):
+				var edge: Vector2 = _surface_outline[i]
+				var tangent: Vector2 = (_surface_outline[(i+1)%_surface_outline.size()] - edge).normalized()
+				var pattern: int = posmod(i * 7 + _surface_variant * 3, 11)
+				if not lava and pattern < 4:
+					var root: Vector2 = edge * 0.952
+					for blade in range(3):
+						var start: Vector2 = root + tangent * (float(blade)-1.0) * s * 0.075
+						var tip: Vector2 = start + Vector2((float(blade)-1.0)*s*0.07, -s*(0.20+float(pattern)*0.035))
+						draw_line(start, tip, Color("#526d45").lightened(float(blade)*0.09), maxf(1.0,s*0.045))
+				elif pattern < 8:
+					var at: Vector2 = edge * 0.953
+					var pebble_color: Color = shore.lightened(0.25 if pattern % 2 == 0 else 0.07)
+					draw_circle(at, s*(0.045+float(pattern%3)*0.018), pebble_color)
+				else:
+					var at: Vector2 = edge * 0.865
+					draw_line(at-tangent*s*0.12, at+tangent*s*0.12, Color(light,0.45), maxf(1.0,s*0.035))
 			# Short animated ripples stay inside the central basin, rather
 			# than overflowing irregular banks.
 			for i in range(7):
 				var y: float = (float(i) - 3.0) * s * 0.33
 				var x: float = sin(float(i) * 2.4 + _water_phase) * s * 0.42
 				var half_length: float = s * (0.18 + 0.20 * (1.0 - absf(float(i)-3.0)/3.0))
-				var opacity: float = 0.35 + 0.28 * (0.5 + 0.5 * sin(_water_phase * 2.0 + float(i)))
+				var opacity: float = 0.25 + 0.28 * (0.5 + 0.5 * sin(_water_phase * 2.0 + float(i)))
 				draw_line(Vector2(x-half_length,y), Vector2(x+half_length,y+0.025*s), Color(light,opacity), maxf(1.0,s*0.06))
 			for i in range(0, _surface_outline.size(), 5):
 				var a: Vector2 = _surface_outline[i] * 0.84
