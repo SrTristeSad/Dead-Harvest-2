@@ -259,6 +259,22 @@ func _run() -> void:
 	AudioDirector._native_cue_times.clear()
 	world._native_command_sound({"team": team, "kind": "hero_power"}, {"applied": 1})
 	_expect(AudioDirector.last_event().kind == &"hero_power", "Successful power emits distinct cue")
+	# Cosmetic particles use one drawing node and a hard allocation bound.
+	var ambient = preload("res://scripts/native2d/ambient_fx_2d.gd").new()
+	ambient.setup("desert", 7421)
+	_expect(ambient.surface_color() == Color("#d8b87c"), "Climate uses desert dust palette")
+	for i in range(20):
+		ambient.emit_at(Vector2.ZERO, &"dust", 24)
+	_expect(ambient.particles.size() == ambient.LIMIT, "Particle allocation is bounded")
+	_expect(ambient.emit_at(Vector2.INF, &"dust", 2) == 0, "Invalid particle positions ignored")
+	ambient.tick_particles(3.0)
+	_expect(ambient.particles.is_empty(), "All expired particles released")
+	ambient.setup("glacier", 7421)
+	_expect(ambient.surface_color() == Color("#d3e6ec"), "Glacier uses snow palette")
+	ambient.emit_at(Vector2.ZERO, &"rubble", 18)
+	_expect(ambient.particles.size() == 18 and ambient.get_child_count() == 0, "Rubble draws without per-particle nodes")
+	ambient.free()
+	_expect(not is_instance_valid(world._ambient_fx), "Headless skips ambient presentation layer")
 	_expect(_count_3d(world) == 0, "UI and spatial index add no 3D nodes")
 	if failures == 0:
 		print("[PASS] native 2D minimap, HUD and spatial index probe")
