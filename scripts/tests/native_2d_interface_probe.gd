@@ -60,6 +60,10 @@ func _run() -> void:
 				recruit = child
 				break
 		_expect(is_instance_valid(recruit), "Recruitment card created")
+		_expect(world._active_command_category == &"train", "Selecting a producer opens recruitment by default")
+		if is_instance_valid(recruit):
+			_expect(recruit.visible, "Recruitment card visible in its category")
+
 		if is_instance_valid(recruit):
 			_expect(recruit.disabled and recruit.icon != null, "Unavailable recruitment still has role or portrait icon")
 			_expect(recruit.tooltip_text.contains("Ouro insuficiente") and recruit.tooltip_text.contains("Vida:"), "Recruitment tooltip shows real requirements and attributes")
@@ -324,6 +328,23 @@ func _run() -> void:
 		_expect(fallen.get_child_count() == 1 and fallen.get_child(0).texture == visible_frame, "Corpse preserves last animation frame")
 		_expect(fallen.available(), "Cosmetic fall does not delay corpse availability")
 		fallen.free()
+	# Context tabs must hide unrelated actions without deleting them.
+	Selection.select_units([worker])
+	world._refresh_commands()
+	_expect(world._active_command_category == &"build", "Worker selection opens construction")
+	var action_count: int = world._command_panel.get_child_count()
+	_expect(world._command_tabs.get_child_count() >= 2, "Construction and orders have separate tabs")
+	world._select_command_category(&"orders")
+	for action in world._command_panel.get_children():
+		_expect(action.visible == (action.get_meta("command_category") == &"orders"), "Only active command category visible")
+	_expect(world._command_panel.get_child_count() == action_count, "Category filter preserves commands")
+	world._refresh_commands()
+	_expect(world._active_command_category == &"orders", "Refreshing same selection preserves tab")
+	_expect(world._minimap_panel.offset_bottom < world._selection_panel.offset_top, "Minimap never overlaps contextual command panel")
+	_expect(not world._save_controls.visible, "Save tools collapsed by default")
+	Selection.select_building(own_keep)
+	world._refresh_commands()
+	_expect(world._active_command_category == &"train", "Changing selection restores appropriate category")
 	_expect(_count_3d(world) == 0, "UI and spatial index add no 3D nodes")
 	if failures == 0:
 		print("[PASS] native 2D minimap, HUD and spatial index probe")
