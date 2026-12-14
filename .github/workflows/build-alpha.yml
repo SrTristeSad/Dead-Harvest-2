@@ -1,0 +1,84 @@
+name: Alpha desktop build
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/build-alpha.yml'
+      - 'export_presets.cfg'
+permissions:
+  contents: read
+concurrency:
+  group: alpha-desktop-build
+  cancel-in-progress: false
+env:
+  GODOT_VERSION: 4.6.2
+jobs:
+  desktop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Godot and export templates
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable"
+          curl -fsSL --retry 3 -o /tmp/godot.zip "$base/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          unzip -q /tmp/godot.zip -d /tmp/godot
+          mv "/tmp/godot/Godot_v${GODOT_VERSION}-stable_linux.x86_64" /tmp/godot/godot
+          curl -fsSL --retry 3 -o /tmp/templates.tpz "$base/Godot_v${GODOT_VERSION}-stable_export_templates.tpz"
+          unzip -q /tmp/templates.tpz -d /tmp/godot-templates
+          mkdir -p "$HOME/.local/share/godot/export_templates"
+          mv /tmp/godot-templates/templates "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
+      - name: Import project and verify native menus
+        shell: bash
+        run: |
+          set -euo pipefail
+          /tmp/godot/godot --headless --path . --import 2>&1 | tee /tmp/import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Failed to load script' /tmp/import.log; then exit 1; fi
+          timeout 120 /tmp/godot/godot --headless --path . --scene res://scenes/tests/native_2d_menu_probe.tscn 2>&1 | tee /tmp/native-menu.log
+          grep -F '[PASS] native 2D menu, eight maps, results and resume probe' /tmp/native-menu.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Failed to load script' /tmp/native-menu.log; then exit 1; fi
+      - name: Export standalone desktop executables
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/windows build/linux
+          /tmp/godot/godot --headless --path . --export-release "Windows Desktop" "$PWD/build/windows/Banners-of-the-Eight.exe" 2>&1 | tee /tmp/export-windows.log
+          /tmp/godot/godot --headless --path . --export-release "Linux" "$PWD/build/linux/Banners-of-the-Eight.x86_64" 2>&1 | tee /tmp/export-linux.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Failed to load script|Export failed' /tmp/export-*.log; then exit 1; fi
+          test -s build/windows/Banners-of-the-Eight.exe
+          test -s build/linux/Banners-of-the-Eight.x86_64
+      - name: Smoke test standalone Linux package outside source tree
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/alpha-smoke
+          cp build/linux/Banners-of-the-Eight.x86_64 /tmp/alpha-smoke/
+          chmod +x /tmp/alpha-smoke/Banners-of-the-Eight.x86_64
+          cd /tmp/alpha-smoke
+          timeout 120 ./Banners-of-the-Eight.x86_64 --headless --scene res://scenes/tests/native_2d_menu_probe.tscn 2>&1 | tee /tmp/alpha-smoke.log
+          grep -F '[PASS] native 2D menu, eight maps, results and resume probe' /tmp/alpha-smoke.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Failed to load script|file not found' /tmp/alpha-smoke.log; then exit 1; fi
+      - name: Add license and alpha instructions
+        shell: bash
+        run: |
+          set -euo pipefail
+          for platform in windows linux; do
+            cp LICENSE "build/$platform/LICENSE.txt"
+            cp docs/ALFA_01.md "build/$platform/LEIA-ME.md"
+            printf '%s\n' "$GITHUB_SHA" > "build/$platform/REVISAO.txt"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Banners-of-the-Eight-alpha-windows
+          path: build/windows/
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Banners-of-the-Eight-alpha-linux
+          path: build/linux/
+          if-no-files-found: error
+          retention-days: 14
