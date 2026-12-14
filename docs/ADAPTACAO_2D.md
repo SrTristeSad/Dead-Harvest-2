@@ -28,3 +28,7 @@ Lanceiro exige tratamento de direção e das sequências de defesa. A associaç�
 ## Estratégia técnica
 
 Preservar CharacterBody3D, navegação, seleção e simulação; testar AnimatedSprite3D com billboard, câmera ortográfica e fallback original antes de converter outras entidades. Alterar a aparência sem modificar os dados de combate. Ainda não implementado nem testado no Godot. Não remover recursos upstream enquanto a alternativa 2D não estiver validada.
+
+## Primeira implementação — unidades
+
+`PREPARAR_2D.bat` importa o ZIP local e aplica `tools/apply_rts2d_units.py`. O patch confere cinco pontos de inserção únicos da revisão fixada. O adaptador usa AnimatedSprite3D billboard, filtro nearest, cache compartilhado de SpriteFrames e animações idle/walk/attack. Equipes 1 e 2 usam azul/vermelho provisoriamente. Trabalhadores usam martelo genérico durante trabalho; infantaria e unidades à distância usam Warrior/Archer. Heróis, cavalaria, neutros e falta de assets mantêm o fallback upstream. Lanceiros direcionais, monges, terrenos, construções e câmera ortográfica ainda não implementados. A simulação permanece 3D. As âncoras foram conferidas no código upstream e os caminhos/dimensões dos três grupos de sprites foram conferidos no ZIP; ainda não houve compilação ou execução no Godot.
