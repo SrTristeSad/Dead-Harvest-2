@@ -535,6 +535,13 @@ func _resolve_actor_refs(actor_refs: Variant, team: int) -> Array[Node]:
 
 
 func _apply_move(actors: Array[Node], world_pos: Vector3, attack_move: bool) -> int:
+	if actors.size() > 1 and GameState.native_2d_match:
+		var native_units: Array[Node] = []
+		for actor in actors:
+			if actor.has_method("move_to_2d") and actor.has_method("world_position_2d"):
+				native_units.append(actor)
+		if native_units.size() == actors.size():
+			return _apply_native_formation(native_units, Vector2(world_pos.x, world_pos.z), attack_move)
 	var applied: int = 0
 	for i in range(actors.size()):
 		var actor: Node = actors[i]
@@ -552,6 +559,103 @@ func _apply_move(actors: Array[Node], world_pos: Vector3, attack_move: bool) -> 
 			actor.move_to(pos)
 			applied += 1
 	return applied
+
+
+func _native_formation_role(actor: Node) -> int:
+	if actor.can_build():
+		return 2
+	if float(actor.data.get("attack_range", 0.0)) >= 4.0:
+		return 1
+	return 0
+
+
+func _apply_native_formation(actors: Array[Node], center: Vector2, attack_move: bool) -> int:
+	var destinations: Array[Vector2] = native_formation_destinations(actors, center)
+	var applied: int = 0
+	for i in range(actors.size()):
+		if attack_move:
+			actors[i].attack_move_to_2d(destinations[i])
+		else:
+			actors[i].move_to_2d(destinations[i])
+		applied += 1
+	return applied
+
+
+func native_formation_destinations(actors: Array[Node], center: Vector2) -> Array[Vector2]:
+	var result: Array[Vector2] = []
+	if actors.is_empty():
+		return result
+	result.resize(actors.size())
+	if actors.size() == 1:
+		result[0] = center
+		return result
+	var origin := Vector2.ZERO
+	var spacing: float = 1.5
+	var indices: Array[int] = []
+	for i in range(actors.size()):
+		origin += actors[i].world_position_2d()
+		spacing = maxf(spacing, actors[i].body_radius_2d() * 2.0 + 0.5)
+		indices.append(i)
+	origin /= float(actors.size())
+	var forward: Vector2 = (center - origin).normalized()
+	if forward.is_zero_approx():
+		forward = Vector2.UP
+	var side := Vector2(-forward.y, forward.x)
+	indices.sort_custom(func(a: int, b: int) -> bool:
+		var ar: int = _native_formation_role(actors[a])
+		var br: int = _native_formation_role(actors[b])
+		if ar != br:
+			return ar < br
+		var ax: float = actors[a].world_position_2d().dot(side)
+		var bx: float = actors[b].world_position_2d().dot(side)
+		return a < b if is_equal_approx(ax, bx) else ax < bx
+	)
+	var columns: int = ceili(sqrt(float(actors.size())))
+	var rows: int = ceili(float(actors.size()) / float(columns))
+	var occupied: Array[Vector2] = []
+	for rank in range(indices.size()):
+		@warning_ignore("integer_division")
+		var row: int = rank / columns
+		var col: int = rank % columns
+		var width: int = mini(columns, actors.size() - row * columns)
+		var ideal: Vector2 = center + side * (float(col) - float(width - 1) * 0.5) * spacing
+		ideal += forward * (float(rows - 1) * 0.5 - float(row)) * spacing
+		var chosen: Vector2 = _native_formation_slot(ideal, occupied, spacing)
+		result[indices[rank]] = chosen
+		occupied.append(chosen)
+	return result
+
+
+func _native_formation_slot(ideal: Vector2, occupied: Array[Vector2], spacing: float) -> Vector2:
+	if not NavSystem.is_ready_for_queries():
+		return ideal
+	var cell: Vector2i = NavSystem.grid.world_to_cell(ideal)
+	var best: Vector2 = ideal
+	var best_distance: float = INF
+	# Search a bounded local neighborhood rather than reserving simulation cells.
+	for ring in range(13):
+		for y in range(-ring, ring + 1):
+			for x in range(-ring, ring + 1):
+				if maxi(absi(x), absi(y)) != ring:
+					continue
+				var candidate: Vector2i = cell + Vector2i(x, y)
+				if not NavSystem.grid.is_cell_walkable(candidate):
+					continue
+				var point: Vector2 = NavSystem.grid.cell_to_world(candidate)
+				var distance: float = point.distance_squared_to(ideal)
+				if distance >= best_distance:
+					continue
+				var clear: bool = true
+				for used in occupied:
+					if point.distance_squared_to(used) < spacing * spacing * 0.81:
+						clear = false
+						break
+				if clear:
+					best = point
+					best_distance = distance
+		if best_distance < INF and float(ring) > sqrt(best_distance) + 1.0:
+			break
+	return best
 
 
 func _apply_attack_target(actors: Array[Node], target: Node) -> int:
