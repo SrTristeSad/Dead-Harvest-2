@@ -233,7 +233,42 @@ func _ready() -> void:
 				var soldier = fighters[0]
 				soldier.position = Coords.to_pixels(forward_at + direction * 6.0)
 				_expect(ai._native_retreat_anchor(soldier).is_equal_approx(forward_at), "Finished forward tower provides nearer retreat anchor")
+				# Expand only after the tower and guards are operational.
+				worker.stop()
+				GameState.match_time = 300.0
+				_expect(ai._native_outpost_is_protected(tower), "Operational guards secure expansion")
+				p.gold = 0
+				_expect(not ai._try_native_outpost_development(), "Forward economy respects reserved budget")
+				p.gold = 10000
+				var development_gold: int = p.gold
+				_expect(ai._try_native_outpost_development(), "Protected outpost orders a farm")
+				var farm_order: Dictionary = worker.pending_build_order_2d()
+				_expect(farm_order.get("id", &"") == &"farm" and p.gold == development_gold, "Farm is charged only at arrival")
+				var forward_farm: Node
+				if not farm_order.is_empty():
+					var farm_at: Vector2 = farm_order.position
+					_expect(ai._native_outpost_building_count(forward_at, &"farm") == 1, "Pending farm counts against expansion limit")
+					_expect(not ai._try_native_outpost_development(), "No duplicate farm order")
+					worker.position = Coords.to_pixels(farm_at)
+					worker._build_tick(0.016)
+					for building in p.buildings:
+						if not building.dead and building.get_building_id() == &"farm" and building.world_position_2d().is_equal_approx(farm_at):
+							forward_farm = building
+							break
+					_expect(forward_farm != null and p.gold == development_gold - int(FactionDB.building(&"farm").cost), "Forward farm built and paid normally")
+					if forward_farm != null:
+						forward_farm._construction_tick(float(forward_farm.data.build_time))
+						worker.stop()
+						_expect(ai._native_harvest_site_safe(forward_farm), "Protected farm accepts AI harvest assignment")
+						_expect(ai._best_harvest_source_for(worker, [forward_farm]) == forward_farm, "Forward farm participates in normal worker allocation")
+						GameState.match_time = 360.0
+						_expect(ai._try_native_outpost_development(), "Established farm unlocks forward barracks order")
+						var barracks_order: Dictionary = worker.pending_build_order_2d()
+						_expect(barracks_order.get("id", &"") == &"barracks", "Military expansion uses existing producer")
+						worker.stop()
 				tower.apply_damage(tower.hp * 2)
+				if is_instance_valid(forward_farm):
+					_expect(not ai._native_harvest_site_safe(forward_farm), "Lost tower blocks new harvest assignments")
 				_expect(ai._native_retreat_anchor(soldier).is_equal_approx(home), "Destroyed tower is not a retreat anchor")
 				ai._manage_native_garrisons()
 				for guard in guards:
