@@ -25,7 +25,7 @@ const UNIT_FIELDS := [
 ]
 const TACTICAL_FIELDS := ["holding_position", "patrol_active", "patrol_origin", "patrol_destination", "patrol_returning"]
 const UNIT_LINKS := ["target", "_build_spawned", "_repair_target", "_harvest_target", "_harvest_dropoff"]
-const UNIT_META := ["temporary_summon", "temporary_lifetime", "mirage_decoy", "husk_rebirthed", "reanimated_husk", "walking_oak_path_blocker", "ai_withdraw_until", "ai_scout_until"]
+const UNIT_META := ["temporary_summon", "temporary_lifetime", "mirage_decoy", "husk_rebirthed", "reanimated_husk", "walking_oak_path_blocker", "ai_withdraw_until", "ai_scout_until", "ai_guard_site", "ai_guard_goal"]
 const BUILDING_FIELDS := [
 	"data", "hp", "max_hp", "under_construction", "build_time_left", "current_train_left",
 	"has_rally", "rally_point", "tier", "upgrading_producer", "researching_tech",
@@ -299,6 +299,11 @@ static func validate(snapshot: Dictionary) -> Dictionary:
 			if kind == "units":
 				if FactionDB.unit(uid).is_empty() or not row.get("links") is Dictionary or not row.get("meta") is Dictionary or not row.get("effects") is Array:
 					return _failure("Unidade inválida")
+				for key in ["ai_guard_site", "ai_guard_goal"]:
+					if row.meta.has(key) and (not row.meta[key] is Vector2 or not row.meta[key].is_finite() or not bounds.grow(5).has_point(row.meta[key])):
+						return _failure("Posição de guarnição inválida")
+				if row.meta.has("ai_guard_site") != row.meta.has("ai_guard_goal"):
+					return _failure("Guarnição incompleta")
 				for key in TACTICAL_FIELDS:
 					if not fields.has(key):
 						continue
