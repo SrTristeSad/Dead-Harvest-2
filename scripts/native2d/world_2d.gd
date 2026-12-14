@@ -1088,6 +1088,69 @@ func contains_world_point_2d(at: Vector2) -> bool:
 	return at.is_finite() and Rect2(-extent * 0.5, extent).has_point(at)
 
 
+func combat_fx_visible_2d(source: Node, victim: Node) -> bool:
+	if not is_instance_valid(source) or not is_instance_valid(victim):
+		return false
+	if not is_instance_valid(fog):
+		return true
+	return fog.actor_visible(source) and fog.actor_visible(victim)
+
+
+func spawn_combat_fx_2d(source: Node2D, victim: Node2D, ranged: bool, tint: Color) -> void:
+	# Presentation only: damage already resolves through the simulation.
+	if DisplayServer.get_name().to_lower() == "headless" or not combat_fx_visible_2d(source, victim):
+		return
+	var layer: Node2D = get_node_or_null("CombatVisuals") as Node2D
+	if layer == null:
+		layer = Node2D.new()
+		layer.name = "CombatVisuals"
+		layer.z_index = 5
+		add_child(layer)
+	if layer.get_child_count() >= 96:
+		return
+	var start: Vector2 = to_local(source.global_position) + Vector2(0, -18)
+	var end: Vector2 = to_local(victim.global_position) + Vector2(0, -18)
+	var root := Node2D.new()
+	layer.add_child(root)
+	var impact := Line2D.new()
+	impact.width = 2.5
+	impact.closed = true
+	impact.default_color = tint.lightened(0.25)
+	for i in range(12):
+		var angle: float = TAU * float(i) / 12.0
+		impact.add_point(Vector2(cos(angle), sin(angle)) * (12.0 if i % 2 == 0 else 5.0))
+	impact.position = end
+	impact.scale = Vector2.ONE * 0.55
+	root.add_child(impact)
+	var tween := root.create_tween()
+	if ranged:
+		impact.hide()
+		var shot := Line2D.new()
+		shot.width = 3.0
+		shot.default_color = tint
+		var direction: Vector2 = (end - start).normalized()
+		shot.add_point(-direction * 22.0)
+		shot.add_point(Vector2.ZERO)
+		shot.position = start
+		root.add_child(shot)
+		var flight: float = clampf(start.distance_to(end) / 1200.0, 0.06, 0.28)
+		tween.tween_property(shot, "position", end, flight)
+		tween.tween_callback(shot.hide)
+		tween.tween_callback(impact.show)
+	else:
+		var slash := Line2D.new()
+		slash.width = 4.0
+		slash.default_color = tint
+		var angle: float = (start - end).angle()
+		for i in range(9):
+			slash.add_point(Vector2.from_angle(angle - 0.9 + float(i) * 0.225) * 20.0)
+		slash.position = end
+		root.add_child(slash)
+	tween.tween_property(impact, "scale", Vector2.ONE * 1.65, 0.19)
+	tween.parallel().tween_property(root, "modulate:a", 0.0, 0.19)
+	tween.tween_callback(root.queue_free)
+
+
 func spawn_power_fx_2d(at: Vector2, radius: float, tint: Color) -> void:
 	if DisplayServer.get_name().to_lower() == "headless":
 		return
