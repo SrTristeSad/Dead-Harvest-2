@@ -85,6 +85,22 @@ func _ready() -> void:
 	p.gold = FactionDB.unit_train_cost(&"pit_reaver")
 	_expect(not ai._can_afford_army(FactionDB.unit_train_cost(&"pit_reaver")), "Army spending preserves the next construction budget")
 	p.gold = remaining_gold
+	# Nearby hostile fighters take priority over launching an offensive.
+	var intruder = world.spawn_unit_2d(&"thornblade", GameState.human_team, keep.world_position_2d() + Vector2(0, 7))
+	_expect(ai._native_base_threat() == intruder, "AI detects combat threat near home")
+	GameState.match_time = 120.0
+	ai._maybe_send_wave()
+	for fighter in fighters:
+		_expect(fighter.state != Unit.STATE_ATTACK_MOVE, "Base threat delays offensive wave")
+	var defenders: int = ai._defend_native_base()
+	_expect(defenders > 0, "Local combat units respond to threat")
+	for fighter in fighters:
+		if fighter.state == Unit.STATE_ATTACK:
+			_expect(fighter.target == intruder, "Defender targets local attacker")
+		fighter.stop()
+	_expect(worker.state != Unit.STATE_ATTACK, "Defense does not conscript workers")
+	intruder.apply_damage(intruder.hp * 3)
+	_expect(ai._native_base_threat() == null, "Dead threat no longer blocks offensive")
 	GameState.match_time = 119.0
 	ai._maybe_send_wave()
 	for fighter in fighters:
@@ -94,6 +110,12 @@ func _ready() -> void:
 	for fighter in fighters:
 		_expect(fighter.state == Unit.STATE_ATTACK_MOVE, "First wave issues combat orders")
 	_expect(worker.state != Unit.STATE_ATTACK_MOVE, "Worker excluded from wave")
+	var wave: Dictionary = CommandBus.last_command()
+	_expect(String(wave.get("kind", "")) == "attack_move" and wave.get("actor_refs", []).size() == fighters.size(), "Wave uses one collective formation command")
+	var goals: Dictionary = {}
+	for fighter in fighters:
+		goals[fighter.move_target] = true
+	_expect(goals.size() == fighters.size(), "Wave receives distinct formation destinations")
 	var human_keep: Node2D = ai._human_native_keep()
 	if not fighters.is_empty() and human_keep != null:
 		var attacker = fighters[0]
