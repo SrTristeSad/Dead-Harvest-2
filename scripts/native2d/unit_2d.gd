@@ -73,6 +73,7 @@ var _animation_suspended: bool = false
 var _requested_animation: StringName = &"idle"
 
 var _stuck_time: float = 0.0
+var _empty_path_retry_left: float = 0.0
 var _acquire_left: float = 0.0
 var _last_draw_state: Array = []
 const ACQUIRE_INTERVAL: float = 0.10
@@ -98,6 +99,7 @@ var _harvest_cargo: int = 0
 var _harvest_accum: float = 0.0
 var _attack_anim_left: float = 0.0
 var _approach_refresh_left: float = 0.0
+const APPROACH_RETRY_MIN: float = 0.12
 var _approach_target_at: Vector2 = Vector2.INF
 var _approach_goal: Vector2 = Vector2.INF
 
@@ -250,6 +252,7 @@ func _cancel_orders() -> void:
 	_resume_attack_move = false
 	_path.clear()
 	_waypoint = 0
+	_empty_path_retry_left = 0.0
 	velocity = Vector2.ZERO
 
 
@@ -313,11 +316,18 @@ func _plan_custom_path(destination: Vector2) -> void:
 	_waypoint = 0
 	_nav_revision = NavSystem.get_revision()
 	_stuck_time = 0.0
+	_empty_path_retry_left = 0.25 if _path.is_empty() else 0.0
 
 
 func _travel_to(destination: Vector2, delta: float) -> bool:
-	if _nav_revision != NavSystem.get_revision() or move_target.distance_to(destination) > 0.5 or _path.is_empty():
+	_empty_path_retry_left = maxf(0.0, _empty_path_retry_left - delta)
+	if _nav_revision != NavSystem.get_revision() or move_target.distance_to(destination) > 0.5 or (_path.is_empty() and _empty_path_retry_left <= 0.0):
 		_plan_custom_path(destination)
+	if _path.is_empty():
+		velocity = Vector2.ZERO
+		# An unreachable goal is not an arrival. Retry when topology changes
+		# or the cooldown expires; callers must not complete work remotely.
+		return false
 	var at: Vector2 = world_position_2d()
 	while _waypoint < _path.size() and at.distance_to(_path[_waypoint]) <= WAYPOINT_EPSILON:
 		_waypoint += 1
@@ -431,7 +441,8 @@ func attack_target_2d(victim: Node) -> bool:
 	_cancel_orders()
 	target = victim
 	state = STATE_ATTACK
-	_plan_custom_path(target.world_position_2d())
+	# The attack tick chooses the actual reachable approach slot; routing to
+	# the target center first would calculate a route that is never used.
 	return true
 
 
@@ -478,8 +489,7 @@ func _try_auto_acquire_enemy() -> bool:
 			attack_cooldown_left = _effective_attack_cooldown()
 		return false
 	state = STATE_ATTACK
-	if not holding_position:
-		_plan_custom_path(target.world_position_2d())
+	# Defer approach planning to the attack tick, even on auto-acquisition.
 	return true
 
 
@@ -507,10 +517,12 @@ func _attack_tick(delta: float) -> void:
 		if not _approach_goal.is_finite() or _approach_refresh_left <= 0.0 or _approach_target_at.distance_to(at) > 0.75:
 			_approach_goal = attack_approach_goal_2d(target, reach)
 			_approach_target_at = at
-			_approach_refresh_left = 0.45
+			_approach_refresh_left = 0.45 + float(get_instance_id() % 7) * 0.015
 		if _travel_to(_approach_goal, delta):
-			_approach_refresh_left = 0.0
-			_plan_custom_path(_approach_goal)
+			# A route can terminate just outside reach (blocked destination).
+			# Retry the approach at a bounded interval instead of issuing two
+			# identical searches on every physics frame.
+			_approach_refresh_left = minf(_approach_refresh_left, APPROACH_RETRY_MIN)
 		return
 	velocity = Vector2.ZERO
 	_face_2d(at)
@@ -531,8 +543,20 @@ func attack_approach_goal_2d(victim: Node2D, reach: float) -> Vector2:
 	if direction.is_zero_approx():
 		direction = Vector2.DOWN
 	var radius: float = maxf(0.2, reach - 0.18)
-	var world: Node = get_tree().get_first_node_in_group("native_rts_world")
+	var world: Node = _visual_world if is_instance_valid(_visual_world) else get_tree().get_first_node_in_group("native_rts_world")
 	var others: Array = world.nearby_units_2d(at, reach + 6.0) if world != null else get_tree().get_nodes_in_group("units")
+	# Resolve eligible allies and their occupied positions once, not once
+	# for every candidate. A Vector3 holds position and required clearance.
+	var occupied_slots: Array[Vector3] = []
+	var own_radius: float = body_radius_2d()
+	for ally in others:
+		if ally == self or not _is_live_actor(ally) or ally.team != team or ally.target != victim:
+			continue
+		var separation: float = own_radius + ally.body_radius_2d() + 0.2
+		var occupied: Vector2 = ally.world_position_2d()
+		if ally._approach_goal.is_finite() and ally._approach_target_at.distance_to(at) <= 0.75 and occupied.distance_to(at) > reach:
+			occupied = ally._approach_goal
+		occupied_slots.append(Vector3(occupied.x, occupied.y, separation))
 	var best: Vector2 = at
 	var best_score: float = INF
 	for i in range(16):
@@ -542,16 +566,10 @@ func attack_approach_goal_2d(victim: Node2D, reach: float) -> Vector2:
 		var score: float = origin.distance_to(candidate)
 		if _approach_goal.is_finite() and _approach_goal.distance_to(candidate) < 0.4:
 			score -= 0.35
-		for ally in others:
-			if ally == self or not _is_live_actor(ally) or ally.team != team or ally.target != victim:
-				continue
-			var separation: float = body_radius_2d() + ally.body_radius_2d() + 0.2
-			var occupied: Vector2 = ally.world_position_2d()
-			if ally._approach_goal.is_finite() and ally._approach_target_at.distance_to(at) <= 0.75 and occupied.distance_to(at) > reach:
-				occupied = ally._approach_goal
-			var distance: float = candidate.distance_to(occupied)
-			if distance < separation:
-				score += (separation - distance) * 12.0
+		for slot in occupied_slots:
+			var distance_squared: float = candidate.distance_squared_to(Vector2(slot.x, slot.y))
+			if distance_squared < slot.z * slot.z:
+				score += (slot.z - sqrt(distance_squared)) * 12.0
 		if score < best_score:
 			best_score = score
 			best = candidate
