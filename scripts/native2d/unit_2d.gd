@@ -5,6 +5,7 @@ extends CharacterBody2D
 ## Remaining hero passives and unsupported powers are migrated separately.
 const Coords := preload("res://scripts/native2d/world_coords.gd")
 const UnitArt := preload("res://scripts/visual/tiny_swords_unit.gd")
+const FactionArt := preload("res://scripts/data/faction_catalog.gd")
 const MountedArt := preload("res://scripts/visual/original_mounted_pixel_art.gd")
 const STATE_IDLE := 0
 const STATE_MOVE := 1
@@ -956,6 +957,44 @@ func _visual_unit_color() -> Color:
 	return Color("#ada18b")
 
 
+func visual_faction_colors_2d() -> Array[Color]:
+	var faction: Dictionary = FactionArt.faction(get_faction_id())
+	return [Color.from_string(str(faction.get("field", "#667780")), Color("#667780")), Color.from_string(str(faction.get("charge", "#d9c6a3")), Color("#d9c6a3"))]
+
+
+func _draw_fallback_unit(radius: float, colors: Array[Color]) -> void:
+	var uniform: Color = _visual_unit_color().lerp(colors[0], 0.38)
+	var trim: Color = colors[1]
+	var outline := Color("#26272e")
+	var skin := Color("#d2b397")
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE * radius)
+	# Feet, tunic, arms and head use a compact silhouette, rather than
+	# displaying every infantry role as an identical circle.
+	draw_rect(Rect2(-0.56,-0.46,0.40,0.47),outline)
+	draw_rect(Rect2(0.16,-0.46,0.40,0.47),outline)
+	draw_colored_polygon(PackedVector2Array([Vector2(-0.60,-1.40),Vector2(0.60,-1.40),Vector2(0.78,-0.42),Vector2(-0.78,-0.42)]),outline)
+	draw_colored_polygon(PackedVector2Array([Vector2(-0.48,-1.34),Vector2(0.48,-1.34),Vector2(0.62,-0.53),Vector2(-0.62,-0.53)]),uniform)
+	draw_rect(Rect2(-0.49,-0.78,0.98,0.16),trim)
+	draw_circle(Vector2(0,-1.65),0.42,outline)
+	draw_circle(Vector2(0,-1.65),0.34,skin)
+	if can_build():
+		draw_rect(Rect2(-0.38,-1.98,0.76,0.23),uniform)
+		draw_line(Vector2(0.65,-0.60),Vector2(0.91,-1.72),Color("#805b39"),0.13)
+		draw_rect(Rect2(0.60,-1.79,0.58,0.21),trim)
+	elif float(data.get("attack_range",0.0)) >= 4.0:
+		draw_colored_polygon(PackedVector2Array([Vector2(-0.48,-1.55),Vector2(0,-2.18),Vector2(0.48,-1.55)]),uniform)
+		draw_arc(Vector2(0.63,-1.08),0.62,-PI*0.5,PI*0.5,12,Color("#ead6a4"),0.13)
+		draw_line(Vector2(0.63,-1.70),Vector2(0.63,-0.46),trim,0.06)
+	else:
+		draw_rect(Rect2(-0.41,-1.97,0.82,0.25),trim)
+		draw_circle(Vector2(-0.63,-0.99),0.43,outline)
+		draw_circle(Vector2(-0.63,-0.99),0.34,colors[0])
+		draw_line(Vector2(0.58,-0.71),Vector2(0.93,-1.77),Color("#e6ddcb"),0.16)
+	if is_hero():
+		draw_rect(Rect2(-0.42,-2.05,0.84,0.17),Color("#ffdb75"))
+	draw_set_transform(Vector2.ZERO)
+
+
 func _visual_status_color() -> Color:
 	if _status_effects.is_empty():
 		return Color.TRANSPARENT
@@ -985,15 +1024,7 @@ func _draw() -> void:
 		draw_rect(Rect2(-radius * 0.22, -radius * 1.3, radius * 0.44, radius * 1.3), Color("#805b39"))
 		draw_circle(Vector2(-radius * 0.32, -radius * 1.15), radius * 0.6, Color("#668e44"))
 	elif _sprite == null:
-		var uniform := _visual_unit_color()
-		draw_circle(Vector2(0, -radius), radius, uniform)
-		draw_circle(Vector2(0, -radius * 1.55), radius * 0.38, tint)
-		if float(data.get("attack_range", 0.0)) >= 4.0:
-			draw_arc(Vector2(radius * 0.7, -radius), radius * 0.7, -PI * 0.5, PI * 0.5, 12, Color("#ead6a4"), 2.0)
-		elif can_build():
-			draw_rect(Rect2(radius * 0.48, -radius * 0.8, radius * 0.5, radius * 0.5), Color("#ac8050"))
-		draw_circle(Vector2(0, -radius), radius, Color("#26272e"), false, 2.0)
-		draw_line(Vector2(0, -radius * 2.0), Vector2(0, -radius * 0.4), Color("#e6ddcb"), 3.0)
+		_draw_fallback_unit(radius, visual_faction_colors_2d())
 	if holding_position:
 		draw_line(Vector2(-radius * 0.65, radius * 0.7), Vector2(radius * 0.65, radius * 0.7), Color("#e3bf72"), 3.0)
 	if selected:
