@@ -581,6 +581,8 @@ func _apply_native_formation(actors: Array[Node], center: Vector2, attack_move: 
 	var destinations: Array[Vector2] = native_formation_destinations(actors, center)
 	var applied: int = 0
 	for i in range(actors.size()):
+		if not destinations[i].is_finite():
+			continue # No valid nearby slot: preserve the unit's existing order.
 		if attack_move:
 			actors[i].attack_move_to_2d(destinations[i])
 		else:
@@ -618,19 +620,31 @@ func native_formation_destinations(actors: Array[Node], center: Vector2) -> Arra
 		var bx: float = actors[b].world_position_2d().dot(side)
 		return a < b if is_equal_approx(ax, bx) else ax < bx
 	)
+	# Each role owns complete ranks. A worker must never share the front
+	# rank just because a mixed group contains fewer melee units than columns.
 	var columns: int = ceili(sqrt(float(actors.size())))
-	var rows: int = ceili(float(actors.size()) / float(columns))
+	var ranks: Array[Array] = []
+	var current: Array[int] = []
+	var previous_role: int = -1
+	for index in indices:
+		var role: int = _native_formation_role(actors[index])
+		if not current.is_empty() and (current.size() >= columns or role != previous_role):
+			ranks.append(current)
+			current = []
+		current.append(index)
+		previous_role = role
+	if not current.is_empty():
+		ranks.append(current)
 	var occupied: Array[Vector2] = []
-	for rank in range(indices.size()):
-		@warning_ignore("integer_division")
-		var row: int = rank / columns
-		var col: int = rank % columns
-		var width: int = mini(columns, actors.size() - row * columns)
-		var ideal: Vector2 = center + side * (float(col) - float(width - 1) * 0.5) * spacing
-		ideal += forward * (float(rows - 1) * 0.5 - float(row)) * spacing
-		var chosen: Vector2 = _native_formation_slot(ideal, occupied, spacing)
-		result[indices[rank]] = chosen
-		occupied.append(chosen)
+	for row in range(ranks.size()):
+		var rank: Array = ranks[row]
+		for col in range(rank.size()):
+			var ideal: Vector2 = center + side * (float(col) - float(rank.size() - 1) * 0.5) * spacing
+			ideal += forward * (float(ranks.size() - 1) * 0.5 - float(row)) * spacing
+			var chosen: Vector2 = _native_formation_slot(ideal, occupied, spacing)
+			result[int(rank[col])] = chosen
+			if chosen.is_finite():
+				occupied.append(chosen)
 	return result
 
 
@@ -638,7 +652,7 @@ func _native_formation_slot(ideal: Vector2, occupied: Array[Vector2], spacing: f
 	if not NavSystem.is_ready_for_queries():
 		return ideal
 	var cell: Vector2i = NavSystem.grid.world_to_cell(ideal)
-	var best: Vector2 = ideal
+	var best: Vector2 = Vector2.INF
 	var best_distance: float = INF
 	# Search a bounded local neighborhood rather than reserving simulation cells.
 	for ring in range(13):
@@ -725,9 +739,13 @@ func _apply_patrol(actors: Array[Node], destination: Vector2) -> int:
 		if actor.has_method("patrol_to_2d") and not actor.dead:
 			units.append(actor)
 	var slots: Array[Vector2] = native_formation_destinations(units, destination)
+	var applied: int = 0
 	for i in range(units.size()):
+		if not slots[i].is_finite():
+			continue
 		units[i].patrol_to_2d(slots[i])
-	return units.size()
+		applied += 1
+	return applied
 
 
 func _apply_stop(actors: Array[Node]) -> int:
