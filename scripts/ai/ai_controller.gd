@@ -214,6 +214,23 @@ const WAVE_TABLES: Dictionary = {
 }
 
 
+# Initial tactical tuning, independent of economy and roster balance.
+const NATIVE_TACTICS := {
+	&"dardanor": {"retreat_hp": 0.28, "reserve": 2},
+	&"mirgath": {"retreat_hp": 0.14, "reserve": 1},
+	&"verdant": {"retreat_hp": 0.34, "reserve": 2},
+	&"ashen": {"retreat_hp": 0.12, "reserve": 1},
+	&"sahanar": {"retreat_hp": 0.35, "reserve": 1},
+	&"granmar": {"retreat_hp": 0.24, "reserve": 3},
+	&"pirust": {"retreat_hp": 0.30, "reserve": 3},
+	&"houndar": {"retreat_hp": 0.20, "reserve": 1},
+}
+
+
+static func native_tactics_for(faction_id: StringName) -> Dictionary:
+	return NATIVE_TACTICS.get(FactionDB.normalize_faction_id(faction_id), NATIVE_TACTICS[&"dardanor"]).duplicate()
+
+
 static func build_order_for_faction(faction_id: StringName) -> Array:
 	var normalized: StringName = FactionDB.normalize_faction_id(faction_id)
 	return BUILD_ORDERS.get(normalized, DEFAULT_BUILD_ORDER)
@@ -357,6 +374,7 @@ func _think() -> void:
 	# 9) Spend spare gold upgrading the lowest-tier finished tower.
 	_upgrade_towers()
 	if native_2d:
+		_manage_native_retreats()
 		_defend_native_base()
 		_cast_native_hero_powers()
 
@@ -785,7 +803,7 @@ func _maybe_send_wave() -> void:
 	for u in p.units:
 		if not _is_ai_unit(u) or u.state == Unit.STATE_DEAD:
 			continue
-		if native_2d and (u.state not in [Unit.STATE_IDLE, Unit.STATE_MOVE] or u.holding_position or u.patrol_active):
+		if native_2d and (u.state not in [Unit.STATE_IDLE, Unit.STATE_MOVE] or u.holding_position or u.patrol_active or _native_is_withdrawing(u)):
 			continue
 		var udata: Dictionary = FactionDB.unit(u.unit_id)
 		if udata.is_empty():
@@ -814,8 +832,9 @@ func _maybe_send_wave() -> void:
 		for u in p.units:
 			if not _is_ai_unit(u) or u.dead or not u.can_attack() or u.can_build():
 				continue
-			if u.state in [Unit.STATE_IDLE, Unit.STATE_MOVE] and not u.holding_position:
+			if u.state in [Unit.STATE_IDLE, Unit.STATE_MOVE] and not u.holding_position and not u.patrol_active and not _native_is_withdrawing(u):
 				attackers.append(u)
+		attackers = _native_wave_attackers(attackers, comp, int(native_tactics_for(p.faction_id).reserve))
 		if not attackers.is_empty():
 			CommandBus.submit_native_2d(&"attack_move", team, attackers, null, native_target.world_position_2d())
 		return
@@ -828,6 +847,79 @@ func _maybe_send_wave() -> void:
 			continue
 		if u.has_method("attack_move_to"):
 			u.attack_move_to(target)
+
+
+func _native_is_withdrawing(unit: Node) -> bool:
+	return float(unit.get_meta("ai_withdraw_until", -1.0)) > GameState.match_time
+
+
+func _native_wave_attackers(available: Array[Node], comp: Array, reserve_count: int) -> Array[Node]:
+	# Only keep surplus troops: never reduce a wave below its roster target.
+	var result: Array[Node] = available.duplicate()
+	var minimum: Dictionary = {}
+	var counts: Dictionary = {}
+	for requirement in comp:
+		minimum[requirement[0]] = int(requirement[1])
+	for unit in available:
+		var arch: StringName = unit.get_archetype()
+		counts[arch] = int(counts.get(arch, 0)) + 1
+	var candidates: Array[Node] = available.duplicate()
+	if is_instance_valid(_keep):
+		var home: Vector2 = _keep.world_position_2d()
+		candidates.sort_custom(func(a: Node, b: Node) -> bool:
+			return a.world_position_2d().distance_squared_to(home) < b.world_position_2d().distance_squared_to(home)
+		)
+	var reserved: int = 0
+	for unit in candidates:
+		if reserved >= reserve_count:
+			break
+		if unit.is_hero():
+			continue
+		var arch: StringName = unit.get_archetype()
+		if int(counts.get(arch, 0)) <= int(minimum.get(arch, 0)):
+			continue
+		if is_instance_valid(_keep) and unit.world_position_2d().distance_to(_keep.world_position_2d()) > 24.0:
+			continue
+		result.erase(unit)
+		counts[arch] = int(counts[arch]) - 1
+		reserved += 1
+	return result
+
+
+func _manage_native_retreats() -> int:
+	if not native_2d or not is_instance_valid(_keep) or _keep.dead:
+		return 0
+	var p = GameState.get_player(team)
+	if p == null:
+		return 0
+	var home: Vector2 = _keep.world_position_2d()
+	var threshold: float = float(native_tactics_for(p.faction_id).retreat_hp)
+	var count: int = 0
+	for unit in p.units:
+		if not _is_ai_unit(unit) or unit.dead or unit.can_build() or not unit.can_attack():
+			continue
+		if unit.has_meta("temporary_summon") or unit.has_meta("mirage_decoy"):
+			continue
+		if _native_is_withdrawing(unit):
+			continue
+		if unit.has_meta("ai_withdraw_until"):
+			unit.remove_meta("ai_withdraw_until")
+		if unit.state != Unit.STATE_ATTACK or unit.world_position_2d().distance_to(home) < 12.0:
+			continue
+		var ratio: float = float(unit.hp) / maxf(1.0, float(unit.max_hp))
+		if ratio > threshold:
+			continue
+		var direction: Vector2 = (unit.world_position_2d() - home).normalized()
+		var rally: Vector2 = home + direction * 7.0
+		var path: Array[Vector2] = NavSystem.find_path_2d(unit.world_position_2d(), rally)
+		if path.is_empty() or path[-1].distance_to(home) > 12.0:
+			continue
+		var result: Dictionary = CommandBus.submit_native_2d(&"move", team, [unit], null, path[-1])
+		if int(result.get("applied", 0)) > 0:
+			var travel_time: float = unit.world_position_2d().distance_to(path[-1]) / maxf(0.5, unit.get_effective_move_speed())
+			unit.set_meta("ai_withdraw_until", GameState.match_time + clampf(travel_time + 8.0, 12.0, 60.0))
+			count += 1
+	return count
 
 
 func _native_base_threat() -> Node2D:
@@ -867,7 +959,7 @@ func _defend_native_base() -> int:
 	for u in p.units:
 		if not _is_ai_unit(u) or u.dead or u.can_build() or not u.can_attack():
 			continue
-		if u.state not in [Unit.STATE_IDLE, Unit.STATE_MOVE] or u.holding_position or u.patrol_active:
+		if u.state not in [Unit.STATE_IDLE, Unit.STATE_MOVE] or u.holding_position or u.patrol_active or _native_is_withdrawing(u):
 			continue
 		if u.world_position_2d().distance_to(threat.world_position_2d()) <= 30.0:
 			defenders.append(u)
