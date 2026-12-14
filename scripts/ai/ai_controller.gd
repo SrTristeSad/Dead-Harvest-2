@@ -395,6 +395,7 @@ func _think() -> void:
 	if native_2d:
 		_refresh_native_recon()
 		_manage_native_retreats()
+		_manage_native_waves()
 		_manage_native_garrisons()
 		_defend_native_base()
 		_dispatch_native_scout()
@@ -831,7 +832,7 @@ func _maybe_send_wave() -> void:
 	for u in p.units:
 		if not _is_ai_unit(u) or u.state == Unit.STATE_DEAD:
 			continue
-		if native_2d and (u.state not in [Unit.STATE_IDLE, Unit.STATE_MOVE] or u.holding_position or u.patrol_active or _native_is_withdrawing(u) or _native_is_scouting(u) or _native_is_guard(u)):
+		if native_2d and (u.state not in [Unit.STATE_IDLE, Unit.STATE_MOVE] or u.holding_position or u.patrol_active or _native_is_withdrawing(u) or _native_is_scouting(u) or _native_is_guard(u) or _native_wave_member(u)):
 			continue
 		var udata: Dictionary = FactionDB.unit(u.unit_id)
 		if udata.is_empty():
@@ -860,7 +861,7 @@ func _maybe_send_wave() -> void:
 		for u in p.units:
 			if not _is_ai_unit(u) or u.dead or not u.can_attack() or u.can_build():
 				continue
-			if u.state in [Unit.STATE_IDLE, Unit.STATE_MOVE] and not u.holding_position and not u.patrol_active and not _native_is_withdrawing(u) and not _native_is_scouting(u) and not _native_is_guard(u):
+			if u.state in [Unit.STATE_IDLE, Unit.STATE_MOVE] and not u.holding_position and not u.patrol_active and not _native_is_withdrawing(u) and not _native_is_scouting(u) and not _native_is_guard(u) and not _native_wave_member(u):
 				attackers.append(u)
 		attackers = _native_wave_attackers(attackers, comp, int(native_tactics_for(p.faction_id).reserve))
 		if not attackers.is_empty():
@@ -872,8 +873,8 @@ func _maybe_send_wave() -> void:
 				recovery = Vector2.INF
 			if not _native_wave_is_viable(attackers, destination):
 				return
-			var result: Dictionary = CommandBus.submit_native_2d(&"attack_move", team, attackers, null, destination)
-			if recovery.is_finite() and int(result.get("applied", 0)) > 0:
+			var applied: int = _native_begin_wave(attackers, destination)
+			if recovery.is_finite() and applied > 0:
 				_lost_outposts[recovery]["retry"] = GameState.match_time + 60.0
 		return
 	for u in p.units:
@@ -1229,6 +1230,148 @@ func _native_wave_estimate(attackers: Array[Node], objective: Vector2) -> Dictio
 func _native_wave_is_viable(attackers: Array[Node], objective: Vector2) -> bool:
 	var estimate: Dictionary = _native_wave_estimate(attackers, objective)
 	return float(estimate.friendly) > 0.0 and float(estimate.friendly) >= float(estimate.hostile) * float(estimate.required_ratio)
+
+
+const WAVE_RALLY_RADIUS: float = 12.0
+const WAVE_RALLY_TIMEOUT: float = 35.0
+const WAVE_RETREAT_RATIO: float = 0.60
+
+
+func _native_wave_member(unit: Node) -> bool:
+	return unit.has_meta("ai_wave_objective") and not _native_is_withdrawing(unit) and (unit.has_meta("ai_wave_rally") or unit.state in [Unit.STATE_MOVE, Unit.STATE_ATTACK_MOVE, Unit.STATE_ATTACK])
+
+
+func _native_clear_wave(unit: Node) -> void:
+	for key in ["ai_wave_objective", "ai_wave_rally", "ai_wave_deadline"]:
+		if unit.has_meta(key):
+			unit.remove_meta(key)
+
+
+func _native_wave_center(units: Array[Node]) -> Vector2:
+	var center := Vector2.ZERO
+	for unit in units:
+		center += unit.world_position_2d()
+	return center / float(maxi(1, units.size()))
+
+
+func _native_wave_rally(units: Array[Node], objective: Vector2) -> Vector2:
+	var center: Vector2 = _native_wave_center(units)
+	var spread: float = 0.0
+	for unit in units:
+		spread = maxf(spread, unit.world_position_2d().distance_to(center))
+	if spread <= WAVE_RALLY_RADIUS:
+		return Vector2.INF
+	# Choose an accessible position behind the army center.
+	var home: Vector2 = _keep.world_position_2d()
+	var rear: Vector2 = (home - center).normalized()
+	if rear == Vector2.ZERO:
+		rear = (home - objective).normalized()
+	for ideal in [center + rear * 6.0, center + rear * 12.0, home + (objective - home).normalized() * 8.0]:
+		var cell: Vector2i = NavSystem.grid.world_to_cell(ideal)
+		if not NavSystem.grid.is_cell_walkable(cell):
+			continue
+		var point: Vector2 = NavSystem.grid.cell_to_world(cell)
+		var estimate: Dictionary = _native_wave_estimate(units, point)
+		if float(estimate.hostile) > 0.0:
+			continue
+		var reachable: bool = true
+		for unit in units:
+			var path: Array[Vector2] = NavSystem.find_path_2d(unit.world_position_2d(), point)
+			if path.is_empty() or path[-1].distance_to(point) > 1.0:
+				reachable = false
+				break
+		if reachable:
+			return point
+	return Vector2.INF
+
+
+func _native_begin_wave(units: Array[Node], objective: Vector2) -> int:
+	if units.is_empty() or not is_instance_valid(_keep) or not NavSystem.is_ready_for_queries():
+		return 0
+	var rally: Vector2 = _native_wave_rally(units, objective)
+	var result: Dictionary = CommandBus.submit_native_2d(&"move" if rally.is_finite() else &"attack_move", team, units, null, rally if rally.is_finite() else objective)
+	var applied: int = int(result.get("applied", 0))
+	if applied > 0:
+		for unit in units:
+			_native_clear_wave(unit)
+			unit.set_meta("ai_wave_objective", objective)
+			if rally.is_finite():
+				unit.set_meta("ai_wave_rally", rally)
+				unit.set_meta("ai_wave_deadline", GameState.match_time + WAVE_RALLY_TIMEOUT)
+	return applied
+
+
+func _native_withdraw_wave(units: Array[Node]) -> int:
+	var count: int = 0
+	for unit in units:
+		var anchor: Vector2 = _native_retreat_anchor(unit)
+		var direction: Vector2 = (unit.world_position_2d() - anchor).normalized()
+		if direction == Vector2.ZERO:
+			direction = Vector2.RIGHT
+		var goal: Vector2 = anchor + direction * 7.0
+		var path: Array[Vector2] = NavSystem.find_path_2d(unit.world_position_2d(), goal)
+		if path.is_empty() or path[-1].distance_to(anchor) > 12.0:
+			continue
+		var result: Dictionary = CommandBus.submit_native_2d(&"move", team, [unit], null, path[-1])
+		if int(result.get("applied", 0)) > 0:
+			_native_clear_wave(unit)
+			var travel: float = unit.world_position_2d().distance_to(path[-1]) / maxf(0.5, unit.get_effective_move_speed())
+			unit.set_meta("ai_withdraw_until", GameState.match_time + clampf(travel + 8.0, 12.0, 60.0))
+			count += 1
+	return count
+
+
+func _manage_native_waves() -> int:
+	if not native_2d or not is_instance_valid(_keep) or _keep.dead or not NavSystem.is_ready_for_queries():
+		return 0
+	var p = GameState.get_player(team)
+	if p == null:
+		return 0
+	var groups: Dictionary = {}
+	for unit in p.units:
+		if not _is_ai_unit(unit) or unit.dead or not unit.has_meta("ai_wave_objective"):
+			continue
+		if not _native_wave_member(unit):
+			_native_clear_wave(unit)
+			continue
+		var objective: Vector2 = unit.get_meta("ai_wave_objective")
+		var rally: Vector2 = unit.get_meta("ai_wave_rally", Vector2.INF)
+		var key: Array = [objective, rally]
+		if not groups.has(key):
+			groups[key] = []
+		groups[key].append(unit)
+	var changed: int = 0
+	for key in groups:
+		var units: Array[Node] = []
+		units.assign(groups[key])
+		var objective: Vector2 = key[0]
+		var rally: Vector2 = key[1]
+		var center: Vector2 = _native_wave_center(units)
+		var local: Dictionary = _native_wave_estimate(units, center)
+		if float(local.hostile) > 0.0 and float(local.friendly) < float(local.hostile) * WAVE_RETREAT_RATIO * float(local.required_ratio):
+			changed += _native_withdraw_wave(units)
+			continue
+		if not rally.is_finite():
+			continue
+		var ready: bool = true
+		var expired: bool = false
+		for unit in units:
+			if unit.world_position_2d().distance_to(rally) > WAVE_RALLY_RADIUS or unit.state == Unit.STATE_ATTACK:
+				ready = false
+			if GameState.match_time >= float(unit.get_meta("ai_wave_deadline", 0.0)):
+				expired = true
+		if ready and _native_wave_is_viable(units, objective):
+			var result: Dictionary = CommandBus.submit_native_2d(&"attack_move", team, units, null, objective)
+			if int(result.get("applied", 0)) > 0:
+				for unit in units:
+					unit.remove_meta("ai_wave_rally")
+					unit.remove_meta("ai_wave_deadline")
+				changed += int(result.get("applied", 0))
+		elif expired:
+			for unit in units:
+				_native_clear_wave(unit)
+			changed += units.size()
+	return changed
 
 
 func _native_recovery_objective(attackers: Array[Node]) -> Vector2:
@@ -1655,7 +1798,7 @@ func _manage_native_garrisons() -> int:
 					else:
 						CommandBus.submit_native_2d(&"move", team, [unit], null, goal)
 				continue
-		if unit.state in [Unit.STATE_IDLE, Unit.STATE_MOVE] and not unit.holding_position and not unit.patrol_active and not _native_is_scouting(unit) and not _native_is_withdrawing(unit) and not unit.is_hero() and not unit.has_meta("temporary_summon") and float(unit.hp) >= float(unit.max_hp) * 0.5:
+		if unit.state in [Unit.STATE_IDLE, Unit.STATE_MOVE] and not unit.holding_position and not unit.patrol_active and not _native_is_scouting(unit) and not _native_is_withdrawing(unit) and not unit.is_hero() and not unit.has_meta("temporary_summon") and not _native_wave_member(unit) and float(unit.hp) >= float(unit.max_hp) * 0.5:
 			available.append(unit)
 	var count: int = 0
 	for site in sites:
@@ -1823,7 +1966,7 @@ func _defend_native_base() -> int:
 	for u in p.units:
 		if not _is_ai_unit(u) or u.dead or u.can_build() or not u.can_attack():
 			continue
-		if u.state not in [Unit.STATE_IDLE, Unit.STATE_MOVE] or u.holding_position or u.patrol_active or _native_is_withdrawing(u) or _native_is_guard(u):
+		if u.state not in [Unit.STATE_IDLE, Unit.STATE_MOVE] or u.holding_position or u.patrol_active or _native_is_withdrawing(u) or _native_is_guard(u) or _native_wave_member(u):
 			continue
 		if u.world_position_2d().distance_to(threat.world_position_2d()) <= 30.0:
 			defenders.append(u)
