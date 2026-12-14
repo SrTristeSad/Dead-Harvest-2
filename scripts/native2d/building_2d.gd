@@ -365,6 +365,7 @@ func apply_damage(amount: int, source: Node = null) -> void:
 	queue_redraw()
 	if hp == 0:
 		if is_instance_valid(feedback_world):
+			feedback_world.spawn_building_collapse_2d(self, _sprite, get_footprint())
 			feedback_world.emit_actor_ambient_2d(self, &"rubble", 18)
 		dead = true
 		collision_layer = 0
