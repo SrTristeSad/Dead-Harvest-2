@@ -52,14 +52,37 @@ func _run() -> void:
 		var old_gold: int = player.gold
 		player.gold = 0
 		_expect(not own_keep.can_enqueue_unit(id) and not world._action_available(&"train", id), "Cannot afford training")
+		_expect(own_keep.training_block_reason(id).contains("Ouro insuficiente"), "Recruitment explains insufficient gold")
+		world._refresh_commands()
+		var recruit: Button
+		for child in world._command_panel.get_children():
+			if child.get_meta("action_kind", &"") == &"train" and child.get_meta("action_id", &"") == id:
+				recruit = child
+				break
+		_expect(is_instance_valid(recruit), "Recruitment card created")
+		if is_instance_valid(recruit):
+			_expect(recruit.disabled and recruit.icon != null, "Unavailable recruitment still has role or portrait icon")
+			_expect(recruit.tooltip_text.contains("Ouro insuficiente") and recruit.tooltip_text.contains("Vida:"), "Recruitment tooltip shows real requirements and attributes")
+			_expect(recruit.text.contains("%d ouro" % FactionDB.unit_train_cost(id)), "Recruitment card shows actual price")
+
 		player.gold = 10000
 		_expect(own_keep.can_enqueue_unit(id) and world._action_available(&"train", id), "Training affordability refresh")
+		world._refresh_action_availability()
+		if is_instance_valid(recruit):
+			_expect(not recruit.disabled and recruit.tooltip_text.contains("Disponível para recrutar"), "Recruitment card updates as funds change")
+		_expect(own_keep.training_block_reason(id).is_empty(), "Ready producer has no denial reason")
+
 		var money: int = player.gold
 		_expect(own_keep.can_enqueue_unit(id) and player.gold == money, "Availability check never spends gold")
 		_expect(own_keep.enqueue_unit(id), "Training queued")
 		world._refresh_match_hud()
 		_expect(world._queue_details.text.contains("Treinando:") and world._queue_details.text.contains("Fila"), "Queue progress shown")
 		player.gold = old_gold
+	var pair_id: StringName = &"tooth_and_claw"
+	var batch: int = FactionDB.unit_train_batch_count(pair_id)
+	_expect(batch > 1 and world._recruit_caption(pair_id).contains("×%d" % batch), "Batch recruitment displays unit quantity")
+	_expect(world._recruit_caption(pair_id).contains("%d ouro" % FactionDB.unit_train_cost(pair_id)), "Batch recruitment uses canonical batch price")
+	_expect(world._recruit_icon(pair_id, team) != null, "Recruitment icon works for other faction roles")
 	world._focus_home_keep()
 	_expect(world.camera.global_position.distance_to(own_keep.global_position) < 0.1, "Home focuses keep")
 
