@@ -12,6 +12,10 @@ func _run() -> void:
 	var world = load("res://scenes/game_2d.tscn").instantiate()
 	world.enable_ai = false
 	add_child(world)
+	var fitted: Vector2i = SettingsState.fit_window_size(Vector2i(1366,728),Vector2i(1152,648))
+	_expect(fitted == Vector2i(1152,648), "Default window fits a 1366-wide desktop")
+	var small: Vector2i = SettingsState.fit_window_size(Vector2i(1024,600),Vector2i(1152,648))
+	_expect(small.x <= 992 and small.y <= 552, "Window fits a small desktop without exceeding work area")
 	var team: int = GameState.human_team
 	var enemy: int = GameState.ai_team
 	var player = GameState.get_player(team)
@@ -384,6 +388,15 @@ func _run() -> void:
 	Selection.select_building(own_keep)
 	world._refresh_commands()
 	_expect(world._active_command_category == &"train", "Changing selection restores appropriate category")
+	_expect(not world.auto_collect_enabled_2d and world.assign_idle_harvesters_2d() == 0, "Civilian collection is opt-in")
+	worker.hold_position_2d()
+	world.spawn_unit_2d(&"grovekeeper", team, own_keep.world_position_2d() + Vector2(4,4))
+	world.auto_collect_enabled_2d = true
+	var assigned: int = world.assign_idle_harvesters_2d(8)
+	_expect(assigned > 0, "Civilian automation assigns available economy jobs")
+	_expect(worker.holding_position and worker.state == UnitBody.STATE_IDLE, "Civilian automation respects hold position")
+	world.auto_collect_enabled_2d = false
+	_expect(world.assign_idle_harvesters_2d() == 0, "Disabling automation stops new job assignments")
 	_expect(_count_3d(world) == 0, "UI and spatial index add no 3D nodes")
 	if failures == 0:
 		print("[PASS] native 2D minimap, HUD and spatial index probe")
