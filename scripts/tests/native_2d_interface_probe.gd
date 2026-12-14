@@ -242,6 +242,23 @@ func _run() -> void:
 	_expect(world.combat_value_visible_2d(own_keep) and not world.combat_value_visible_2d(keep), "Floating combat numbers follow fog visibility")
 	world.spawn_combat_value_2d(own_keep, 20, false)
 	_expect(world._floating_values.is_empty(), "Headless avoids allocating cosmetic combat labels")
+	# Native sound router accepts local orders only and prioritizes warnings.
+	AudioDirector._native_cue_times.clear()
+	AudioDirector._native_cue_until = 0
+	AudioDirector._native_cue_priority = 0.0
+	var last_audio: Dictionary = AudioDirector.last_event()
+	world._native_command_sound({"team": enemy, "kind": "move"}, {"applied": 1})
+	_expect(AudioDirector.last_event() == last_audio, "Enemy commands do not emit local audio")
+	world._native_command_sound({"team": team, "kind": "move"}, {"applied": 1})
+	_expect(AudioDirector.last_event().kind == &"order_move", "Friendly movement emits acknowledgement")
+	_expect(AudioDirector.play_native_event(&"order_move", player.faction_id).is_empty(), "Repeated cue is rate-limited")
+	world._notice_base_attack(team, enemy, &"keep")
+	_expect(AudioDirector.last_event().kind == &"base_attack", "Base attack overrides routine order sound")
+	_expect(AudioDirector.play_native_event(&"combat_hit", player.faction_id).is_empty(), "Hit cannot interrupt urgent warning")
+	AudioDirector._native_cue_until = 0
+	AudioDirector._native_cue_times.clear()
+	world._native_command_sound({"team": team, "kind": "hero_power"}, {"applied": 1})
+	_expect(AudioDirector.last_event().kind == &"hero_power", "Successful power emits distinct cue")
 	_expect(_count_3d(world) == 0, "UI and spatial index add no 3D nodes")
 	if failures == 0:
 		print("[PASS] native 2D minimap, HUD and spatial index probe")
