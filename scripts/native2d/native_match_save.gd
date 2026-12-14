@@ -23,6 +23,7 @@ const UNIT_FIELDS := [
 	"_cold_endurance_idle_time", "_cold_endurance_heal_accum",
 	"_censurer_chant_damage_accum", "_censurer_chant_regen_idle_time", "_censurer_chant_regen_accum",
 ]
+const TACTICAL_FIELDS := ["holding_position", "patrol_active", "patrol_origin", "patrol_destination", "patrol_returning"]
 const UNIT_LINKS := ["target", "_build_spawned", "_repair_target", "_harvest_target", "_harvest_dropoff"]
 const UNIT_META := ["temporary_summon", "temporary_lifetime", "mirage_decoy", "husk_rebirthed", "reanimated_husk", "walking_oak_path_blocker"]
 const BUILDING_FIELDS := [
@@ -181,7 +182,7 @@ static func capture(world: Node) -> Dictionary:
 				row["source_team"] = int(source.get("team")) if is_instance_valid(source) and "team" in source else 0
 				row["source_hero"] = bool(source.is_hero()) if is_instance_valid(source) and source.has_method("is_hero") else false
 				effects.append(row)
-			units.append({"ref": id, "id": actor.unit_id, "team": actor.team, "at": actor.world_position_2d(), "fields": _fields(actor, UNIT_FIELDS), "links": links, "meta": meta, "effects": effects})
+			units.append({"ref": id, "id": actor.unit_id, "team": actor.team, "at": actor.world_position_2d(), "fields": _fields(actor, UNIT_FIELDS + TACTICAL_FIELDS), "links": links, "meta": meta, "effects": effects})
 		elif id > 0 and actor.has_method("get_building_id"):
 			buildings.append({"ref": id, "id": actor.building_id, "team": actor.team, "at": actor.world_position_2d(), "fields": _fields(actor, BUILDING_FIELDS), "queue": actor.queue.duplicate(), "tags": actor.queue_squad_tags.duplicate()})
 		elif "prop_id" in actor:
@@ -277,6 +278,14 @@ static func validate(snapshot: Dictionary) -> Dictionary:
 			if kind == "units":
 				if FactionDB.unit(uid).is_empty() or not row.get("links") is Dictionary or not row.get("meta") is Dictionary or not row.get("effects") is Array:
 					return _failure("Unidade inválida")
+				for key in TACTICAL_FIELDS:
+					if not fields.has(key):
+						continue
+					if key in ["patrol_origin", "patrol_destination"]:
+						if not fields[key] is Vector2 or not fields[key].is_finite():
+							return _failure("Posição de patrulha inválida")
+					elif not fields[key] is bool:
+						return _failure("Ordem tática inválida")
 				if int(fields.state) < 0 or int(fields.state) > 7 or int(fields.state) == UnitBody.STATE_DEAD:
 					return _failure("Estado de unidade inválido")
 			else:
@@ -347,6 +356,9 @@ static func restore_actors(world: Node, snapshot: Dictionary) -> void:
 			if row.meta.has(key):
 				actor.set_meta(key, row.meta[key])
 		_apply_fields(actor, row.fields, UNIT_FIELDS)
+		for field in TACTICAL_FIELDS:
+			if row.fields.has(field):
+				actor.set(field, _copy(row.fields[field]))
 		world.actors.add_child(actor)
 		refs[int(row.ref)] = actor
 		if actor.squad_id != &"":
@@ -362,6 +374,9 @@ static func restore_actors(world: Node, snapshot: Dictionary) -> void:
 	for row in snapshot.units:
 		var actor: Node = refs[int(row.ref)]
 		_apply_fields(actor, row.fields, UNIT_FIELDS)
+		for field in TACTICAL_FIELDS:
+			if row.fields.has(field):
+				actor.set(field, _copy(row.fields[field]))
 		for key in UNIT_LINKS:
 			actor.set(key, refs.get(int(row.links.get(key, 0)), null))
 		if actor.state == UnitBody.STATE_HARVEST:
