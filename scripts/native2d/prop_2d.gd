@@ -52,14 +52,47 @@ var _surface_world: Node
 
 func _make_art() -> void:
 	var variant: int = posmod(roundi(position.x * 0.31) * 31 + roundi(position.y * 0.19), 4)
-	if not _try_art(variant) and variant != 0:
-		_try_art(0)
+	if not _try_bundled_art(variant):
+		if not _try_art(variant) and variant != 0:
+			_try_art(0)
 	set_process(prop_id in [&"water_pool", &"lava_pool"] and DisplayServer.get_name() != "headless")
 	_water_phase = float(variant) * 0.8
 	_surface_variant = variant
 	_surface_world = get_tree().get_first_node_in_group("native_rts_world")
 	if prop_id in [&"water_pool", &"lava_pool"]:
 		_surface_outline = surface_outline_2d(Coords.PIXELS_PER_UNIT * size_multiplier, variant)
+
+
+func _try_bundled_art(variant: int) -> bool:
+	if prop_id not in [&"tree", &"pine_tree"]:
+		return false
+	var path: String = "res://assets/tiny_swords_cc0/terrain/tree.png"
+	if not ResourceLoader.exists(path):
+		return false
+	var frames: SpriteFrames = _frames_cache.get(path) as SpriteFrames
+	if frames == null:
+		var sheet: Texture2D = load(path) as Texture2D
+		if sheet == null or sheet.get_width() < 768 or sheet.get_height() < 384:
+			return false
+		frames = SpriteFrames.new()
+		frames.set_animation_speed(&"default", 5.0)
+		for i in range(6):
+			var atlas := AtlasTexture.new()
+			atlas.atlas = sheet
+			atlas.region = Rect2((i % 4) * 192, (i / 4) * 192, 192, 192)
+			atlas.filter_clip = true
+			frames.add_frame(&"default", atlas)
+		_frames_cache[path] = frames
+	var anim := AnimatedSprite2D.new()
+	anim.sprite_frames = frames
+	anim.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	anim.scale = Vector2.ONE * 4.2 * Coords.PIXELS_PER_UNIT * size_multiplier / 172.0
+	anim.offset.y = -82.0
+	add_child(anim)
+	anim.play(&"default")
+	anim.frame = variant
+	_sprite = anim
+	return true
 
 
 func _try_art(variant: int) -> bool:
