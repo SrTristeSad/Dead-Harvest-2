@@ -1,0 +1,45 @@
+# Banners of the Eight — Alfa 0.1 (teste interno)
+
+Esta compilação é destinada a testes de jogabilidade no PC, não ao lançamento comercial.
+
+## Iniciar
+
+- Windows: extraia todos os arquivos e abra Banners-of-the-Eight.exe.
+- Linux: extraia o pacote, conceda permissão de execução se necessário e abra Banners-of-the-Eight.x86_64.
+- Projeto-fonte: abra project.godot no Godot 4.6.2 e pressione F5.
+
+Selecione Skirmish, mantenha 2D nativo, escolha um mapa, duas facções e a dificuldade. Para a primeira partida, use Normal.
+
+## Controles
+
+- Mouse esquerdo: selecionar; arraste para selecionar várias tropas.
+- Mouse direito: mover, atacar alvo, coletar ou definir ponto de reunião.
+- WASD/setas: câmera.
+- H: manter posição; P: patrulhar; Home: castelo.
+- Ctrl+1 a Ctrl+9: salvar grupo; 1 a 9: selecionar grupo.
+- Esc: cancelar modo de ordem e limpar seleção.
+- Use o painel inferior para construção, recrutamento, pesquisa e poderes.
+- Use o minimapa para navegar ou enviar ordens.
+
+## Checklist manual
+
+1. Recrute trabalhadores, colete ouro e construa uma fazenda.
+2. Recrute diferentes soldados e use o filtro de tropas selecionadas.
+3. Explore a neblina, ataque e defenda sua base.
+4. Teste heróis, poderes, salvamento e retomada.
+5. Destrua um castelo e confira o resultado.
+6. Repita com outra facção e outro mapa.
+
+Anote mapa, facções, dificuldade, seed, resolução, revisão e passos para reproduzir falhas. Inclua captura de tela ou log se possível.
+
+## Limitações conhecidas
+
+- O pacote automatizado usa recursos originais do repositório e desenhos alternativos; não inclui o Tiny Swords local.
+- No projeto-fonte, PREPARAR_2D.bat importa o ZIP Tiny Swords fornecido pelo usuário. Não é obrigatório.
+- Multiplayer não está disponível no modo 2D nativo.
+- Uma pesquisa ainda depende de definição de regra no projeto original.
+- Avaliação visual, sonora e equilíbrio de partidas completas ainda são necessários.
+- Não há avaliação gráfica ou execução real do Windows no ambiente de CI Linux.
+- O código MIT original e seus avisos permanecem no arquivo LICENSE.txt. Antes de distribuição pública, revisar as licenças de todos os recursos gráficos e de áudio.
+
+Base: Banners of the Eight, copyright 2026 Flakerim Ismani, licença MIT.
