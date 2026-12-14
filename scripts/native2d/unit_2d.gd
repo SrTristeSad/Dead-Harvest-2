@@ -1917,7 +1917,7 @@ func use_power_2d(power_id: StringName, at: Vector2) -> bool:
 	_power_cooldowns[power_id] = _power_cooldown(spec)
 	if bool(spec.get("once", false)) or (level >= 3 and bool(spec.get("level3_once", false))):
 		GameState.mark_native_hero_power_once(team, unit_id, power_id)
-	world.spawn_power_fx_2d(at, radius, spec.get("color", Color.WHITE))
+	world.spawn_power_fx_2d(at, radius, spec.get("color", Color.WHITE), String(spec.kind))
 	hero_power_used.emit(self, power_id)
 	return true
 
