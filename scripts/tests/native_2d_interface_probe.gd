@@ -201,6 +201,29 @@ func _run() -> void:
 	if is_instance_valid(build_button):
 		_expect(build_button.icon != null and build_button.tooltip_text.contains("Área:"), "Construction action shows icon and actual footprint")
 	player.gold = saved_gold
+	# Mixed selection shows one card per selected type, with live totals.
+	var roster_a = world.spawn_unit_2d(&"thornblade", team, Vector2(45, 40))
+	var roster_b = world.spawn_unit_2d(&"thornblade", team, Vector2(46, 40))
+	var roster_archer = world.spawn_unit_2d(&"briar_caster", team, Vector2(47, 40))
+	var roster_enemy = world.spawn_unit_2d(&"drudge", enemy, Vector2(48, 40))
+	Selection.select_units([roster_a, roster_b, roster_archer, roster_enemy])
+	var grouped: Dictionary = world.selection_roster_2d()
+	_expect(grouped.size() == 2 and grouped[&"thornblade"].count == 2, "Roster groups selected allies by exact unit type and excludes enemies")
+	_expect(world._selection_strip.get_child_count() == 2 and world._selection_scroll.visible, "Selection shows one card per type")
+	var infantry_card: Button = world._selection_buttons[&"thornblade"]
+	roster_a.hp = 1
+	roster_a.add_status_effect(&"burn", 1.0, 3.0)
+	world._refresh_selection_strip()
+	grouped = world.selection_roster_2d()
+	_expect(grouped[&"thornblade"].hp == roster_a.hp + roster_b.hp and grouped[&"thornblade"].affected == 1, "Roster tracks live health and effects")
+	_expect(world._selection_buttons[&"thornblade"] == infantry_card and infantry_card.text.contains("Efeitos 1"), "Roster updates without replacing existing card")
+	world._filter_selected_type(&"thornblade")
+	_expect(Selection.units.size() == 2 and Selection.units.has(roster_a) and Selection.units.has(roster_b), "Type filter selects only matching previously selected friendly units")
+	roster_b.apply_damage(roster_b.hp * 3)
+	world._refresh_selection_strip()
+	_expect(world.selection_roster_2d()[&"thornblade"].count == 1, "Dead units removed from roster")
+	Selection.select_building(own_keep)
+	_expect(not world._selection_scroll.visible and world._selection_strip.get_child_count() == 0, "Building selection hides troop roster")
 	_expect(_count_3d(world) == 0, "UI and spatial index add no 3D nodes")
 	if failures == 0:
 		print("[PASS] native 2D minimap, HUD and spatial index probe")
