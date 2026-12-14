@@ -224,6 +224,24 @@ func _run() -> void:
 	_expect(world.selection_roster_2d()[&"thornblade"].count == 1, "Dead units removed from roster")
 	Selection.select_building(own_keep)
 	_expect(not world._selection_scroll.visible and world._selection_strip.get_child_count() == 0, "Building selection hides troop roster")
+	# Notices reflect only friendly events, coalesce repeated production,
+	# retain urgent alerts under load and expire after their display time.
+	world._match_notices.clear()
+	GameState.notify_unit_trained(enemy, &"drudge")
+	_expect(world._match_notices.is_empty(), "Enemy training never appears in friendly event feed")
+	GameState.notify_unit_trained(team, &"thornblade")
+	GameState.notify_unit_trained(team, &"thornblade")
+	_expect(world._match_notices.size() == 1 and world._notice_label.text.contains("×2"), "Repeated friendly events coalesce")
+	world._notice_base_attack(team, enemy, &"keep")
+	for i in range(8):
+		world._push_match_notice("fixture:%d" % i, "Fixture %d" % i)
+	_expect(world._match_notices.size() == world.NOTICE_LIMIT, "Event feed is bounded")
+	_expect(world._notice_label.text.contains("sob ataque"), "Routine notices preserve urgent warning")
+	world._tick_match_notices(6.0)
+	_expect(world._match_notices.is_empty() and world._notice_label.text.is_empty(), "Event feed expires")
+	_expect(world.combat_value_visible_2d(own_keep) and not world.combat_value_visible_2d(keep), "Floating combat numbers follow fog visibility")
+	world.spawn_combat_value_2d(own_keep, 20, false)
+	_expect(world._floating_values.is_empty(), "Headless avoids allocating cosmetic combat labels")
 	_expect(_count_3d(world) == 0, "UI and spatial index add no 3D nodes")
 	if failures == 0:
 		print("[PASS] native 2D minimap, HUD and spatial index probe")
