@@ -72,8 +72,17 @@ func _run() -> void:
 	world.camera.zoom = Vector2(0.8, 0.8)
 	GameState.match_time = 153.25
 	var gold: int = player.gold
+	korrin.hold_position_2d()
+	var patrol_unit = world.spawn_unit_2d(&"brassguard", team, Vector2(-25, 15))
+	patrol_unit.patrol_to_2d(Vector2(-25, 20))
+	patrol_unit._patrol_next_leg()
 	var snapshot: Dictionary = Save.capture(world)
 	_expect(Save.validate(snapshot).ok, "Snapshot validates")
+	var legacy: Dictionary = snapshot.duplicate(true)
+	for row in legacy.units:
+		for key in Save.TACTICAL_FIELDS:
+			row.fields.erase(key)
+	_expect(Save.validate(legacy).ok, "Older native saves remain valid")
 	var path: String = Save.DIR + "/ci_probe.save"
 	_expect(Save.save_to_path(snapshot, path).ok, "Disk write")
 	var read: Dictionary = Save.read_from_path(path)
@@ -116,6 +125,12 @@ func _run() -> void:
 		_expect(loaded_machine.has_status_effect(&"bleed") and is_instance_valid(loaded_machine._status_effects[0].source), "Status effect and source restored")
 	if loaded_korrin != null:
 		_expect(loaded_korrin.level == 3 and loaded_korrin.xp == 300, "Hero progress")
+		_expect(loaded_korrin.holding_position, "Stationary defense survives reload")
+	var loaded_patrol: bool = false
+	for actor in restored_player.units:
+		if actor.unit_id == &"brassguard" and actor.patrol_active:
+			loaded_patrol = actor.patrol_returning and actor.patrol_origin == Vector2(-25, 15) and actor.patrol_destination == Vector2(-25, 20)
+	_expect(loaded_patrol, "Patrol route and direction survive reload")
 	if loaded_barracks != null:
 		_expect(loaded_barracks.under_construction and is_equal_approx(loaded_barracks.build_time_left, left), "Construction progress")
 	_expect(restored_player.pending_hero_respawns.size() == 1, "Pending hero respawn")
