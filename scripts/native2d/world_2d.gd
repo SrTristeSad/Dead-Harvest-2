@@ -13,6 +13,7 @@ const DEFAULT_MAP := "res://maps/forest_crossing.json"
 const AIController := preload("res://scripts/ai/ai_controller.gd")
 const NativeTech := preload("res://scripts/native2d/research_support.gd")
 const NativePowers := preload("res://scripts/native2d/hero_power_support.gd")
+const CorpseBody := preload("res://scripts/native2d/corpse_2d.gd")
 var _power_mode: StringName = &""
 var _power_caster: Node2D
 var _command_signature: String = ""
@@ -173,6 +174,126 @@ func spawn_unit_2d(id: StringName, team: int, at: Vector2, squad_id: StringName 
 	if squad_id != &"":
 		SquadScript.assign(unit)
 	return unit
+
+
+func _find_summon_position_2d(at: Vector2) -> Variant:
+	if not NavSystem.is_ready_for_queries() or not at.is_finite():
+		return null
+	var grid = NavSystem.grid
+	var center: Vector2i = grid.world_to_cell(at)
+	# Deterministic bounded search, with one-cell spacing between actors.
+	# Summons must never materialize inside buildings, trees or map borders.
+	for radius in range(7):
+		for y in range(-radius, radius + 1):
+			for x in range(-radius, radius + 1):
+				if maxi(absi(x), absi(y)) != radius:
+					continue
+				var cell := center + Vector2i(x, y)
+				if not grid.is_cell_walkable(cell):
+					continue
+				var candidate: Vector2 = at if radius == 0 else grid.cell_to_world(cell)
+				if not contains_world_point_2d(candidate):
+					continue
+				var clear: bool = true
+				for actor in get_tree().get_nodes_in_group("units"):
+					if is_instance_valid(actor) and actor is Node2D and not actor.dead and actor.world_position_2d().distance_squared_to(candidate) < 0.81:
+						clear = false
+						break
+				if clear:
+					return candidate
+	return null
+
+
+func spawn_temporary_unit_2d(id: StringName, team: int, at: Vector2, lifetime: float, decoy_hp: int = 0) -> Node2D:
+	if not GameState.match_active or lifetime <= 0.0 or not is_instance_valid(actors) or GameState.get_player(team) == null:
+		return null
+	var found: Variant = _find_summon_position_2d(at)
+	if found == null:
+		return null
+	var unit = UnitBody.new()
+	unit.setup(id, team)
+	if unit.data.is_empty():
+		unit.free()
+		return null
+	# Set before _ready: Player excludes temporary troops from combat counts.
+	unit.set_meta("temporary_summon", true)
+	unit.set_meta("temporary_lifetime", lifetime)
+	unit.set_meta("husk_rebirthed", true)
+	unit.temporary_time_left = lifetime
+	if decoy_hp > 0:
+		unit.set_meta("mirage_decoy", true)
+		unit.data["hp"] = decoy_hp
+		unit.data["damage"] = 0
+		unit.data["attack_range"] = 0.0
+		unit.data["can_build"] = false
+		unit.data["display_name"] = "Mirage Decoy"
+		unit.max_hp = decoy_hp
+		unit.hp = decoy_hp
+	var pos: Vector2 = found
+	unit.position = Coords.to_pixels(pos)
+	actors.add_child(unit)
+	return unit
+
+
+func summon_power_units_2d(team: int, at: Vector2, radius: float, spec: Dictionary) -> int:
+	var lifetime: float = float(spec.get("magnitude", 60))
+	var spawned: int = 0
+	var attempted: int = 0
+	for entry in spec.get("summon_units", []):
+		if not entry is Array or entry.size() < 2:
+			continue
+		var id: StringName = StringName(entry[0])
+		var count: int = int(entry[1])
+		for i in range(count):
+			# Original radial placement, with collision-safe positions.
+			var angle: float = float(attempted) * TAU / float(maxi(1, count + attempted))
+			attempted += 1
+			var offset := Vector2(cos(angle), sin(angle)) * maxf(1.0, radius)
+			if spawn_temporary_unit_2d(id, team, at + offset, lifetime) != null:
+				spawned += 1
+	return spawned
+
+
+func record_corpse_2d(dead_unit: Node2D, source: AnimatedSprite2D = null) -> Node2D:
+	if not is_instance_valid(actors) or not is_instance_valid(dead_unit):
+		return null
+	if dead_unit.has_meta("temporary_summon") or dead_unit.has_meta("mirage_decoy"):
+		return null
+	var corpse = CorpseBody.new()
+	corpse.name = "Corpse_%s" % String(dead_unit.unit_id)
+	corpse.setup(dead_unit, source)
+	actors.add_child(corpse)
+	corpse.global_position = dead_unit.global_position
+	return corpse
+
+
+func reanimate_corpses_2d(team: int, at: Vector2, radius: float, count: int, lifetime: float) -> int:
+	if count <= 0 or lifetime <= 0.0:
+		return 0
+	var candidates: Array[Dictionary] = []
+	for node in get_tree().get_nodes_in_group("corpses"):
+		if not is_instance_valid(node) or not node is Node2D or not node.has_method("available") or not node.available():
+			continue
+		var distance: float = node.world_position_2d().distance_to(at)
+		if distance <= radius:
+			candidates.append({"node": node, "distance": distance})
+	candidates.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return float(a.distance) < float(b.distance)
+	)
+	var raised: int = 0
+	for entry in candidates:
+		if raised >= count:
+			break
+		var corpse: Node2D = entry.node
+		if not is_instance_valid(corpse) or not corpse.available():
+			continue
+		var husk: Node2D = spawn_temporary_unit_2d(&"husk_bearer", team, corpse.world_position_2d(), lifetime)
+		if husk == null:
+			continue
+		husk.set_meta("reanimated_husk", true)
+		corpse.consume()
+		raised += 1
+	return raised
 
 
 func schedule_husk_rebirth_2d(team: int, at: Vector2, delay: float, hp_ratio: float) -> void:

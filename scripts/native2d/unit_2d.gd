@@ -1,7 +1,8 @@
 extends CharacterBody2D
 ## Native port of the upstream Unit's movement/selection contract.
 ## Basic combat, construction, repair and harvesting ported from Unit.
-## Faction signatures, tech/status hooks, hero powers and respawn remain pending.
+## Native roster effects, hero progression, and supported active powers.
+## Remaining hero passives and unsupported powers are migrated separately.
 const Coords := preload("res://scripts/native2d/world_coords.gd")
 const UnitArt := preload("res://scripts/visual/tiny_swords_unit.gd")
 const MountedArt := preload("res://scripts/visual/original_mounted_pixel_art.gd")
@@ -99,6 +100,7 @@ const HOWL_MOVE_SPEED_MULT := 1.25
 var level: int = 1
 var xp: int = 0
 var _power_cooldowns: Dictionary = {}
+var temporary_time_left: float = -1.0
 signal hero_leveled(unit: Node, new_level: int)
 signal hero_xp_changed(unit: Node)
 signal hero_power_used(unit: Node, power_id: StringName)
@@ -128,8 +130,11 @@ func _ready() -> void:
 	if player != null:
 		player.add_unit(self)
 	CommandBus.register_node(self, &"unit")
-	_apply_researched_techs()
+	if not has_meta("mirage_decoy"):
+		_apply_researched_techs()
 	_make_sprite()
+	if has_meta("mirage_decoy") and is_instance_valid(_sprite):
+		_sprite.modulate = Color(0.85, 0.90, 1.0, 0.6)
 
 
 func _exit_tree() -> void:
@@ -256,6 +261,8 @@ func _face_2d(at: Vector2) -> void:
 
 func _physics_process(delta: float) -> void:
 	if dead or not GameState.match_active:
+		return
+	if _tick_temporary_lifetime(delta):
 		return
 	attack_cooldown_left = maxf(0.0, attack_cooldown_left - delta)
 	_attack_anim_left = maxf(0.0, _attack_anim_left - delta)
@@ -449,12 +456,17 @@ func _die(source: Object) -> void:
 	state = STATE_DEAD
 	collision_layer = 0
 	collision_mask = 0
-	_spawn_signature_death_units()
-	_schedule_husk_rebirth()
+	var temporary: bool = has_meta("temporary_summon") or has_meta("mirage_decoy")
+	if not temporary:
+		_spawn_signature_death_units()
+		_schedule_husk_rebirth()
+		var world: Node = get_tree().get_first_node_in_group("native_rts_world")
+		if world != null:
+			world.record_corpse_2d(self, _sprite)
 	died.emit(self)
 	var killer: int = int(source.get("team")) if is_instance_valid(source) and "team" in source else GameState.TEAM_NEUTRAL
 	var hero_killer: bool = is_instance_valid(source) and source.has_method("is_hero") and source.is_hero()
-	GameState.record_unit_death(team, killer, is_hero(), hero_killer, not can_build(), unit_id, Coords.to_legacy(world_position_2d()))
+	GameState.record_unit_death(team, killer, is_hero(), hero_killer, not temporary and not can_build(), unit_id, Coords.to_legacy(world_position_2d()))
 	if is_hero() and not has_meta("temporary_summon") and not has_meta("mirage_decoy"):
 		GameState.queue_hero_respawn(team, unit_id, level, xp)
 	var player = GameState.get_player(team)
@@ -1520,6 +1532,16 @@ func use_power_2d(power_id: StringName, at: Vector2) -> bool:
 		"rally_train": _apply_rally_train(spec)
 		"brass_verdict": _apply_brass_verdict(at, radius, float(magnitude))
 		"first_pack": _apply_first_pack(at, radius, float(magnitude))
+		"summon_units":
+			if world.summon_power_units_2d(team, at, radius, spec) <= 0:
+				return false
+		"reanimate":
+			# A successful raise consumes a corpse exactly once.
+			if world.reanimate_corpses_2d(team, at, radius, magnitude, 30.0) <= 0:
+				return false
+		"mirage":
+			if world.spawn_temporary_unit_2d(&"curved_blade", team, at, 10.0, maxi(100, magnitude)) == null:
+				return false
 		_: return false
 	_power_cooldowns[power_id] = _power_cooldown(spec)
 	if bool(spec.get("once", false)) or (level >= 3 and bool(spec.get("level3_once", false))):
@@ -1610,3 +1632,31 @@ func _apply_civic_light(at: Vector2, radius: float, amount: int) -> void:
 				_apply_direct_damage(actor, maxi(1, amount))
 	if level >= 3:
 		_apply_heal_aura(at, radius, 80)
+
+
+func _tick_temporary_lifetime(delta: float) -> bool:
+	if dead:
+		return true
+	if temporary_time_left < 0.0:
+		return false
+	temporary_time_left = maxf(0.0, temporary_time_left - delta)
+	if temporary_time_left > 0.0:
+		return false
+	expire_temporary_2d()
+	return true
+
+
+func expire_temporary_2d() -> void:
+	if dead or not has_meta("temporary_summon"):
+		return
+	# Expiry is not a kill: no corpse, death triggers, statistics or XP.
+	_cancel_orders()
+	state = STATE_DEAD
+	collision_layer = 0
+	collision_mask = 0
+	hide()
+	var player = GameState.get_player(team)
+	if player != null:
+		player.remove_unit(self)
+	Selection.prune_invalid()
+	queue_free()
