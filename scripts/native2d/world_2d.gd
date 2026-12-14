@@ -27,6 +27,7 @@ var _idle_button: Button
 var _queue_details: Label
 var _hud_refresh_left: float = 0.0
 var _attack_move_mode: bool = false
+var _patrol_mode: bool = false
 var _pending_husk_rebirths: Array[Dictionary] = []
 var _save_slot_picker: OptionButton
 var _save_feedback: Label
@@ -592,12 +593,17 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
 		if _attack_move_mode and event.pressed:
 			if event.button_index == MOUSE_BUTTON_LEFT:
-				issue_ground_order_2d(Coords.to_world(get_global_mouse_position()), true)
+				if _patrol_mode:
+					issue_patrol_order_2d(Coords.to_world(get_global_mouse_position()))
+				else:
+					issue_ground_order_2d(Coords.to_world(get_global_mouse_position()), true)
 				_attack_move_mode = false
+				_patrol_mode = false
 				queue_redraw()
 				return
 			if event.button_index == MOUSE_BUTTON_RIGHT:
 				_attack_move_mode = false
+				_patrol_mode = false
 				queue_redraw()
 				return
 		if _faction_power_mode != &"" and event.pressed:
@@ -643,10 +649,15 @@ func _unhandled_input(event: InputEvent) -> void:
 				Selection.assign_group(idx)
 			else:
 				Selection.recall_group(idx, event.shift_pressed)
+		elif key == KEY_H:
+			_hold_selected()
+		elif key == KEY_P:
+			_start_patrol()
 		elif key == KEY_HOME:
 			_focus_home_keep()
 		elif key == KEY_ESCAPE:
 			_attack_move_mode = false
+			_patrol_mode = false
 			_clear_power_mode()
 			_build_mode = &""
 			Selection.clear()
@@ -702,6 +713,7 @@ func _exit_tree() -> void:
 func _on_native_match_ended(winner: int) -> void:
 	_match_result = "VITÓRIA" if winner == GameState.human_team else "DERROTA"
 	_attack_move_mode = false
+	_patrol_mode = false
 	_build_mode = &""
 	_clear_power_mode()
 	MapSession.last_match_winner_team = winner
@@ -801,6 +813,8 @@ func _refresh_commands() -> void:
 				label += "\n%ds" % ceili(hero.get_power_cooldown(power_id))
 			_add_action(label, _set_power_mode.bind(power_id), not hero.can_use_power(power_id))
 		_add_action("Ataque-mover", _start_attack_move)
+		_add_action("Manter posição (H)", _hold_selected)
+		_add_action("Patrulhar (P)", _start_patrol)
 		_add_action("Parar", _stop_selected)
 		return
 	for unit in Selection.units:
@@ -810,6 +824,8 @@ func _refresh_commands() -> void:
 					var spec: Dictionary = FactionDB.building(id)
 					_add_action("%s\n%d ouro" % [spec.get("display_name", id), spec.get("cost", 0)], _set_build_mode.bind(id), false, &"build", id)
 			_add_action("Ataque-mover", _start_attack_move)
+			_add_action("Manter posição (H)", _hold_selected)
+			_add_action("Patrulhar (P)", _start_patrol)
 			_add_action("Parar", _stop_selected)
 			return
 	if Selection.has_building() and Selection.building.team == team:
@@ -836,6 +852,8 @@ func _refresh_commands() -> void:
 				_add_action("%s\n%d ouro" % [spec.get("display_name", id), FactionDB.unit_train_cost(id)], _train_selected.bind(id), false, &"train", id)
 	elif not Selection.units.is_empty():
 		_add_action("Ataque-mover", _start_attack_move)
+		_add_action("Manter posição (H)", _hold_selected)
+		_add_action("Patrulhar (P)", _start_patrol)
 		_add_action("Parar", _stop_selected)
 
 
@@ -854,6 +872,7 @@ func _add_action(caption: String, action: Callable, disabled: bool = false, kind
 
 func _set_build_mode(id: StringName) -> void:
 	_attack_move_mode = false
+	_patrol_mode = false
 	_clear_power_mode()
 	_build_mode = id
 	queue_redraw()
@@ -884,6 +903,32 @@ func _research_selected(id: StringName) -> void:
 		_refresh_commands()
 
 
+func _hold_selected() -> void:
+	_attack_move_mode = false
+	_patrol_mode = false
+	_build_mode = &""
+	_clear_power_mode()
+	CommandBus.submit_native_2d(&"hold_position", GameState.human_team, _commandable_units())
+	queue_redraw()
+
+
+func _start_patrol() -> void:
+	_start_attack_move()
+	_patrol_mode = _attack_move_mode
+	queue_redraw()
+
+
+func issue_patrol_order_2d(at: Vector2) -> void:
+	if not GameState.match_active or _leaving_match or not contains_world_point_2d(at):
+		return
+	var units: Array = _commandable_units()
+	if units.is_empty():
+		return
+	var result: Dictionary = CommandBus.submit_native_2d(&"patrol", GameState.human_team, units, null, at)
+	if bool(result.get("ok", false)):
+		_show_ground_order_2d(units, true)
+
+
 func _stop_selected() -> void:
 	CommandBus.submit_native_2d(&"stop", GameState.human_team, _commandable_units())
 
@@ -898,6 +943,7 @@ func _process(delta: float) -> void:
 			queue_redraw()
 	if _attack_move_mode and (_commandable_units().is_empty() or not GameState.match_active):
 		_attack_move_mode = false
+		_patrol_mode = false
 		queue_redraw()
 	if _build_mode != &"" or _faction_power_mode != &"" or _attack_move_mode:
 		queue_redraw()
@@ -995,11 +1041,11 @@ func _refresh_match_hud() -> void:
 			if count == 1 and is_instance_valid(Selection.units[0]):
 				var unit = Selection.units[0]
 				var states: Array[String] = ["Ocioso", "Movendo", "Ataque-mover", "Atacando", "Morto", "Construindo", "Reparando", "Coletando"]
-				_details.text = "%s | HP %d/%d | %s | Ouro carregado %d" % [unit.data.get("display_name", unit.unit_id), unit.hp, unit.max_hp, states[clampi(unit.state, 0, 7)], carried]
+				_details.text = "%s | HP %d/%d | %s | Ouro carregado %d" % [unit.data.get("display_name", unit.unit_id), unit.hp, unit.max_hp, ("Mantendo posição" if unit.holding_position else ("Patrulhando" if unit.patrol_active else states[clampi(unit.state, 0, 7)])), carried]
 		else:
 			_details.text = "Selecione tropas ou construções. Clique direito para dar ordens."
 	if _attack_move_mode:
-		_queue_details.text = "ATAQUE-MOVER: escolha destino com o esquerdo; direito cancela."
+		_queue_details.text = "PATRULHA: escolha destino; direito cancela." if _patrol_mode else "ATAQUE-MOVER: escolha destino com o esquerdo; direito cancela."
 	elif _build_mode != &"":
 		_queue_details.text = "CONSTRUÇÃO: clique no terreno; direito cancela."
 	elif _power_mode != &"" or _faction_power_mode != &"":
@@ -1062,6 +1108,7 @@ func _set_power_mode(id: StringName) -> void:
 		return
 	_build_mode = &""
 	_attack_move_mode = false
+	_patrol_mode = false
 	_faction_power_mode = &""
 	_power_caster = hero
 	_power_mode = id
@@ -1312,6 +1359,7 @@ func _set_faction_mode(id: StringName) -> void:
 		return
 	_clear_power_mode()
 	_attack_move_mode = false
+	_patrol_mode = false
 	_build_mode = &""
 	_faction_power_mode = id
 	queue_redraw()
@@ -1475,6 +1523,7 @@ func select_idle_worker_2d() -> void:
 		if is_instance_valid(actor) and not actor.dead and actor.can_build() and not actor.has_meta("temporary_summon") and actor.state == UnitBody.STATE_IDLE:
 			_idle_worker_cursor = i
 			_attack_move_mode = false
+			_patrol_mode = false
 			_build_mode = &""
 			_clear_power_mode()
 			Selection.select_units([actor])
@@ -1488,6 +1537,7 @@ func _start_attack_move() -> void:
 	_build_mode = &""
 	_clear_power_mode()
 	_attack_move_mode = true
+	_patrol_mode = false
 	queue_redraw()
 
 
@@ -1537,8 +1587,12 @@ func issue_minimap_order_2d(at: Vector2) -> void:
 		_build_mode = &""
 		_clear_power_mode()
 		return
-	issue_ground_order_2d(at, _attack_move_mode)
+	if _patrol_mode:
+		issue_patrol_order_2d(at)
+	else:
+		issue_ground_order_2d(at, _attack_move_mode)
 	_attack_move_mode = false
+	_patrol_mode = false
 	queue_redraw()
 
 
