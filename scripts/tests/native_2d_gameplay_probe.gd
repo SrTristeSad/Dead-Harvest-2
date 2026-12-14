@@ -131,6 +131,31 @@ func _ready() -> void:
 	scanner.selected = true
 	_expect(scanner._refresh_visual_if_changed(), "Selection change refreshes visual overlay")
 	_expect(not scanner._refresh_visual_if_changed(), "Stable selection does not repeatedly redraw")
+	# Attack orders must not calculate a redundant path to a victim's center.
+	var path_count: int = int(NavSystem.grid.path_stats().queries)
+	scanner.stop()
+	_expect(scanner.attack_target_2d(scan_target), "Attack order accepted without eager route")
+	_expect(int(NavSystem.grid.path_stats().queries) == path_count, "Attack order defers route to approach planner")
+	scanner.stop()
+	# Reserve a complete divider to create an unreachable target in an
+	# isolated grid, then release it and verify automatic recovery.
+	var saved_grid = NavSystem.grid
+	var isolated = preload("res://scripts/native2d/nav_grid_2d.gd").new()
+	isolated.build_grid(10, 10)
+	isolated.reserve_area("test-divider", Vector2.ZERO, Vector2(1, 22))
+	NavSystem.grid = isolated
+	scanner.position = Coords.to_pixels(Vector2(-5, 0))
+	var unreachable_goal := Vector2(5, 0)
+	scanner.move_to_2d(unreachable_goal)
+	var initial_queries: int = int(isolated.path_stats().queries)
+	for i in range(10):
+		_expect(not scanner._travel_to(unreachable_goal, 0.016), "No path does not count as arrival")
+	_expect(int(isolated.path_stats().queries) == initial_queries, "Unreachable route retries are throttled")
+	isolated.release_area("test-divider")
+	scanner._travel_to(unreachable_goal, 0.016)
+	_expect(not scanner._path.is_empty(), "Topology change immediately retries unreachable route")
+	NavSystem.grid = saved_grid
+	scanner.stop()
 	_expect(_count_3d(world) == 0, "Gameplay spawns no 3D nodes")
 	Selection.clear()
 	if failures == 0:
