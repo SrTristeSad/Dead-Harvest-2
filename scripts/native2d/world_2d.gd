@@ -85,6 +85,11 @@ var _floating_values: Dictionary = {}
 const FLOATING_VALUE_LIMIT: int = 64
 
 var _command_panel: HBoxContainer
+var _command_tabs: HBoxContainer
+var _active_command_category: StringName = &""
+var _command_context: String = ""
+var _minimap_panel: PanelContainer
+var _save_controls: HBoxContainer
 var _selection_scroll: ScrollContainer
 var _selection_strip: HBoxContainer
 var _selection_buttons: Dictionary = {}
@@ -696,7 +701,7 @@ func _build_overlay() -> void:
 	_status.text = "Ouro · Exército · Trabalhadores"
 	layer.add_child(_status)
 	_notice_label = Label.new()
-	_notice_label.position = Vector2(20, 53)
+	_notice_label.position = Vector2(20, 68)
 	_notice_label.add_theme_font_size_override("font_size", 17)
 	_notice_label.add_theme_color_override("font_outline_color", Color.BLACK)
 	_notice_label.add_theme_constant_override("outline_size", 4)
@@ -1018,7 +1023,7 @@ func _build_command_panel(layer: CanvasLayer) -> void:
 	var panel := PanelContainer.new()
 	layer.add_child(panel)
 	panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	panel.offset_top = -144
+	panel.offset_top = -186
 	_selection_panel = panel
 	var frame := StyleBoxFlat.new()
 	frame.bg_color = Color("#30271f")
@@ -1047,6 +1052,9 @@ func _build_command_panel(layer: CanvasLayer) -> void:
 	col.add_child(_selection_scroll)
 	_selection_strip = HBoxContainer.new()
 	_selection_scroll.add_child(_selection_strip)
+	_command_tabs = HBoxContainer.new()
+	_command_tabs.add_theme_constant_override("separation", 8)
+	col.add_child(_command_tabs)
 	var scroll := ScrollContainer.new()
 	scroll.custom_minimum_size.y = 78
 	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -1089,7 +1097,10 @@ func _refresh_selection_strip() -> void:
 	var ids: Array = roster.keys()
 	ids.sort()
 	_selection_scroll.visible = not ids.is_empty()
-	_selection_panel.offset_top = -208 if not ids.is_empty() else -144
+	_selection_panel.offset_top = -246 if not ids.is_empty() else -186
+	if is_instance_valid(_minimap_panel):
+		_minimap_panel.offset_bottom = _selection_panel.offset_top - 8
+		_minimap_panel.offset_top = _minimap_panel.offset_bottom - 300
 	if ids != _selection_strip_signature:
 		_selection_strip_signature = ids.duplicate()
 		_selection_buttons.clear()
@@ -1117,6 +1128,29 @@ func _refresh_selection_strip() -> void:
 
 
 func _refresh_commands() -> void:
+	if not is_instance_valid(_command_panel):
+		return
+	var context: String = "none"
+	if Selection.has_building():
+		context = "building:%s" % Selection.building.get_instance_id()
+	elif not Selection.units.is_empty():
+		var hero: Node2D = _selected_hero()
+		context = "army"
+		if hero != null:
+			context = "hero:%s" % hero.get_instance_id()
+		else:
+			for unit in _commandable_units():
+				if unit.can_build():
+					context = "worker"
+					break
+	if context != _command_context:
+		_active_command_category = &""
+		_command_context = context
+	_populate_commands()
+	_rebuild_command_tabs()
+
+
+func _populate_commands() -> void:
 	if _command_panel == null:
 		return
 	_refresh_selection_strip()
@@ -1137,7 +1171,7 @@ func _refresh_commands() -> void:
 				label += "\nUtilizado"
 			elif hero.get_power_cooldown(power_id) > 0.0:
 				label += "\n%ds" % ceili(hero.get_power_cooldown(power_id))
-			_add_action(label, _set_power_mode.bind(power_id), not hero.can_use_power(power_id))
+			_add_action(label, _set_power_mode.bind(power_id), not hero.can_use_power(power_id), &"", &"", &"powers")
 		_add_action("Ataque-mover", _start_attack_move)
 		_add_action("Manter posição (H)", _hold_selected)
 		_add_action("Patrulhar (P)", _start_patrol)
@@ -1170,7 +1204,7 @@ func _refresh_commands() -> void:
 					continue
 				var research: Dictionary = FactionDB.tech(tech_id)
 				if not NativeTech.supported(tech_id):
-					_add_action("%s\nPorte pendente" % research.get("display_name", tech_id), Callable(), true)
+					_add_action("%s\nPorte pendente" % research.get("display_name", tech_id), Callable(), true, &"", &"", &"research")
 				else:
 					_add_action("%s\n%d ouro" % [research.get("display_name", tech_id), FactionDB.research_cost(tech_id)], _research_selected.bind(tech_id), false, &"research", tech_id)
 			for id in FactionDB.producer_units(p.faction_id, building.building_id):
@@ -1251,13 +1285,55 @@ func _add_recruit_action(id: StringName, building: Node) -> void:
 	button.tooltip_text = _recruit_tooltip(id, building)
 
 
-func _add_action(caption: String, action: Callable, disabled: bool = false, kind: StringName = &"", id: StringName = &"") -> void:
+static func command_category_2d(kind: StringName) -> StringName:
+	match kind:
+		&"build": return &"build"
+		&"train": return &"train"
+		&"research", &"tower", &"upgrade": return &"research"
+		_: return &"orders"
+
+
+func _rebuild_command_tabs() -> void:
+	for child in _command_tabs.get_children():
+		_command_tabs.remove_child(child)
+		child.queue_free()
+	var categories: Array[StringName] = []
+	var labels: Dictionary = {&"build": "Construir", &"train": "Recrutar", &"research": "Melhorias", &"powers": "Poderes", &"orders": "Ordens"}
+	for category in [&"build", &"train", &"research", &"powers", &"orders"]:
+		for child in _command_panel.get_children():
+			if child.get_meta("command_category", &"orders") == category:
+				categories.append(category)
+				break
+	if not categories.has(_active_command_category):
+		_active_command_category = categories[0] if not categories.is_empty() else &""
+	for category in categories:
+		var tab := Button.new()
+		tab.text = String(labels[category])
+		tab.toggle_mode = true
+		tab.button_pressed = category == _active_command_category
+		tab.set_meta("command_category", category)
+		tab.custom_minimum_size = Vector2(128, 32)
+		tab.pressed.connect(_select_command_category.bind(category))
+		_command_tabs.add_child(tab)
+	_select_command_category(_active_command_category)
+
+
+func _select_command_category(category: StringName) -> void:
+	_active_command_category = category
+	for tab in _command_tabs.get_children():
+		tab.set_pressed_no_signal(tab.get_meta("command_category") == category)
+	for child in _command_panel.get_children():
+		child.visible = child.get_meta("command_category", &"orders") == category
+
+
+func _add_action(caption: String, action: Callable, disabled: bool = false, kind: StringName = &"", id: StringName = &"", category: StringName = &"") -> void:
 	var button := Button.new()
 	button.text = caption
 	button.custom_minimum_size = Vector2(132, 64)
 	button.add_theme_font_size_override("font_size", 17)
 	button.set_meta("action_kind", kind)
 	button.set_meta("action_id", id)
+	button.set_meta("command_category", category if category != &"" else command_category_2d(kind))
 	button.disabled = disabled or (kind != &"" and not _action_available(kind, id))
 	if action.is_valid():
 		button.pressed.connect(action)
@@ -1451,7 +1527,7 @@ func _refresh_match_hud() -> void:
 	if is_instance_valid(_idle_button):
 		_idle_button.text = "Ociosos: %d" % idle
 		_idle_button.disabled = idle == 0 or not GameState.match_active
-	_queue_details.text = "Ouro em transporte: %d  |  Botão direito: ordem  ·  Home: castelo" % cargo
+	_queue_details.text = "Ouro em transporte: %d  ·  Botão direito: dar ordem" % cargo
 	if Selection.has_building():
 		var b = Selection.building
 		_details.text = "%s   |   HP %d/%d" % [b.data.get("display_name", b.building_id), b.hp, b.max_hp]
@@ -1513,7 +1589,7 @@ func _refresh_match_hud() -> void:
 				var states: Array[String] = ["Ocioso", "Movendo", "Ataque-mover", "Atacando", "Morto", "Construindo", "Reparando", "Coletando"]
 				_details.text = "%s | HP %d/%d | %s | Ouro carregado %d" % [unit.data.get("display_name", unit.unit_id), unit.hp, unit.max_hp, ("Mantendo posição" if unit.holding_position else ("Patrulhando" if unit.patrol_active else states[clampi(unit.state, 0, 7)])), carried]
 		else:
-			_details.text = "Selecione tropas ou construções. Clique direito para dar ordens."
+			_details.text = "Selecione uma unidade ou construção"
 	if _attack_move_mode:
 		_queue_details.text = "PATRULHA: escolha destino; direito cancela." if _patrol_mode else "ATAQUE-MOVER: escolha destino com o esquerdo; direito cancela."
 	elif _build_mode != &"":
@@ -1917,11 +1993,17 @@ func _build_save_panel(layer: CanvasLayer) -> void:
 	var panel := PanelContainer.new()
 	layer.add_child(panel)
 	panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
-	panel.position = Vector2(16, 52)
+	panel.position = Vector2(16, 220)
 	var col := VBoxContainer.new()
 	panel.add_child(col)
+	var toggle := Button.new()
+	toggle.text = "Partida / Salvar"
+	col.add_child(toggle)
 	var row := HBoxContainer.new()
+	_save_controls = row
+	row.visible = false
 	col.add_child(row)
+	toggle.pressed.connect(func() -> void: row.visible = not row.visible)
 	_save_slot_picker = OptionButton.new()
 	row.add_child(_save_slot_picker)
 	_refresh_save_slots()
@@ -2005,12 +2087,13 @@ func _request_exit_to_menu() -> void:
 func _build_minimap_panel(layer: CanvasLayer) -> void:
 	var panel := PanelContainer.new()
 	panel.name = "NativeMinimapPanel"
+	_minimap_panel = panel
 	layer.add_child(panel)
 	panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
 	panel.offset_left = 12
 	panel.offset_right = 320
-	panel.offset_top = -464
-	panel.offset_bottom = -152
+	panel.offset_top = -494
+	panel.offset_bottom = -194
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", 5)
 	panel.add_child(column)
