@@ -24,7 +24,7 @@ func _run() -> void:
 			var spec: Dictionary = BuildArt.asset_spec(role, team_id)
 			_expect(not spec.is_empty() and String(spec.get("path", "")).begins_with("res://assets/tiny_swords_cc0/"), "Bundled structure art: %s" % role)
 			if not spec.is_empty():
-				var art: Texture2D = BuildArt.load_art(String(spec.path))
+				var art: Texture2D = BuildArt.texture_for_spec(spec)
 				_expect(art != null and Rect2(Vector2.ZERO, art.get_size()).encloses(spec.rect), "Building crop is within original texture")
 	_expect(ResourceLoader.exists("res://assets/tiny_swords_cc0/terrain/ground.png") and ResourceLoader.exists("res://assets/tiny_swords_cc0/terrain/tree.png"), "Bundled tilemap and trees present")
 	var colors: Dictionary = {}
