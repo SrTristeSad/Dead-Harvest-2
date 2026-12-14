@@ -25,7 +25,7 @@ const PAWN_EXTRA := {
 const ANIMS := ["idle", "walk", "attack"]
 static var _cache: Dictionary = {}
 
-static func make(role: String, team: int) -> AnimatedSprite3D:
+static func make(role: String, team: int, hero: bool = false) -> AnimatedSprite3D:
 	if (not ROLES.has(role) and role != "lancer") or not [1, 2].has(team):
 		return null
 	var color_name: String = "Blue" if team == 1 else "Red"
@@ -68,11 +68,23 @@ static func make(role: String, team: int) -> AnimatedSprite3D:
 	sprite.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	sprite.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 	sprite.shaded = false
-	sprite.pixel_size = 0.022
-	sprite.position.y = 0.9
-	# Lancer sheets are larger but share approximately the same body scale.
-	if role == "lancer":
-		sprite.offset.y = 64.0
+	sprite.pixel_size = 0.022 * (1.20 if hero else 1.0)
+	# Body feet sit about 40px below the center in both sheet formats.
+	# Positive Sprite3D offsets move the artwork up; don't add a second
+	# 64px displacement just because the lancer sheet is wider.
+	sprite.offset.y = 40.0
+	sprite.position.y = 0.06
+	if hero:
+		var emblem := Label3D.new()
+		emblem.name = "HeroMarker"
+		emblem.text = "★"
+		emblem.font_size = 32
+		emblem.pixel_size = 0.018
+		emblem.modulate = Color(1.0, 0.78, 0.24)
+		emblem.outline_size = 6
+		emblem.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		emblem.position.y = 2.85
+		sprite.add_child(emblem)
 	sprite.set_meta("tiny_role", role)
 	sprite.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
 	sprite.play(&"idle")

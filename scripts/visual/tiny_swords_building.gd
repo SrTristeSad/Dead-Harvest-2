@@ -30,6 +30,6 @@ static func make(role: StringName, team: int, footprint: Vector2) -> Sprite3D:
 	sprite.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
 	sprite.pixel_size = maxf(footprint.x, footprint.y) * 1.12 / float(entry[1])
 	# Align the artwork's bottom to the existing world-space footprint center.
-	sprite.offset = Vector2(0.0, float(tex.get_height()) * 0.5 - float(entry[2]))
+	sprite.offset = Vector2(0.0, float(entry[2]) - float(tex.get_height()) * 0.5)
 	sprite.position.y = 0.12
 	return sprite

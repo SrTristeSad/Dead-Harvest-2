@@ -44,3 +44,7 @@ Base upstream importada com sucesso pelo GitHub Actions. O adaptador `scripts/vi
 ## 0.0.4 — Lanceiros e trabalho
 
 Sprites de lanceiros a pe nos quatro IDs cuja representacao upstream usa lanca; ataques em cinco direcoes com espelhamento. Cavalaria preservada. Trabalhadores exibem picareta na coleta de ouro e carga no retorno. Agua recebe textura do pacote, sem alterar a geometria do lago. O BAT deixa de reaplicar patches antigos porque o codigo esta integrado na main. Monges e herois continuam pendentes para preservar seus papeis originais. Validacao visual e execucao com assets locais pendentes.
+
+## 0.0.5 — Heróis, alinhamento e cura
+
+Os três comandantes a pé de Dardanor (Aelric, Theoda e Bevan) recebem temporariamente sprites Warrior ampliados e um marcador dourado. Os demais heróis e montarias preservam a arte original. O efeito do Monk é exibido somente quando uma unidade recupera HP real, com cache e limite de um efeito simultâneo por unidade. Corrigidos os offsets de edifícios e lanceiros segundo a convenção do Sprite3D. Os caminhos e dimensões dos sprites foram conferidos no ZIP; a execução gráfica ainda não foi validada. CI agora não cancela a verificação em andamento quando entra outro commit.

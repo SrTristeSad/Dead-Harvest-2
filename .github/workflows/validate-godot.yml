@@ -12,7 +12,7 @@ permissions:
   contents: read
 concurrency:
   group: godot-validation
-  cancel-in-progress: true
+  cancel-in-progress: false
 env:
   GODOT_VERSION: 4.6.2
 jobs:

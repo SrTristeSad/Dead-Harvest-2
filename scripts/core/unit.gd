@@ -187,6 +187,7 @@ var _visual_root: Node3D
 # Building._faction_model_cache.
 static var _unit_model_cache: Dictionary = {}
 const TinySwordsUnit = preload("res://scripts/visual/tiny_swords_unit.gd")
+const TinySwordsHealFx = preload("res://scripts/visual/tiny_swords_heal_fx.gd")
 var _tiny_sprite: AnimatedSprite3D = null
 var _anim_player: AnimationPlayer = null
 var _anim_names: Dictionary = {}  # logical String -> exposed StringName
@@ -384,8 +385,12 @@ func _setup_visuals() -> void:
 			FactionDB.ARCH_RANGED: role = "archer"
 		if role == "warrior" and unit_id in [&"pit_reaver", &"berserkskin", &"hammerwright", &"tooth_and_claw"]:
 			role = "lancer"
+		# Initial hero coverage: the three Dardanor foot commanders.
+		# Other heroes retain their unique models until suitable art exists.
+		if data.archetype == FactionDB.ARCH_HERO and unit_id in [&"captain_lieutenant", &"marshal_theoda", &"commander_bevan"]:
+			role = "warrior"
 		if not bool(data.get("mounted_visual", false)):
-			_tiny_sprite = TinySwordsUnit.make(role, team)
+			_tiny_sprite = TinySwordsUnit.make(role, team, data.archetype == FactionDB.ARCH_HERO)
 		if _tiny_sprite != null:
 			_visual_root.add_child(_tiny_sprite)
 			return
@@ -2502,7 +2507,10 @@ func is_camouflaged_from_team(viewer_team: int) -> bool:
 func heal(amount: int) -> void:
 	if state == STATE_DEAD or amount <= 0:
 		return
+	var hp_before: int = hp
 	hp = min(max_hp, hp + amount)
+	if hp > hp_before and not _headless():
+		TinySwordsHealFx.spawn(self, team)
 
 
 func refresh_effective_max_hp() -> void:
