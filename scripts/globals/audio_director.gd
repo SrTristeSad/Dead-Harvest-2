@@ -101,6 +101,11 @@ const MUSIC_PROFILES := {
 }
 
 const EVENT_CUES := {
+	&"unit_select": {"bus": "SFX", "family": "selection tap", "tone": 440.0, "interval": 1.25, "duration": 0.07, "priority": 0.15},
+	&"order_move": {"bus": "SFX", "family": "order acknowledgement", "tone": 330.0, "interval": 1.33, "duration": 0.10, "priority": 0.30},
+	&"order_attack": {"bus": "SFX", "family": "attack acknowledgement", "tone": 290.0, "interval": 0.80, "duration": 0.12, "priority": 0.45},
+	&"base_attack": {"bus": "SFX", "family": "warning horn", "tone": 185.0, "interval": 1.50, "duration": 0.32, "priority": 1.00},
+	&"hero_level": {"bus": "SFX", "family": "promotion chime", "tone": 440.0, "interval": 1.50, "duration": 0.22, "priority": 0.85},
 	&"ui_confirm": {"bus": "SFX", "family": "wood click", "tone": 660.0, "interval": 1.25, "duration": 0.08, "priority": 0.20},
 	&"ui_error": {"bus": "SFX", "family": "dull block", "tone": 180.0, "interval": 0.75, "duration": 0.12, "priority": 0.50},
 	&"build_started": {"bus": "SFX", "family": "hammer lift", "tone": 220.0, "interval": 1.15, "duration": 0.14, "priority": 0.35},
@@ -127,6 +132,10 @@ var _last_event: Dictionary = {}
 var _music_history: Array[Dictionary] = []
 var _event_history: Array[Dictionary] = []
 var _revealed_enemy_base_factions: Dictionary = {}
+var _native_cue_times: Dictionary = {}
+var _native_cue_until: int = 0
+var _native_cue_priority: float = 0.0
+var _event_streams: Dictionary = {}
 
 
 func _ready() -> void:
@@ -246,6 +255,25 @@ func play_event(kind: StringName, faction_id: StringName = &"", intensity: float
 	return last_event()
 
 
+func play_native_event(kind: StringName, faction_id: StringName = &"", intensity: float = 1.0) -> Dictionary:
+	# Local presentation only. Avoid hundreds of overlapping battle cues
+	# and prevent low-priority hits interrupting a warning or promotion.
+	if not GameState.match_active or not EVENT_CUES.has(kind):
+		return {}
+	var cue: Dictionary = EVENT_CUES[kind]
+	var now: int = Time.get_ticks_msec()
+	var priority: float = float(cue.priority)
+	var gap: int = 180 if kind == &"combat_hit" else 100
+	if now - int(_native_cue_times.get(kind, -10000)) < gap:
+		return {}
+	if now < _native_cue_until and priority < _native_cue_priority:
+		return {}
+	_native_cue_times[kind] = now
+	_native_cue_until = now + roundi(float(cue.duration) * 1000.0)
+	_native_cue_priority = priority
+	return play_event(kind, faction_id, intensity)
+
+
 func on_fog_enemy_base_revealed(faction_id: StringName) -> Dictionary:
 	var normalized: StringName = _normalize_faction_id(faction_id)
 	if normalized == &"":
@@ -314,6 +342,9 @@ func on_hero_power_used(faction_id: StringName, _power_id: StringName) -> Dictio
 
 func _on_match_started() -> void:
 	_revealed_enemy_base_factions.clear()
+	_native_cue_times.clear()
+	_native_cue_until = 0
+	_native_cue_priority = 0.0
 	var faction_id: StringName = &""
 	if has_node("/root/GameState"):
 		faction_id = GameState.faction_for_human()
@@ -402,8 +433,31 @@ func _play_event_preview(event: Dictionary) -> void:
 	var interval: float = float(event.get("interval", 1.0))
 	var duration: float = float(event.get("duration", 0.10))
 	var intensity: float = clampf(float(event.get("intensity", 1.0)), 0.0, 4.0)
-	var tones: Array[float] = [base_tone, maxf(30.0, base_tone * interval)]
-	_play_tone_sequence(_sfx_player, tones, duration, clampf(0.05 + intensity * 0.025, 0.03, 0.14))
+	# Cache finite PCM clips instead of allocating and filling a generator
+	# on every strike. No external recordings or new dependencies.
+	if DisplayServer.get_name().to_lower() == "headless":
+		return
+	var key: String = "%s" % event.kind
+	var clip: AudioStreamWAV = _event_streams.get(key) as AudioStreamWAV
+	if clip == null:
+		clip = AudioStreamWAV.new()
+		clip.format = AudioStreamWAV.FORMAT_16_BITS
+		clip.mix_rate = PREVIEW_MIX_RATE
+		var frames: int = maxi(1, roundi(duration * PREVIEW_MIX_RATE))
+		var bytes := PackedByteArray()
+		bytes.resize(frames * 2)
+		var phase: float = 0.0
+		for i in range(frames):
+			var ratio: float = float(i) / float(maxi(1, frames - 1))
+			var frequency: float = base_tone if ratio < 0.5 else maxf(30.0, base_tone * interval)
+			phase += TAU * frequency / float(PREVIEW_MIX_RATE)
+			var sample: float = (sin(phase) + 0.15 * sin(phase * 2.0)) * _envelope(ratio) * 0.12
+			bytes.encode_s16(i * 2, roundi(sample * 32767.0))
+		clip.data = bytes
+		_event_streams[key] = clip
+	_sfx_player.stream = clip
+	_sfx_player.volume_db = linear_to_db(clampf(0.30 + intensity * 0.25, 0.05, 1.0))
+	_sfx_player.play()
 
 
 func _play_tone_sequence(player: AudioStreamPlayer, tones: Array, total_duration: float, amplitude: float) -> void:
