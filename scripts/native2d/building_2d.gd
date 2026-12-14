@@ -136,10 +136,14 @@ func _make_sprite() -> void:
 func _draw() -> void:
 	var size: Vector2 = Coords.to_pixels(get_footprint())
 	var rect := Rect2(-size * 0.5, size)
+	draw_rect(Rect2(rect.position + Vector2(7, 9), rect.size), Color(0.06, 0.08, 0.09, 0.18))
 	draw_rect(rect, Color(0.10, 0.10, 0.10, 0.25))
 	if _sprite == null:
 		var tint: Color = Color("#6587be") if team == GameState.human_team else Color("#af6157")
 		draw_rect(rect.grow(-2.0), tint)
+		draw_colored_polygon(PackedVector2Array([Vector2(-size.x*0.48,-size.y*0.14), Vector2(0,-size.y*0.59), Vector2(size.x*0.48,-size.y*0.14), Vector2(0,size.y*0.04)]), tint.lightened(0.22))
+		draw_line(Vector2(-size.x*0.48,-size.y*0.14), Vector2(0,size.y*0.04), tint.darkened(0.25), 3.0)
+		draw_line(Vector2(0,size.y*0.04), Vector2(size.x*0.48,-size.y*0.14), tint.darkened(0.25), 3.0)
 		draw_rect(rect.grow(-2.0), Color("#29292b"), false, 3.0)
 		draw_rect(Rect2(-size.x * 0.14, -size.y * 0.10, size.x * 0.28, size.y * 0.60), Color("#343335"))
 	if selected:
@@ -236,6 +240,9 @@ func _tower_tick(delta: float) -> void:
 			best = d
 			nearest = unit
 	if nearest != null:
+		var visual_world: Node = get_tree().get_first_node_in_group("native_rts_world")
+		if visual_world != null:
+			visual_world.spawn_combat_fx_2d(self, nearest, true, Color("#f2c67e"))
 		nearest.apply_damage(get_effective_damage(), self)
 		_tower_cd_left = float(data.attack_cooldown)
 
