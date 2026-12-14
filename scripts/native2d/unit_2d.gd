@@ -29,6 +29,27 @@ const AVOIDANCE_RANGE := 3.0
 const KNOCKBACK_SPEED := 5.0
 var _knockback_velocity: Vector2 = Vector2.ZERO
 var _knockback_left: float = 0.0
+const CENSURER_CHANT_HP_PER_SEC := 1.0
+const CENSURER_CHANT_REGEN_DELAY := 2.0
+const CENSURER_CHANT_REGEN_HP_PER_SEC := 1.0
+const BANNER_DISCIPLINE_RADIUS := 8.0
+const BANNER_DISCIPLINE_DAMAGE_MULT := 0.9
+const FOREST_WALK_SPEED_MULT := 1.15
+const REAPING_TITHE_RADIUS := 12.0
+const REAPING_TITHE_HEAL_RATIO := 0.05
+const CARAVAN_IDLE_GOLD_PER_SEC := 2.0
+const CARAVAN_MOVING_GOLD_PER_SEC := 0.5
+const COLD_ENDURANCE_DELAY := 2.0
+const COLD_ENDURANCE_HP_PER_SEC := 1.0
+const CAPTAIN_HEAL_BASE_RADIUS := 8.0
+const CAPTAIN_HEAL_BASE_RATE := 1.0
+var _captain_heal_accum: float = 0.0
+var _caravan_gold_accum: float = 0.0
+var _cold_endurance_idle_time: float = 0.0
+var _cold_endurance_heal_accum: float = 0.0
+var _censurer_chant_damage_accum: float = 0.0
+var _censurer_chant_regen_idle_time: float = 0.0
+var _censurer_chant_regen_accum: float = 0.0
 
 var unit_id: StringName
 var team: int
@@ -175,7 +196,9 @@ func can_build() -> bool:
 
 
 func get_effective_move_speed() -> float:
-	var speed: float = float(data.get("move_speed", 0.0))
+	var speed: float = float(data.get("move_speed", 0.0)) * _hero_passive_move_speed_mult()
+	if get_faction_id() == &"verdant" and _has_forest_walk_tree_cluster():
+		speed *= FOREST_WALK_SPEED_MULT
 	for effect in _status_effects:
 		var kind: StringName = effect.get("kind", &"")
 		if kind == &"root":
@@ -280,6 +303,11 @@ func _physics_process(delta: float) -> void:
 	_tick_skullpaint_frenzy(delta)
 	_tick_buffs(delta)
 	_tick_power_cooldowns(delta)
+	_tick_caravan_routes(delta)
+	_tick_censurer_chant(delta)
+	_tick_cold_endurance(delta)
+	if unit_id == &"captain_lieutenant":
+		_tick_captain_heal_aura(delta)
 	if unit_id == &"vrenn_jarl":
 		_tick_vrenn_ice_aura()
 	if _tick_knockback_2d(delta):
@@ -455,7 +483,7 @@ func apply_piercing_damage(amount: int, pierce_ratio: float, source: Object = nu
 		return
 	if _try_tech_dodge_first_attack(source):
 		return
-	var mult: float = 1.0
+	var mult: float = BANNER_DISCIPLINE_DAMAGE_MULT if _has_banner_discipline() else 1.0
 	for effect in _status_effects:
 		if effect.get("kind", &"") == &"damage_taken_mult":
 			mult *= maxf(0.01, float(effect.get("value", 1.0)))
@@ -481,6 +509,7 @@ func _die(source: Object) -> void:
 	collision_mask = 0
 	var temporary: bool = has_meta("temporary_summon") or has_meta("mirage_decoy")
 	if not temporary:
+		_apply_reaping_tithe_2d(world_position_2d())
 		_spawn_signature_death_units()
 		_schedule_husk_rebirth()
 		var world: Node = get_tree().get_first_node_in_group("native_rts_world")
@@ -1990,3 +2019,140 @@ func _apply_feral_leap_2d(at: Vector2, radius: float) -> bool:
 	else:
 		state = STATE_IDLE
 	return true
+
+func _hero_passive_move_speed_mult() -> float:
+	match unit_id:
+		&"drogan_quickfoot":
+			if level >= 3:
+				return 1.25
+			if level >= 2:
+				return 1.20
+			return 1.15
+		&"sela_courier":
+			return 1.35 if level >= 2 else 1.30
+		&"tyra_runner":
+			return 1.30 if level >= 2 else 1.25
+	return 1.0
+
+
+func _tick_caravan_routes(delta: float) -> void:
+	if get_faction_id() != &"sahanar" or not can_build():
+		_caravan_gold_accum = 0.0
+		return
+	var rate: float = 0.0
+	if state == STATE_IDLE:
+		rate = CARAVAN_IDLE_GOLD_PER_SEC
+	elif state == STATE_MOVE or state == STATE_ATTACK_MOVE:
+		rate = CARAVAN_MOVING_GOLD_PER_SEC
+	else:
+		_caravan_gold_accum = 0.0
+		return
+	_caravan_gold_accum += rate * delta
+	var whole: int = int(floor(_caravan_gold_accum))
+	if whole > 0:
+		_caravan_gold_accum -= float(whole)
+		GameState.add_gold(team, whole)
+
+
+func _tick_censurer_chant(delta: float) -> void:
+	if unit_id != &"censurer" or get_faction_id() != &"ashen":
+		_censurer_chant_damage_accum = 0.0
+		_censurer_chant_regen_idle_time = 0.0
+		_censurer_chant_regen_accum = 0.0
+		return
+	if _is_censurer_chanting():
+		_censurer_chant_regen_idle_time = 0.0
+		_censurer_chant_regen_accum = 0.0
+		_censurer_chant_damage_accum += CENSURER_CHANT_HP_PER_SEC * delta
+		var whole_damage: int = int(floor(_censurer_chant_damage_accum))
+		if whole_damage > 0:
+			_censurer_chant_damage_accum -= float(whole_damage)
+			hp = max(1, hp - whole_damage)
+		return
+	_censurer_chant_damage_accum = 0.0
+	if not _can_regen_censurer_chant_hp():
+		_censurer_chant_regen_idle_time = 0.0
+		_censurer_chant_regen_accum = 0.0
+		return
+	var previous_regen_time: float = max(0.0, _censurer_chant_regen_idle_time - CENSURER_CHANT_REGEN_DELAY)
+	_censurer_chant_regen_idle_time += delta
+	var current_regen_time: float = max(0.0, _censurer_chant_regen_idle_time - CENSURER_CHANT_REGEN_DELAY)
+	_censurer_chant_regen_accum += CENSURER_CHANT_REGEN_HP_PER_SEC * max(0.0, current_regen_time - previous_regen_time)
+	var whole_heal: int = int(floor(_censurer_chant_regen_accum))
+	if whole_heal > 0:
+		_censurer_chant_regen_accum -= float(whole_heal)
+		heal(whole_heal)
+
+
+func _is_censurer_chanting() -> bool:
+	if _build_spawned == null or not is_instance_valid(_build_spawned):
+		return false
+	if not ("under_construction" in _build_spawned):
+		return false
+	return bool(_build_spawned.under_construction)
+
+
+func _can_regen_censurer_chant_hp() -> bool:
+	if hp >= max_hp or state == STATE_DEAD:
+		return false
+	if state == STATE_BUILD or state == STATE_ATTACK:
+		return false
+	if target != null and is_instance_valid(target):
+		return false
+	return not _is_hard_disabled()
+
+
+func _tick_cold_endurance(delta: float) -> void:
+	if get_faction_id() != &"granmar":
+		_cold_endurance_idle_time = 0.0
+		_cold_endurance_heal_accum = 0.0
+		return
+	if state != STATE_IDLE or attack_cooldown_left > 0.0 or hp >= max_hp:
+		_cold_endurance_idle_time = 0.0
+		_cold_endurance_heal_accum = 0.0
+		return
+	_cold_endurance_idle_time += delta
+	if _cold_endurance_idle_time < COLD_ENDURANCE_DELAY:
+		return
+	_cold_endurance_heal_accum += COLD_ENDURANCE_HP_PER_SEC * delta
+	var whole: int = int(floor(_cold_endurance_heal_accum))
+	if whole > 0:
+		_cold_endurance_heal_accum -= float(whole)
+		heal(whole)
+
+
+func _tick_captain_heal_aura(delta: float) -> void:
+	var heal_rate: float = CAPTAIN_HEAL_BASE_RATE
+	var radius: float = CAPTAIN_HEAL_BASE_RADIUS
+	if level >= 3:
+		heal_rate = 2.0
+		radius = 12.0
+	elif level >= 2:
+		heal_rate = 1.5
+		radius = 10.0
+	_captain_heal_accum += heal_rate * delta
+	var whole: int = int(floor(_captain_heal_accum))
+	if whole <= 0:
+		return
+	_captain_heal_accum -= float(whole)
+	for actor in _units_in_radius(team, world_position_2d(), radius):
+		actor.heal(whole)
+
+
+func _has_banner_discipline() -> bool:
+	if get_faction_id() != &"dardanor":
+		return false
+	for actor in _units_in_radius(team, world_position_2d(), BANNER_DISCIPLINE_RADIUS):
+		if actor.unit_id == &"footguard" or (actor.get_faction_id() == &"dardanor" and actor.is_hero()):
+			return true
+	return false
+
+
+func _apply_reaping_tithe_2d(at: Vector2) -> void:
+	# Original rule heals all nearby Ashen, regardless of the dead unit's team.
+	for actor in get_tree().get_nodes_in_group("units"):
+		if not _is_live_actor(actor) or actor.get_faction_id() != &"ashen":
+			continue
+		var radius: float = 18.0 if actor.has_status_effect(&"reaping_surge") else REAPING_TITHE_RADIUS
+		if actor.world_position_2d().distance_to(at) <= radius:
+			actor.heal(maxi(1, roundi(float(actor.max_hp) * REAPING_TITHE_HEAL_RATIO)))

@@ -49,3 +49,7 @@ Etapa 7 aprovada no CI. A cena 2D começa com neblina habilitada: área desconhe
 ### Etapa 9 — poderes avançados e obstáculos móveis
 
 Etapa 8 aprovada. Os 47 poderes do catálogo agora têm implementação nativa, incluindo Hammerfall, Ice-Aura, Repair-Burst, Calibrate, Feral Leap, Throat-Strike, Patent Strike, Avalanche-Read e Greenheart's Call. Separação local de tropas, obstáculos Walking Oak móveis, avalanche com reserva AStar temporária e dano perfurante. Pale Bridle habilitada (41/42 pesquisas); Stone-Speak Vow ainda bloqueada porque a duração de imunidade do Jarl não possui gatilho temporal definido no upstream. A separação é steering local, não RVO completo; arte do oak provisória e teste de desempenho/partida longa pendentes. IA ainda não conjura poderes. CI da etapa 9 pendente.
+
+### Etapa 10 — poderes de facção, passivas e IA
+
+Os 40 poderes globais (5 por facção) usam a contabilidade, efeitos e cooldowns originais do GameState. O painel de facção oferece cinco comandos, pontos e recarga. As rotas de criação usam unidades, árvores, torres e bloqueios nativos. Passivas portadas: Banner Discipline, Reaping Tithe, Caravan Routes, Censurer Chant, Cold Endurance, Forest Walk, cura do Captain e velocidade de heróis. A IA usa uma política conservadora de conjuração de poderes de herói em combate e cura. Foundry's Echo e Council Seal, Stone-Speak Vow, IA de poderes globais, salvamento e revisão gráfica permanecem pendentes. A etapa 9 falhou em uma expectativa antiga de Pale Bridle; atualizada nesta revisão. CI ainda pendente.

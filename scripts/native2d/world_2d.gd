@@ -17,6 +17,9 @@ const CorpseBody := preload("res://scripts/native2d/corpse_2d.gd")
 const FogBody := preload("res://scripts/native2d/fog_2d.gd")
 const BlockerBody := preload("res://scripts/native2d/temporary_blocker_2d.gd")
 var _power_mode: StringName = &""
+var _faction_power_mode: StringName = &""
+var _faction_buttons: Dictionary = {}
+var _faction_points_label: Label
 var _power_caster: Node2D
 var _command_signature: String = ""
 
@@ -327,7 +330,7 @@ func schedule_husk_rebirth_2d(team: int, at: Vector2, delay: float, hp_ratio: fl
 	)
 
 
-func can_place_2d(id: StringName, team: int, at: Vector2, builder: Node = null) -> bool:
+func can_place_2d(id: StringName, team: int, at: Vector2, builder: Node = null, ignore_keep_radius: bool = false) -> bool:
 	var spec: Dictionary = FactionDB.building(id)
 	if spec.is_empty() or not FactionDB.placeable_building_ids().has(id) or id == &"verdant_tree":
 		return false
@@ -345,7 +348,7 @@ func can_place_2d(id: StringName, team: int, at: Vector2, builder: Node = null) 
 		if is_instance_valid(keep) and not keep.dead and at.distance_to(keep.world_position_2d()) <= radius:
 			within_radius = true
 			break
-	if not within_radius:
+	if not within_radius and not ignore_keep_radius:
 		return false
 	for building in get_tree().get_nodes_in_group("buildings"):
 		if not is_instance_valid(building) or not building is Node2D or building.dead:
@@ -445,6 +448,7 @@ func _build_overlay() -> void:
 	_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_overlay.draw.connect(_draw_selection)
 	_build_command_panel(layer)
+	_build_faction_panel(layer)
 	Selection.selection_changed.connect(_refresh_commands)
 	_refresh_commands()
 
@@ -462,6 +466,14 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not GameState.match_active:
 		return
 	if event is InputEventMouseButton:
+		if _faction_power_mode != &"" and event.pressed:
+			if event.button_index == MOUSE_BUTTON_LEFT:
+				CommandBus.submit_native_2d(&"faction_power", GameState.human_team, [], null, Coords.to_world(get_global_mouse_position()), {"power_id": String(_faction_power_mode)})
+				_clear_power_mode()
+				return
+			if event.button_index == MOUSE_BUTTON_RIGHT:
+				_clear_power_mode()
+				return
 		if _power_mode != &"" and event.pressed:
 			if event.button_index == MOUSE_BUTTON_LEFT:
 				_cast_selected_power()
@@ -761,11 +773,18 @@ func _process(_delta: float) -> void:
 			_clear_power_mode()
 		else:
 			queue_redraw()
-	if _build_mode != &"":
+	_refresh_faction_panel()
+	if _build_mode != &"" or _faction_power_mode != &"":
 		queue_redraw()
 
 
 func _draw() -> void:
+	if _faction_power_mode != &"":
+		var radius: float = clampf(float(FactionDB.faction_power(_faction_power_mode).get("radius", 0.0)), 0.6, 30.0) * Coords.PIXELS_PER_UNIT
+		var at: Vector2 = to_local(get_global_mouse_position())
+		draw_circle(at, radius, Color(0.95, 0.8, 0.3, 0.1))
+		draw_arc(at, radius, 0.0, TAU, 64, Color("#f0d18a"), 2.0)
+		return
 	if _power_mode != &"" and is_instance_valid(_power_caster):
 		var radius: float = minf(30.0, _power_caster._power_radius(FactionDB.power(_power_mode))) * Coords.PIXELS_PER_UNIT
 		var at: Vector2 = to_local(get_global_mouse_position())
@@ -805,12 +824,14 @@ func _set_power_mode(id: StringName) -> void:
 	if hero == null or not hero.can_use_power(id):
 		return
 	_build_mode = &""
+	_faction_power_mode = &""
 	_power_caster = hero
 	_power_mode = id
 	queue_redraw()
 
 
 func _clear_power_mode() -> void:
+	_faction_power_mode = &""
 	_power_mode = &""
 	_power_caster = null
 	queue_redraw()
@@ -892,3 +913,103 @@ func summon_walking_oaks_2d(team: int, origin: Vector2, lifetime: float) -> int:
 			oak.set_meta("walking_oak_path_blocker", true)
 			count = 1
 	return count
+
+
+func can_plant_faction_tree_2d(at: Vector2) -> bool:
+	if not contains_world_point_2d(at):
+		return false
+	if not NavSystem.grid.is_cell_walkable(NavSystem.grid.world_to_cell(at)):
+		return false
+	for actor in get_tree().get_nodes_in_group("units"):
+		if is_instance_valid(actor) and actor is Node2D and not actor.dead and actor.world_position_2d().distance_to(at) < 1.2:
+			return false
+	return true
+
+
+func spawn_faction_tree_2d(team: int, at: Vector2) -> Node2D:
+	if not can_plant_faction_tree_2d(at):
+		return null
+	var body = PropBody.new()
+	body.setup(&"tree", 1.0)
+	body.position = Coords.to_pixels(at)
+	body.set_meta("team", team)
+	body.add_to_group("regrown_trees")
+	actors.add_child(body)
+	return body
+
+
+func spawn_faction_batch_2d(team: int, id: StringName, count: int, at: Vector2, lifetime: float) -> int:
+	var spawned: int = 0
+	for i in range(count):
+		var offset := Vector2(float(i % 3) * 1.5, float(i) / 3.0 * 1.5)
+		var wanted: Vector2 = at + offset
+		var unit: Node2D
+		if lifetime > 0.0:
+			unit = spawn_temporary_unit_2d(id, team, wanted, lifetime)
+		else:
+			var found: Variant = _find_summon_position_2d(wanted)
+			if found != null:
+				unit = spawn_unit_2d(id, team, found)
+		if unit != null:
+			spawned += 1
+	return spawned
+
+
+func summon_faction_oaks_2d(team: int, origin: Vector2, lifetime: float) -> int:
+	var spawned: int = 0
+	for tree in get_tree().get_nodes_in_group("trees"):
+		if not is_instance_valid(tree) or not tree is Node2D:
+			continue
+		if tree.has_meta("team") and int(tree.get_meta("team")) != team:
+			continue
+		spawned += spawn_faction_batch_2d(team, &"walking_oak", 1, Coords.to_world(tree.global_position), lifetime)
+		if spawned >= 12:
+			break
+	if spawned == 0:
+		spawned = spawn_faction_batch_2d(team, &"walking_oak", 1, origin, lifetime)
+	return spawned
+
+
+func _build_faction_panel(layer: CanvasLayer) -> void:
+	var panel := PanelContainer.new()
+	layer.add_child(panel)
+	panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	panel.offset_left = -220
+	panel.offset_right = -12
+	panel.offset_top = 12
+	var column := VBoxContainer.new()
+	panel.add_child(column)
+	_faction_points_label = Label.new()
+	column.add_child(_faction_points_label)
+	for id in FactionDB.faction_power_ids(GameState.faction_for_human()):
+		var power: Dictionary = FactionDB.faction_power(id)
+		var button := Button.new()
+		button.custom_minimum_size = Vector2(200, 32)
+		button.tooltip_text = String(power.get("description", ""))
+		button.pressed.connect(_set_faction_mode.bind(id))
+		column.add_child(button)
+		_faction_buttons[id] = button
+	_refresh_faction_panel()
+
+
+func _refresh_faction_panel() -> void:
+	if not is_instance_valid(_faction_points_label):
+		return
+	var team: int = GameState.human_team
+	var track: Dictionary = FactionDB.faction_power_track(GameState.faction_for_human())
+	_faction_points_label.text = "Pontos: %d / %d" % [GameState.faction_power_points_for_team(team), int(track.get("cap", 20))]
+	for id in _faction_buttons:
+		var button: Button = _faction_buttons[id]
+		var power: Dictionary = FactionDB.faction_power(id)
+		var cooldown: float = GameState.faction_power_cooldown(team, id)
+		button.text = "%s [%d]%s" % [power.get("display_name", id), int(power.get("cost", 0)), " %ds" % ceili(cooldown) if cooldown > 0.0 else ""]
+		button.disabled = not GameState.can_use_faction_power(team, id)
+
+
+func _set_faction_mode(id: StringName) -> void:
+	if not GameState.can_use_faction_power(GameState.human_team, id):
+		return
+	_clear_power_mode()
+	_build_mode = &""
+	_faction_power_mode = id
+	queue_redraw()

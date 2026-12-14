@@ -12,7 +12,7 @@ func _ready() -> void:
 	var team: int = GameState.human_team
 	var enemy: int = GameState.enemy_team_of(team)
 	var vrenn = world.spawn_unit_2d(&"vrenn_jarl", team, Vector2(0, 0))
-	var victim = world.spawn_unit_2d(&"footguard", enemy, Vector2(2, 0))
+	var victim = world.spawn_unit_2d(&"drudge", enemy, Vector2(2, 0))
 	# Durable fixture survives the 80-damage hit, so knockback can be tested.
 	victim.hp = 500
 	victim.max_hp = 500
@@ -44,7 +44,7 @@ func _ready() -> void:
 	line_target.max_hp = 1000
 	before = off_line.hp
 	_expect(_cast(judge, &"brass_patent_strike", Vector2(-10, 0)) == 1, "Patent Strike")
-	_expect(line_target.hp == 750 and line_target.has_status_effect(&"ability_disable") and off_line.hp == before, "Line width and damage")
+	_expect(line_target.hp == 775 and line_target.has_status_effect(&"ability_disable") and off_line.hp == before, "Line width and damage")
 	var stone = world.spawn_unit_2d(&"stone_speaker", team, Vector2(0, 20))
 	stone.gain_xp(300)
 	var avalanche_at := Vector2(0, 22)

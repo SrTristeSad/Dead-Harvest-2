@@ -132,9 +132,7 @@ func submit_move_2d(team: int, actors: Array, world_pos: Vector2) -> Dictionary:
 
 
 func submit_native_2d(kind: StringName, team: int, actors: Array = [], target: Node = null, pos: Vector2 = Vector2.ZERO, data: Dictionary = {}) -> Dictionary:
-	# Native mode does not allow powers that still create legacy 3D objects.
-	if kind == &"faction_power":
-		return {"ok": false, "applied": 0, "reason": "power not migrated"}
+	# Global faction powers now dispatch through GameState native adapters.
 	if kind in [&"train_unit", &"rally", &"upgrade_tower", &"upgrade_producer", &"research_tech", &"hero_power"]:
 		if not is_instance_valid(target) or not ("team" in target) or int(target.get("team")) != team:
 			return {"ok": false, "applied": 0, "reason": "foreign building"}

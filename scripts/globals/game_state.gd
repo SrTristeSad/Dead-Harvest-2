@@ -285,10 +285,7 @@ func notify_base_under_attack(team: int, attacker_team: int, target_id: StringNa
 func _physics_process(delta: float) -> void:
 	if match_active and _can_advance_simulation():
 		match_time += delta
-		# Native gameplay currently ports the base rules only. These legacy
-		# tracks still reference 3D actors; re-enable after their migration.
-		if not native_2d_match:
-			_tick_faction_power_tracks(delta)
+		_tick_faction_power_tracks(delta)
 		_tick_hero_respawns(delta)
 
 
@@ -395,6 +392,8 @@ func add_faction_power_points(team: int, amount: int) -> void:
 
 
 func can_use_faction_power(team: int, power_id: StringName) -> bool:
+	if native_2d_match and not match_active:
+		return false
 	var p = get_player(team)
 	if p == null or team <= TEAM_NEUTRAL:
 		return false
@@ -418,8 +417,14 @@ func use_faction_power(team: int, power_id: StringName, world_pos: Vector3) -> b
 	if not can_use_faction_power(team, power_id):
 		return false
 	var power: Dictionary = FactionDB.faction_power(power_id)
+	if native_2d_match and not _native_faction_target_valid(team, power, world_pos):
+		return false
 	add_faction_power_points(team, -int(power.get("cost", 0)))
 	_apply_faction_power_effect(team, power, world_pos)
+	if native_2d_match:
+		var world: Node = _native_faction_world()
+		if world != null:
+			world.spawn_power_fx_2d(Vector2(world_pos.x, world_pos.z), float(power.get("radius", 0.0)), Color("#f0d18a"))
 	var cooldown: float = float(power.get("cooldown", 0.0))
 	if cooldown > 0.0:
 		var cooldowns: Dictionary = _ensure_faction_power_cooldowns(team)
@@ -609,7 +614,7 @@ func _damage_nearest_enemy(team: int, at: Vector3, radius: float, amount: int, p
 			var unit_data: Dictionary = u.get("data") as Dictionary
 			if unit_data.get("archetype", &"") != FactionDB.ARCH_HERO:
 				continue
-		var dist: float = (u as Node3D).global_position.distance_to(at)
+		var dist: float = _faction_actor_position(u).distance_to(at)
 		if dist < best_dist:
 			best_dist = dist
 			best = u
@@ -653,28 +658,20 @@ func _apply_enemy_status(team: int, at: Vector3, radius: float, status: StringNa
 func _team_units_in_radius(team: int, at: Vector3, radius: float) -> Array[Node]:
 	var out: Array[Node] = []
 	for n in get_tree().get_nodes_in_group("team_%d" % team):
-		if not (n is Node3D):
+		if not is_instance_valid(n) or not (n is Node3D or (native_2d_match and n is Node2D and n.has_method("world_position_2d"))):
 			continue
 		if "dead" in n and bool(n.get("dead")):
 			continue
-		if radius < 9999.0 and (n as Node3D).global_position.distance_to(at) > radius:
+		if radius < 9999.0 and _faction_actor_position(n).distance_to(at) > radius:
 			continue
 		out.append(n)
 	return out
+
 
 
 func _enemy_units_in_radius(team: int, at: Vector3, radius: float) -> Array[Node]:
-	var out: Array[Node] = []
-	var foe: int = enemy_team_of(team)
-	for n in get_tree().get_nodes_in_group("team_%d" % foe):
-		if not (n is Node3D):
-			continue
-		if "dead" in n and bool(n.get("dead")):
-			continue
-		if radius < 9999.0 and (n as Node3D).global_position.distance_to(at) > radius:
-			continue
-		out.append(n)
-	return out
+	return _team_units_in_radius(enemy_team_of(team), at, radius)
+
 
 
 func _summon_faction_power_units(team: int, power: Dictionary, at: Vector3) -> void:
@@ -684,6 +681,11 @@ func _summon_faction_power_units(team: int, power: Dictionary, at: Vector3) -> v
 
 func _spawn_faction_power_unit_batch(team: int, unit_id: StringName, count: int, at: Vector3, lifetime: float) -> void:
 	if unit_id == &"" or count <= 0:
+		return
+	if native_2d_match:
+		var world: Node = _native_faction_world()
+		if world != null:
+			world.spawn_faction_batch_2d(team, unit_id, count, Vector2(at.x, at.z), lifetime)
 		return
 	var parent: Node = _effect_parent_for_team(team)
 	var UnitScript: GDScript = load("res://scripts/core/unit.gd")
@@ -721,12 +723,23 @@ func _summon_recent_death_husks(team: int, power: Dictionary) -> void:
 
 
 func _spawn_faction_tree(team: int, at: Vector3) -> void:
+	if native_2d_match:
+		var world: Node = _native_faction_world()
+		if world != null:
+			world.spawn_faction_tree_2d(team, Vector2(at.x, at.z))
+		return
 	var parent: Node = _effect_parent_for_team(team)
 	var MapWorldBuilderScript: GDScript = load("res://scripts/maps/map_world_builder.gd")
 	MapWorldBuilderScript.spawn_tree_prop(parent, at, 0.0, 1.0, true, team)
 
 
 func _summon_walking_oaks_from_trees(team: int, lifetime: float) -> void:
+	if native_2d_match:
+		var world: Node = _native_faction_world()
+		if world != null:
+			var keep: Vector3 = _team_keep_position(team)
+			world.summon_faction_oaks_2d(team, Vector2(keep.x, keep.z), lifetime)
+		return
 	var spawned := 0
 	for tree in get_tree().get_nodes_in_group("trees"):
 		if not (tree is Node3D):
@@ -742,6 +755,11 @@ func _summon_walking_oaks_from_trees(team: int, lifetime: float) -> void:
 
 
 func _spawn_faction_path_blocker(team: int, at: Vector3, radius: float, lifetime: float, source_power: StringName) -> void:
+	if native_2d_match:
+		var world: Node = _native_faction_world()
+		if world != null:
+			world.spawn_temporary_blocker_2d(Vector2(at.x, at.z), radius, lifetime)
+		return
 	var blocker := StaticBody3D.new()
 	blocker.name = "FactionPowerBlocker_%s" % String(source_power)
 	blocker.add_to_group("temporary_path_blockers")
@@ -762,6 +780,11 @@ func _spawn_faction_path_blocker(team: int, at: Vector3, radius: float, lifetime
 
 
 func _spawn_faction_sentry(team: int, at: Vector3) -> void:
+	if native_2d_match:
+		var world: Node = _native_faction_world()
+		if world != null:
+			world.spawn_building_2d(&"tower", team, Vector2(at.x, at.z), true)
+		return
 	var BuildingScript: GDScript = load("res://scripts/core/building.gd")
 	var tower = BuildingScript.new()
 	tower.setup(&"tower", team, true)
@@ -770,6 +793,11 @@ func _spawn_faction_sentry(team: int, at: Vector3) -> void:
 
 
 func _spawn_vision_marker(team: int, at: Vector3, radius: float, duration: float) -> void:
+	if native_2d_match:
+		var world: Node = _native_faction_world()
+		if world != null:
+			world.reveal_area_2d(team, Vector2(at.x, at.z), radius, duration)
+		return
 	var marker := Node3D.new()
 	marker.name = "FactionPowerVision_%d" % team
 	marker.add_to_group("vision_markers_team_%d" % team)
@@ -792,8 +820,8 @@ func _team_keep_position(team: int) -> Vector3:
 	var p = get_player(team)
 	if p != null:
 		for b in p.buildings:
-			if is_instance_valid(b) and b is Node3D and b.has_method("is_keep") and b.is_keep():
-				return b.global_position
+			if is_instance_valid(b) and (b is Node3D or (native_2d_match and b is Node2D)) and b.has_method("is_keep") and b.is_keep() and not b.dead:
+				return _faction_actor_position(b)
 	return Vector3.ZERO
 
 
@@ -892,3 +920,28 @@ func native_hero_power_once_used(team: int, uid: StringName, power: StringName) 
 
 func mark_native_hero_power_once(team: int, uid: StringName, power: StringName) -> void:
 	_native_hero_once["%d:%s:%s" % [team, uid, power]] = true
+
+
+func _native_faction_world() -> Node:
+	return get_tree().get_first_node_in_group("native_rts_world")
+
+
+func _faction_actor_position(actor: Node) -> Vector3:
+	# Retain the upstream power dispatcher and wire format; actors themselves
+	# use planar coordinates in the native match.
+	if native_2d_match and actor is Node2D:
+		var at: Vector2 = actor.world_position_2d()
+		return Vector3(at.x, 0.0, at.y)
+	return (actor as Node3D).global_position
+
+
+func _native_faction_target_valid(team: int, power: Dictionary, at: Vector3) -> bool:
+	var world: Node = _native_faction_world()
+	if world == null or not world.contains_world_point_2d(Vector2(at.x, at.z)):
+		return false
+	match String(power.get("kind", "")):
+		"spawn_tree": return world.can_plant_faction_tree_2d(Vector2(at.x, at.z))
+		"sentry_drop": return world.can_place_2d(&"tower", team, Vector2(at.x, at.z), null, true)
+		"summon_recent_deaths_at_keep":
+			return not _recent_faction_power_deaths(team, float(power.get("death_window", 90.0))).is_empty()
+		_: return true

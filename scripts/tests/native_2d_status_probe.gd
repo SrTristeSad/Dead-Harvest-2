@@ -66,7 +66,7 @@ func _ready() -> void:
 	falcon.apply_researched_tech(&"falcons_eye_vow")
 	falcon.attack_move_to_2d(Vector2(28, -20))
 	_expect(falcon._can_fire_while_attack_moving() and is_equal_approx(falcon._moving_accuracy_damage_multiplier(), 1.25), "Mounted shooting research")
-	_expect(Tech.supported(&"wolf_speak") and Tech.supported(&"alpha_vow") and not Tech.supported(&"pale_bridle"), "Only implemented effects unlocked")
+	_expect(Tech.supported(&"wolf_speak") and Tech.supported(&"alpha_vow") and Tech.supported(&"pale_bridle") and not Tech.supported(&"stone_speak_vow"), "Only implemented effects unlocked")
 	_expect(_count_3d(world) == 0, "Special effects spawn no 3D nodes")
 	if failures == 0:
 		print("[PASS] native 2D combat status and roster probe")

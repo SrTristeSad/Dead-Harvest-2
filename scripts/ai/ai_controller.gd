@@ -356,6 +356,8 @@ func _think() -> void:
 
 	# 9) Spend spare gold upgrading the lowest-tier finished tower.
 	_upgrade_towers()
+	if native_2d:
+		_cast_native_hero_powers()
 
 
 func _upgrade_towers() -> void:
@@ -985,3 +987,51 @@ func _human_native_keep() -> Node2D:
 
 func _can_afford_development(cost: int) -> bool:
 	return GameState.can_afford(team, cost + (_native_pending_cost() + _native_next_build_cost() if native_2d else 0))
+
+
+func _cast_native_hero_powers() -> void:
+	# Conservative native casting policy: at most one cast per hero per think.
+	# No blind strategic ultimates; use only when a fight or injury justifies it.
+	var player = GameState.get_player(team)
+	if player == null:
+		return
+	var foe: int = GameState.enemy_team_of(team)
+	for hero in player.units.duplicate():
+		if not _is_ai_unit(hero) or hero.dead or not hero.is_hero():
+			continue
+		var at: Vector2 = hero.world_position_2d()
+		var nearest: Node2D
+		var distance: float = 22.0
+		for actor in get_tree().get_nodes_in_group("team_%d" % foe):
+			if not is_instance_valid(actor) or not actor is Node2D or actor.dead:
+				continue
+			var d: float = actor.world_position_2d().distance_to(at)
+			if d < distance:
+				distance = d
+				nearest = actor
+		for id in FactionDB.powers_for_hero(hero.unit_id):
+			if not hero.can_use_power(id):
+				continue
+			var spec: Dictionary = FactionDB.power(id)
+			var kind: String = String(spec.kind)
+			var radius: float = hero._power_radius(spec)
+			var target_pos: Vector2 = at
+			var useful: bool = false
+			if kind in ["heal", "heal_buff_damage", "repair_burst"]:
+				var missing: int = 0
+				for ally in player.units:
+					if _is_ai_unit(ally) and not ally.dead and ally.world_position_2d().distance_to(at) <= radius:
+						missing += maxi(0, ally.max_hp - ally.hp)
+				useful = missing >= 60
+			elif kind in ["damage", "strike_line", "root", "fear", "hammerfall", "damage_root", "life_drain", "mark_damage_taken", "feral_leap"]:
+				useful = nearest != null and distance <= maxf(8.0, minf(radius, 18.0))
+				if useful:
+					target_pos = nearest.world_position_2d()
+			elif kind in ["buff_damage", "buff_damage_speed", "overdrive", "move_speed_aura", "first_pack", "summon_units", "ash_voice", "civic_light"]:
+				useful = nearest != null and distance <= 12.0
+				if useful and kind in ["ash_voice", "civic_light"]:
+					target_pos = nearest.world_position_2d()
+			if useful:
+				var result: Dictionary = CommandBus.submit_native_2d(&"hero_power", team, [], hero, target_pos, {"power_id": String(id)})
+				if int(result.get("applied", 0)) > 0:
+					break

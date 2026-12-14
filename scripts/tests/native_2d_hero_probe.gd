@@ -45,8 +45,8 @@ func _ready() -> void:
 	_expect(distant.xp == credit, "Research and nearby hero assist XP")
 	# Remove the test-only second captain without triggering a second respawn.
 	distant.set_meta("temporary_summon", true)
-	distant.apply_damage(distant.hp)
-	hero.apply_damage(hero.hp)
+	distant.apply_damage(distant.hp * 2)
+	hero.apply_damage(hero.hp * 2)
 	_expect(p.pending_hero_respawns.size() == 1 and is_equal_approx(float(p.pending_hero_respawns[0].time_left), 180.0), "Level 3 respawn queue")
 	_expect(GameState.native_hero_owned_or_pending(team, &"captain_lieutenant"), "Cannot recruit duplicate pending hero")
 	GameState._tick_hero_respawns(179.0)
