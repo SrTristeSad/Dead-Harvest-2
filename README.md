@@ -4,4 +4,4 @@ Projeto de estratégia em tempo real baseado em [Banners of the Eight](https://g
 
 Objetivo: preservar a simulação, economia, IA, combate, heróis e facções; adaptar a apresentação para sprites 2D, inicialmente sobre a simulação 3D. O Tiny Swords será integrado separadamente, após conferência da licença e dos arquivos.
 
-Estado: inicialização do repositório; a importação integral e os testes ainda não foram confirmados.
+Estado: base original importada; adaptadores de unidades, construções, câmera e terreno em desenvolvimento. Os sprites Tiny Swords devem ser importados localmente com PREPARAR_2D.bat. A execução no Godot ainda precisa ser validada.

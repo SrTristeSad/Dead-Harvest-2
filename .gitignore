@@ -31,3 +31,7 @@ Thumbs.db
 .agents/
 .claude/
 .blender-toolkit/
+
+# Local licensed asset pack
+/assets/tiny_swords_local/
+/Tiny Swords (Free Pack).zip

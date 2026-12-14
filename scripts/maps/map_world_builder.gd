@@ -25,6 +25,7 @@ const NAVMESH_AGENT_MAX_CLIMB := 0.4
 const TREE_BLOCKER_COLLISION_LAYER := 0b1000000
 
 const MapCatalogScript := preload("res://scripts/data/map_catalog.gd")
+const TinySwordsTerrain := preload("res://scripts/visual/tiny_swords_terrain.gd")
 
 
 static func build_match_world(parent: Node3D, map: Dictionary) -> Dictionary:
@@ -202,6 +203,15 @@ static func _build_environment(parent: Node3D, map: Dictionary) -> Dictionary:
 		if ground_tex != null:
 			ground_mat.albedo_texture = ground_tex
 			ground_mat.uv1_scale = Vector3(sx / 8.0, sz / 8.0, 1.0)
+	# Keep the original collider and navmesh. Only replace the grass material.
+	if TinySwordsTerrain.enabled() and climate in ["forest", "interior_wild"]:
+		var grass: Texture2D = TinySwordsTerrain.grass_texture()
+		if grass != null:
+			ground_mat.albedo_texture = grass
+			ground_mat.albedo_color = Color.WHITE
+			ground_mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+			ground_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			ground_mat.uv1_scale = Vector3(sx / 2.0, sz / 2.0, 1.0)
 	ground_mesh.material_override = ground_mat
 	ground_body.add_child(ground_mesh)
 
@@ -762,6 +772,8 @@ static func _spawn_bush(parent: Node3D, obj: Dictionary) -> void:
 		lobe.position = Vector3(randf_range(-0.20, 0.20) * s, (0.45 - 0.05 * i) * s, randf_range(-0.20, 0.20) * s)
 		_set_albedo(lobe, Color(0.24, 0.40, 0.22))
 		body.add_child(lobe)
+	if TinySwordsTerrain.enabled():
+		TinySwordsTerrain.replace_meshes(body, TinySwordsTerrain.bush(pos, s))
 
 
 static func _spawn_cactus(parent: Node3D, obj: Dictionary) -> void:
@@ -922,6 +934,8 @@ static func spawn_tree_prop(parent: Node3D, pos: Vector3, rot_y: float = 0.0,
 		fmat.albedo_color = Color(0.18, 0.42, 0.20)
 	foliage.material_override = fmat
 	body.add_child(foliage)
+	if TinySwordsTerrain.enabled():
+		TinySwordsTerrain.replace_meshes(body, TinySwordsTerrain.tree(pos, scale))
 
 	var nav := NavigationObstacle3D.new()
 	nav.radius = 0.65 * scale
@@ -974,6 +988,8 @@ static func _spawn_rock(parent: Node3D, obj: Dictionary) -> void:
 		mat.uv1_scale = Vector3(1.0, 1.0, 1.0)
 	mesh.material_override = mat
 	body.add_child(mesh)
+	if TinySwordsTerrain.enabled():
+		TinySwordsTerrain.replace_meshes(body, TinySwordsTerrain.rock(pos, scale))
 
 	var nav := NavigationObstacle3D.new()
 	nav.radius = max(size_xy * 0.55, 0.6)

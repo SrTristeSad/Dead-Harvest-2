@@ -36,3 +36,7 @@ Preservar CharacterBody3D, navegação, seleção e simulação; testar Animated
 ## 0.0.2 — Construções e câmera
 
 O patch `tools/apply_rts2d_world.py` acrescenta sprites billboard de castelo, quartel, arquearia, torre e casa de fazenda (representação provisória), com tamanho derivado da área de colisão existente e escurecimento durante construção. Minas, estábulos, neutros e recursos ausentes mantêm o visual original. A câmera ortográfica mantém zoom e deslocamento, com rotação desativada por padrão (`sprite_view`), preservando o modo anterior ao desativar a opção. Os comandos já usam `project_ray_origin`/`project_ray_normal`. Oito âncoras foram verificadas na revisão original; o Godot ainda não foi executado. O terreno e os efeitos continuam 3D. `PREPARAR_2D.bat` aplica ambos os patches.
+
+## 0.0.3 — Cenário
+
+Base upstream importada com sucesso pelo GitHub Actions. O adaptador `scripts/visual/tiny_swords_terrain.gd` usa uma região opaca de 64x64 do tileset verde, quatro variantes animadas de árvore e arbusto e quatro pedras. A escolha por posição não consome RNG. Apenas a aparência é substituída; a geometria física, obstáculos, grupos e regrowth são preservados. Climas sem cobertura, palmeiras, pinheiros, água e outros props mantêm o visual anterior. Os caminhos, dimensões e regiões foram conferidos no ZIP original. Teste de execução no Godot pendente.
