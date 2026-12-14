@@ -216,14 +216,14 @@ const WAVE_TABLES: Dictionary = {
 
 # Initial tactical tuning, independent of economy and roster balance.
 const NATIVE_TACTICS := {
-	&"dardanor": {"retreat_hp": 0.28, "reserve": 2},
-	&"mirgath": {"retreat_hp": 0.14, "reserve": 1},
-	&"verdant": {"retreat_hp": 0.34, "reserve": 2},
-	&"ashen": {"retreat_hp": 0.12, "reserve": 1},
-	&"sahanar": {"retreat_hp": 0.35, "reserve": 1},
-	&"granmar": {"retreat_hp": 0.24, "reserve": 3},
-	&"pirust": {"retreat_hp": 0.30, "reserve": 3},
-	&"houndar": {"retreat_hp": 0.20, "reserve": 1},
+	&"dardanor": {"retreat_hp": 0.28, "reserve": 2, "economy_weight": 1.00, "production_weight": 1.18, "keep_weight": 1.00},
+	&"mirgath": {"retreat_hp": 0.14, "reserve": 1, "economy_weight": 1.00, "production_weight": 1.00, "keep_weight": 1.30},
+	&"verdant": {"retreat_hp": 0.34, "reserve": 2, "economy_weight": 1.35, "production_weight": 1.00, "keep_weight": 1.00},
+	&"ashen": {"retreat_hp": 0.12, "reserve": 1, "economy_weight": 1.00, "production_weight": 1.00, "keep_weight": 1.40},
+	&"sahanar": {"retreat_hp": 0.35, "reserve": 1, "economy_weight": 1.65, "production_weight": 1.00, "keep_weight": 0.80},
+	&"granmar": {"retreat_hp": 0.24, "reserve": 3, "economy_weight": 0.85, "production_weight": 1.15, "keep_weight": 1.25},
+	&"pirust": {"retreat_hp": 0.30, "reserve": 3, "economy_weight": 0.95, "production_weight": 1.40, "keep_weight": 1.15},
+	&"houndar": {"retreat_hp": 0.20, "reserve": 1, "economy_weight": 1.45, "production_weight": 1.00, "keep_weight": 0.95},
 }
 
 
@@ -836,7 +836,8 @@ func _maybe_send_wave() -> void:
 				attackers.append(u)
 		attackers = _native_wave_attackers(attackers, comp, int(native_tactics_for(p.faction_id).reserve))
 		if not attackers.is_empty():
-			CommandBus.submit_native_2d(&"attack_move", team, attackers, null, native_target.world_position_2d())
+			var objective: Node2D = _native_choose_objective(attackers, native_target)
+			CommandBus.submit_native_2d(&"attack_move", team, attackers, null, objective.world_position_2d())
 		return
 	for u in p.units:
 		if not _is_ai_unit(u) or u.state == Unit.STATE_DEAD:
@@ -847,6 +848,94 @@ func _maybe_send_wave() -> void:
 			continue
 		if u.has_method("attack_move_to"):
 			u.attack_move_to(target)
+
+
+const NativeVisionRules := preload("res://scripts/scenes/fog_controller.gd")
+
+
+func _native_recon_sources() -> Array[Vector3]:
+	# Independent AI observations; do not read the human fog grid.
+	var sources: Array[Vector3] = []
+	var p = GameState.get_player(team)
+	if p == null:
+		return sources
+	for unit in p.units:
+		if not _is_ai_unit(unit) or unit.dead:
+			continue
+		var radius: float = NativeVisionRules.VISION_UNIT_DEFAULT
+		if unit.can_build():
+			radius = NativeVisionRules.VISION_UNIT_BUILDER
+		elif unit.is_hero():
+			radius = NativeVisionRules.VISION_UNIT_HERO
+		radius = unit.get_effective_vision_range(radius)
+		var at: Vector2 = unit.world_position_2d()
+		sources.append(Vector3(at.x, at.y, radius))
+	for building in p.buildings:
+		if not _is_ai_building(building) or building.dead:
+			continue
+		var radius: float = NativeVisionRules.VISION_BUILDING_DEFAULT
+		if building.is_keep():
+			radius = NativeVisionRules.VISION_BUILDING_KEEP
+		elif building.is_defense():
+			radius = building.get_effective_range() + NativeVisionRules.VISION_BUILDING_DEFENSE_BONUS
+		elif building.is_producer():
+			radius = NativeVisionRules.VISION_BUILDING_PRODUCER
+		elif building.is_economy():
+			radius = NativeVisionRules.VISION_BUILDING_ECONOMY
+		var at: Vector2 = building.world_position_2d()
+		sources.append(Vector3(at.x, at.y, radius))
+	return sources
+
+
+func _native_recon_sees(at: Vector2, sources: Array[Vector3]) -> bool:
+	for source in sources:
+		if Vector2(source.x, source.y).distance_squared_to(at) <= source.z * source.z:
+			return true
+	return false
+
+
+func _native_choose_objective(attackers: Array[Node], fallback: Node2D) -> Node2D:
+	if attackers.is_empty() or not is_instance_valid(fallback):
+		return fallback
+	var p = GameState.get_player(team)
+	var tactics: Dictionary = native_tactics_for(p.faction_id)
+	var sources: Array[Vector3] = _native_recon_sources()
+	var center := Vector2.ZERO
+	for unit in attackers:
+		center += unit.world_position_2d()
+	center /= float(attackers.size())
+	var enemy: int = GameState.enemy_team_of(team)
+	var best: Node2D = fallback
+	# Preserve the original known keep as fallback, even before scouting.
+	var best_score: float = 80.0 * float(tactics.keep_weight) - center.distance_to(fallback.world_position_2d()) * 0.45
+	var buildings: Array = get_tree().get_nodes_in_group("buildings_team_%d" % enemy)
+	for actor in buildings:
+		if not is_instance_valid(actor) or not actor is Node2D or actor.dead or actor == fallback:
+			continue
+		var at: Vector2 = actor.world_position_2d()
+		if not _native_recon_sees(at, sources):
+			continue
+		var value: float = 0.0
+		if actor.is_economy():
+			value = 72.0 * float(tactics.economy_weight)
+		elif actor.is_producer():
+			value = 76.0 * float(tactics.production_weight)
+		elif actor.is_defense():
+			value = 48.0
+		else:
+			continue
+		var score: float = value - center.distance_to(at) * 0.45
+		score += (1.0 - float(actor.hp) / maxf(1.0, float(actor.max_hp))) * 12.0
+		for tower in buildings:
+			if not is_instance_valid(tower) or tower.dead or not tower.is_defense() or tower == actor:
+				continue
+			var tower_at: Vector2 = tower.world_position_2d()
+			if _native_recon_sees(tower_at, sources) and tower_at.distance_to(at) <= tower.get_effective_range():
+				score -= 12.0
+		if score > best_score:
+			best = actor
+			best_score = score
+	return best
 
 
 func _native_is_withdrawing(unit: Node) -> bool:
