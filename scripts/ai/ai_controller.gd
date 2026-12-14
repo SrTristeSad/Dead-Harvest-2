@@ -360,7 +360,8 @@ func _think() -> void:
 	# Expand before allocating idle workers to harvesting, but never replace
 	# a core construction order or spend its reserved budget.
 	if native_2d and not built:
-		_try_native_outpost()
+		if not _try_native_outpost():
+			_try_native_outpost_development()
 
 	# 3) Train units from existing producers.
 	_train_from_producers()
@@ -1207,6 +1208,110 @@ func _try_native_outpost() -> bool:
 			continue
 		var result: Dictionary = CommandBus.submit_native_2d(&"build_structure", team, [worker], null, at, {"building_id": "tower"})
 		return int(result.get("applied", 0)) > 0
+	return false
+
+
+const OUTPOST_DEVELOPMENT_RADIUS: float = 14.0
+const OUTPOST_DEVELOPMENT_TIME: float = 300.0
+
+
+func _native_outpost_is_protected(tower: Node) -> bool:
+	if not is_instance_valid(tower) or tower.dead or tower.under_construction or tower.hp < tower.max_hp * 0.6:
+		return false
+	var at: Vector2 = tower.world_position_2d()
+	var p = GameState.get_player(team)
+	if p == null:
+		return false
+	var guards: int = 0
+	for unit in p.units:
+		if not _is_ai_unit(unit) or unit.dead or not _native_is_guard(unit):
+			continue
+		if unit.get_meta("ai_guard_site") == at and unit.world_position_2d().distance_to(at) <= 10.0 and float(unit.hp) >= float(unit.max_hp) * 0.5:
+			guards += 1
+	if guards < 2:
+		return false
+	var sources: Array[Vector3] = _native_recon_sources()
+	for foe in get_tree().get_nodes_in_group("team_%d" % GameState.enemy_team_of(team)):
+		if is_instance_valid(foe) and not foe.dead and foe.can_attack() and _native_recon_sees(foe.world_position_2d(), sources) and foe.world_position_2d().distance_to(at) < 16.0:
+			return false
+	return true
+
+
+func _native_outpost_building_count(site: Vector2, id: StringName, finished_only: bool = false) -> int:
+	var p = GameState.get_player(team)
+	if p == null:
+		return 0
+	var count: int = 0
+	for building in p.buildings:
+		if not _is_ai_building(building) or building.dead or building.world_position_2d().distance_to(site) > OUTPOST_DEVELOPMENT_RADIUS:
+			continue
+		var matches: bool = building.get_building_id() == id or (id == &"barracks" and building.is_producer())
+		if matches and (not finished_only or not building.under_construction):
+			count += 1
+	if finished_only:
+		return count
+	for worker in p.units:
+		if not _is_ai_unit(worker) or worker.dead or not worker.can_build():
+			continue
+		var order: Dictionary = worker.pending_build_order_2d()
+		if not order.is_empty() and StringName(order.id) == id and Vector2(order.position).distance_to(site) <= OUTPOST_DEVELOPMENT_RADIUS:
+			count += 1
+	return count
+
+
+func _native_outpost_development_site(tower: Node, builder: Node, id: StringName) -> Variant:
+	var world: Node = get_tree().get_first_node_in_group("native_rts_world")
+	if world == null or not is_instance_valid(_keep):
+		return null
+	var site: Vector2 = tower.world_position_2d()
+	var rear: Vector2 = (_keep.world_position_2d() - site).normalized()
+	var sources: Array[Vector3] = _native_recon_sources()
+	for distance in [8.0, 11.0, 13.0]:
+		for angle in [0.0, -35.0, 35.0, -70.0, 70.0]:
+			var at: Vector2 = site + rear.rotated(deg_to_rad(angle)) * distance
+			if not _native_recon_sees(at, sources) or not world.can_place_2d(id, team, at, builder):
+				continue
+			var path: Array[Vector2] = NavSystem.find_path_2d(builder.world_position_2d(), at)
+			if not path.is_empty() and path[-1].distance_to(at) <= 0.5:
+				return at
+	return null
+
+
+func _try_native_outpost_development() -> bool:
+	if not native_2d or GameState.match_time < OUTPOST_DEVELOPMENT_TIME or not is_instance_valid(_keep) or _keep.dead or _native_base_threat() != null:
+		return false
+	var p = GameState.get_player(team)
+	if p == null:
+		return false
+	for tower in _native_forward_towers():
+		if not _native_outpost_is_protected(tower):
+			continue
+		var site: Vector2 = tower.world_position_2d()
+		var id: StringName = &"farm"
+		if _native_outpost_building_count(site, id) > 0:
+			if GameState.match_time < 360.0 or _native_outpost_building_count(site, id, true) == 0 or _native_outpost_building_count(site, &"barracks") > 0:
+				continue
+			id = &"barracks"
+		var cost: int = int(FactionDB.building(id).get("cost", 0))
+		if not _can_afford_development(cost + 150):
+			continue
+		var builder: Node
+		var nearest: float = INF
+		for worker in p.units:
+			if not _is_ai_unit(worker) or worker.dead or not worker.can_build() or not worker.can_build_structure(id) or worker.state != Unit.STATE_IDLE:
+				continue
+			var distance: float = worker.world_position_2d().distance_to(site)
+			if distance < nearest:
+				builder = worker
+				nearest = distance
+		if builder == null:
+			continue
+		var at: Variant = _native_outpost_development_site(tower, builder, id)
+		if at == null:
+			continue
+		var result: Dictionary = CommandBus.submit_native_2d(&"build_structure", team, [builder], null, at, {"building_id": String(id)})
+		if int(result.get("applied", 0)) > 0:
+			return true
 	return false
 
 
