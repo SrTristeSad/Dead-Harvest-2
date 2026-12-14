@@ -290,6 +290,21 @@ func _run() -> void:
 	_expect(world.terrain.self_modulate == world.landscape_profile.ground, "Terrain uses map lighting")
 	landscape.free()
 	other_landscape.free()
+	# Authored surface enhancements remain cosmetic and deterministic.
+	var surface_script = preload("res://scripts/native2d/prop_2d.gd")
+	var outline: PackedVector2Array = surface_script.surface_outline_2d(32.0, 1)
+	_expect(outline.size() == 40 and outline == surface_script.surface_outline_2d(32.0, 1), "Liquid outline reproducible")
+	_expect(outline != surface_script.surface_outline_2d(32.0, 2), "Liquid silhouettes have variants")
+	for point in outline:
+		_expect(point.is_finite() and point.length() < 80.0, "Liquid outline finite and bounded")
+	_expect(world.ground_feature_kind_2d("salt_river_bend", 0) == &"river" and world.ground_feature_kind_2d("ulpian_capital", 4) == &"coast", "River and coast use authored patches")
+	_expect(world.ground_feature_kind_2d("spine_pass", 0) == &"rocky_trail" and world.ground_feature_kind_2d("idrisar_caravan", 0) == &"sand_trail", "Trails use authored patches")
+	_expect(world.ground_feature_kind_2d("forest_crossing", 0) == &"", "No arbitrary roads added to unmarked terrain")
+	var feature_layer := Node2D.new()
+	var nav_before: int = NavSystem.get_revision()
+	world._add_ground_feature_2d(feature_layer, Vector2.ZERO, 0.2, Vector2(100, 400), &"river")
+	_expect(feature_layer.get_child_count() == 1 and NavSystem.get_revision() == nav_before, "Ground feature is cosmetic")
+	feature_layer.free()
 	_expect(_count_3d(world) == 0, "UI and spatial index add no 3D nodes")
 	if failures == 0:
 		print("[PASS] native 2D minimap, HUD and spatial index probe")
