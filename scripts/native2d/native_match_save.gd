@@ -25,7 +25,7 @@ const UNIT_FIELDS := [
 ]
 const TACTICAL_FIELDS := ["holding_position", "patrol_active", "patrol_origin", "patrol_destination", "patrol_returning"]
 const UNIT_LINKS := ["target", "_build_spawned", "_repair_target", "_harvest_target", "_harvest_dropoff"]
-const UNIT_META := ["temporary_summon", "temporary_lifetime", "mirage_decoy", "husk_rebirthed", "reanimated_husk", "walking_oak_path_blocker", "ai_withdraw_until"]
+const UNIT_META := ["temporary_summon", "temporary_lifetime", "mirage_decoy", "husk_rebirthed", "reanimated_husk", "walking_oak_path_blocker", "ai_withdraw_until", "ai_scout_until"]
 const BUILDING_FIELDS := [
 	"data", "hp", "max_hp", "under_construction", "build_time_left", "current_train_left",
 	"has_rally", "rally_point", "tier", "upgrading_producer", "researching_tech",
@@ -201,7 +201,7 @@ static func capture(world: Node) -> Dictionary:
 	var ai: Dictionary = {}
 	if is_instance_valid(world.ai_controller):
 		var controller: Node = world.ai_controller
-		ai = {"think": controller._think_timer, "wave": controller._wave_timer, "income": controller._income_handicap_timer, "rng": controller._rng.state}
+		ai = {"think": controller._think_timer, "wave": controller._wave_timer, "income": controller._income_handicap_timer, "rng": controller._rng.state, "recon_sectors": controller._recon_sectors.duplicate(true), "recon_objectives": controller._recon_objectives.duplicate(true), "next_scout": controller._next_scout_time}
 	var fog: Dictionary = {}
 	if is_instance_valid(world.fog):
 		fog = {"explored": world.fog._explored.duplicate(), "reveals": world.fog._reveals.duplicate(true), "dimensions": world.fog.dimensions}
@@ -249,6 +249,27 @@ static func validate(snapshot: Dictionary) -> Dictionary:
 	if not extent.is_finite() or extent.x <= 0 or extent.y <= 0 or extent.x > 1024 or extent.y > 1024:
 		return _failure("Dimensão de mapa fora do limite")
 	var bounds := Rect2(-extent * 0.5, extent)
+	var ai_data: Dictionary = snapshot.ai
+	var sectors: Variant = ai_data.get("recon_sectors", {})
+	var objectives: Variant = ai_data.get("recon_objectives", {})
+	if not sectors is Dictionary or not objectives is Dictionary or sectors.size() > 20000 or objectives.size() > 20000:
+		return _failure("Memória de reconhecimento inválida")
+	for cell in sectors:
+		if not cell is Vector2i or not bounds.grow(12).has_point((Vector2(cell) + Vector2(0.5, 0.5)) * 12.0):
+			return _failure("Setor de reconhecimento inválido")
+		if not (sectors[cell] is float or sectors[cell] is int) or not is_finite(float(sectors[cell])):
+			return _failure("Tempo de reconhecimento inválido")
+	for point in objectives:
+		if not point is Vector2 or not point.is_finite() or not bounds.grow(5).has_point(point):
+			return _failure("Objetivo de reconhecimento inválido")
+		var entry: Variant = objectives[point]
+		if not entry is Dictionary or not _has_fields(entry, ["kind", "seen", "hp_ratio"]) or entry.kind not in ["economy", "production", "defense"]:
+			return _failure("Registro de reconhecimento inválido")
+		if not (entry.seen is float or entry.seen is int) or not (entry.hp_ratio is float or entry.hp_ratio is int):
+			return _failure("Atributos de reconhecimento inválidos")
+		if not is_finite(float(entry.seen)) or not is_finite(float(entry.hp_ratio)) or float(entry.hp_ratio) < 0.0 or float(entry.hp_ratio) > 1.0:
+			return _failure("Atributos de reconhecimento inválidos")
+
 	if snapshot.units.size() + snapshot.buildings.size() > 20000:
 		return _failure("Quantidade de entidades inválida")
 	var teams: Dictionary = {}
@@ -444,3 +465,6 @@ static func restore_ai(controller: Node, snapshot: Dictionary) -> void:
 	controller._wave_timer = float(snapshot.ai.get("wave", 0.0))
 	controller._income_handicap_timer = float(snapshot.ai.get("income", 0.0))
 	controller._rng.state = int(snapshot.ai.get("rng", controller._rng.state))
+	controller._recon_sectors = snapshot.ai.get("recon_sectors", {}).duplicate(true)
+	controller._recon_objectives = snapshot.ai.get("recon_objectives", {}).duplicate(true)
+	controller._next_scout_time = float(snapshot.ai.get("next_scout", 90.0))
