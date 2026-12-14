@@ -100,6 +100,7 @@ var _harvest_returning: bool = false
 var _harvest_cargo: int = 0
 var _harvest_accum: float = 0.0
 var _attack_anim_left: float = 0.0
+var _facing_2d: Vector2 = Vector2.RIGHT
 var _approach_refresh_left: float = 0.0
 const APPROACH_RETRY_MIN: float = 0.12
 var _approach_target_at: Vector2 = Vector2.INF
@@ -354,15 +355,36 @@ func _travel_to(destination: Vector2, delta: float) -> bool:
 			_dust_distance = fposmod(_dust_distance, 45.0)
 			if not _in_fog and is_instance_valid(_visual_world):
 				_visual_world.emit_actor_ambient_2d(self, &"dust", 2)
-	_face_2d(at + velocity)
+	_face_2d(world_position_2d() + Coords.to_world(global_position - previous))
 	if not (state == STATE_ATTACK_MOVE and _attack_anim_left > 0.0):
 		_play_animation(&"walk")
 	return false
 
 
 func _face_2d(at: Vector2) -> void:
-	if _sprite != null and absf(at.x - world_position_2d().x) > 0.01:
-		_sprite.flip_h = at.x < world_position_2d().x
+	var direction: Vector2 = at - world_position_2d()
+	if direction.length_squared() <= 0.0001:
+		return
+	_facing_2d = direction.normalized()
+	if is_instance_valid(_sprite) and absf(direction.x) > 0.01:
+		_sprite.flip_h = direction.x < 0.0
+
+
+static func directional_attack_2d(direction: Vector2) -> StringName:
+	# Tiny Swords supplies right, up/down and diagonal right animations.
+	# Horizontal flipping handles the corresponding left-facing variants.
+	if direction.length_squared() <= 0.0001:
+		return &"attack"
+	var angle: float = rad_to_deg(atan2(direction.y, absf(direction.x)))
+	if angle <= -67.5:
+		return &"attack_up"
+	if angle <= -22.5:
+		return &"attack_up_right"
+	if angle >= 67.5:
+		return &"attack_down"
+	if angle >= 22.5:
+		return &"attack_down_right"
+	return &"attack"
 
 
 func _physics_process(delta: float) -> void:
@@ -939,6 +961,10 @@ func _play_animation(animation: StringName) -> void:
 	if _sprite == null:
 		return
 	var chosen: StringName = animation
+	if animation == &"attack" and String(_sprite.get_meta("role", "")) == "lancer":
+		var directional: StringName = directional_attack_2d(_facing_2d)
+		if _sprite.sprite_frames.has_animation(directional):
+			chosen = directional
 	if state == STATE_HARVEST and String(_sprite.get_meta("role", "")) == "pawn":
 		if _harvest_returning and _harvest_cargo > 0 and animation in [&"idle", &"walk"]:
 			chosen = StringName(String(animation) + "_gold")
