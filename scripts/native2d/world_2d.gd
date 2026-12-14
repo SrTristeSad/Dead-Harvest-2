@@ -930,6 +930,9 @@ func issue_patrol_order_2d(at: Vector2) -> void:
 
 
 func _stop_selected() -> void:
+	_attack_move_mode = false
+	_patrol_mode = false
+	queue_redraw()
 	CommandBus.submit_native_2d(&"stop", GameState.human_team, _commandable_units())
 
 
@@ -971,7 +974,7 @@ func _refresh_match_hud() -> void:
 		elif actor.can_build():
 			workers += 1
 			cargo += actor.harvest_cargo()
-			if actor.state == UnitBody.STATE_IDLE:
+			if actor.state == UnitBody.STATE_IDLE and not actor.holding_position:
 				idle += 1
 		else:
 			army += 1
@@ -1520,7 +1523,7 @@ func select_idle_worker_2d() -> void:
 	for offset in range(1, p.units.size() + 1):
 		var i: int = posmod(_idle_worker_cursor + offset, p.units.size())
 		var actor = p.units[i]
-		if is_instance_valid(actor) and not actor.dead and actor.can_build() and not actor.has_meta("temporary_summon") and actor.state == UnitBody.STATE_IDLE:
+		if is_instance_valid(actor) and not actor.dead and actor.can_build() and not actor.has_meta("temporary_summon") and actor.state == UnitBody.STATE_IDLE and not actor.holding_position:
 			_idle_worker_cursor = i
 			_attack_move_mode = false
 			_patrol_mode = false
