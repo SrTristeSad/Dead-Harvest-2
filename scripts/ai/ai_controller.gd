@@ -25,6 +25,13 @@ const OUTPOST_RECOVERY_MEMORY: float = 240.0
 var _next_scout_time: float = 90.0
 const RECON_CELL: float = 12.0
 const RECON_MEMORY_SECONDS: float = 120.0
+const RECON_QUERY_CELL: float = 16.0
+var _decision_active: bool = false
+var _decision_sources: Array[Vector3] = []
+var _decision_vision_index: Dictionary = {}
+var _decision_sources_ready: bool = false
+var _decision_visibility: Dictionary = {}
+
 
 const BASE_GOLD_HANDICAP_PER_SEC := 5.0
 const DIFFICULTY_EASY := &"easy"
@@ -335,11 +342,17 @@ func _tick_strategy(delta: float) -> void:
 		_income_handicap_timer = 1.0
 
 	if _think_timer <= 0.0:
+		if native_2d:
+			_begin_native_decision()
 		_think()
+		_end_native_decision()
 		_think_timer = 1.5
 
 	if _wave_timer <= 0.0:
+		if native_2d:
+			_begin_native_decision()
 		_maybe_send_wave()
+		_end_native_decision()
 		_wave_timer = 30.0  # check every 30s; sends only when it has units
 
 
@@ -891,7 +904,59 @@ func _maybe_send_wave() -> void:
 const NativeVisionRules := preload("res://scripts/scenes/fog_controller.gd")
 
 
+func _begin_native_decision() -> void:
+	_end_native_decision()
+	_decision_active = true
+
+
+func _end_native_decision() -> void:
+	_decision_active = false
+	_decision_sources_ready = false
+	_decision_sources = []
+	_decision_vision_index.clear()
+	_decision_visibility.clear()
+
+
+func _native_recon_query_cell(at: Vector2) -> Vector2i:
+	return Vector2i(floori(at.x / RECON_QUERY_CELL), floori(at.y / RECON_QUERY_CELL))
+
+
+func _native_recon_index(sources: Array[Vector3]) -> Dictionary:
+	# Index every bucket touched by a source's bounding square. Exact circle
+	# checks still happen at query time, including on negative coordinates.
+	var index: Dictionary = {}
+	for source in sources:
+		var at := Vector2(source.x, source.y)
+		var extent := Vector2.ONE * maxf(0.0, source.z)
+		var low: Vector2i = _native_recon_query_cell(at - extent)
+		var high: Vector2i = _native_recon_query_cell(at + extent)
+		for y in range(low.y, high.y + 1):
+			for x in range(low.x, high.x + 1):
+				var cell := Vector2i(x, y)
+				if not index.has(cell):
+					index[cell] = []
+				index[cell].append(source)
+	return index
+
+
+func _native_index_sees(at: Vector2, index: Dictionary) -> bool:
+	for source in index.get(_native_recon_query_cell(at), []):
+		if Vector2(source.x, source.y).distance_squared_to(at) <= source.z * source.z:
+			return true
+	return false
+
+
 func _native_recon_sources() -> Array[Vector3]:
+	if not _decision_active:
+		return _collect_native_recon_sources()
+	if not _decision_sources_ready:
+		_decision_sources = _collect_native_recon_sources()
+		_decision_vision_index = _native_recon_index(_decision_sources)
+		_decision_sources_ready = true
+	return _decision_sources
+
+
+func _collect_native_recon_sources() -> Array[Vector3]:
 	# Independent AI observations; do not read the human fog grid.
 	var sources: Array[Vector3] = []
 	var p = GameState.get_player(team)
@@ -926,6 +991,10 @@ func _native_recon_sources() -> Array[Vector3]:
 
 
 func _native_recon_sees(at: Vector2, sources: Array[Vector3]) -> bool:
+	if _decision_active and _decision_sources_ready and is_same(sources, _decision_sources):
+		if not _decision_visibility.has(at):
+			_decision_visibility[at] = _native_index_sees(at, _decision_vision_index)
+		return bool(_decision_visibility[at])
 	for source in sources:
 		if Vector2(source.x, source.y).distance_squared_to(at) <= source.z * source.z:
 			return true
@@ -947,6 +1016,10 @@ func _native_choose_objective(attackers: Array[Node], fallback: Node2D) -> Node2
 	# Preserve the original known keep as fallback, even before scouting.
 	var best_score: float = 80.0 * float(tactics.keep_weight) - center.distance_to(fallback.world_position_2d()) * 0.45
 	var buildings: Array = get_tree().get_nodes_in_group("buildings_team_%d" % enemy)
+	var towers: Array[Node] = []
+	for tower in buildings:
+		if is_instance_valid(tower) and not tower.dead and tower.is_defense() and not tower.under_construction and _native_recon_sees(tower.world_position_2d(), sources):
+			towers.append(tower)
 	for actor in buildings:
 		if not is_instance_valid(actor) or not actor is Node2D or actor.dead or actor == fallback:
 			continue
@@ -964,11 +1037,11 @@ func _native_choose_objective(attackers: Array[Node], fallback: Node2D) -> Node2
 			continue
 		var score: float = value - center.distance_to(at) * 0.45
 		score += (1.0 - float(actor.hp) / maxf(1.0, float(actor.max_hp))) * 12.0
-		for tower in buildings:
-			if not is_instance_valid(tower) or tower.dead or not tower.is_defense() or tower == actor:
+		for tower in towers:
+			if tower == actor:
 				continue
 			var tower_at: Vector2 = tower.world_position_2d()
-			if _native_recon_sees(tower_at, sources) and tower_at.distance_to(at) <= tower.get_effective_range():
+			if tower_at.distance_to(at) <= tower.get_effective_range():
 				score -= 12.0
 		if score > best_score:
 			best = actor
@@ -1217,7 +1290,9 @@ func _native_wave_estimate(attackers: Array[Node], objective: Vector2) -> Dictio
 	var hostile: float = 0.0
 	var sources: Array[Vector3] = _native_recon_sources()
 	var enemy: int = GameState.enemy_team_of(team)
-	for actor in get_tree().get_nodes_in_group("team_%d" % enemy):
+	var enemies: Array[Node] = get_tree().get_nodes_in_group("team_%d" % enemy)
+	enemies.append_array(get_tree().get_nodes_in_group("buildings_team_%d" % enemy))
+	for actor in enemies:
 		if not is_instance_valid(actor) or actor.dead:
 			continue
 		var at: Vector2 = actor.world_position_2d()
