@@ -18,6 +18,10 @@ var _wave_timer: float = 0.0
 var _income_handicap_timer: float = 0.0
 var _recon_sectors: Dictionary = {}
 var _recon_objectives: Dictionary = {}
+var _known_outposts: Array[Vector2] = []
+var _lost_outposts: Dictionary = {}
+const OUTPOST_RECAPTURE_DELAY: float = 20.0
+const OUTPOST_RECOVERY_MEMORY: float = 240.0
 var _next_scout_time: float = 90.0
 const RECON_CELL: float = 12.0
 const RECON_MEMORY_SECONDS: float = 120.0
@@ -352,6 +356,7 @@ func _think() -> void:
 		return
 
 	if native_2d:
+		_refresh_native_outpost_losses()
 		_manage_native_worker_evacuation()
 
 	# 1) Make sure we have at least one builder in the pipeline.
@@ -860,7 +865,12 @@ func _maybe_send_wave() -> void:
 		attackers = _native_wave_attackers(attackers, comp, int(native_tactics_for(p.faction_id).reserve))
 		if not attackers.is_empty():
 			var destination: Vector2 = _native_wave_destination(attackers, native_target)
-			CommandBus.submit_native_2d(&"attack_move", team, attackers, null, destination)
+			var recovery: Vector2 = _native_recovery_objective(attackers)
+			if recovery.is_finite():
+				destination = recovery
+			var result: Dictionary = CommandBus.submit_native_2d(&"attack_move", team, attackers, null, destination)
+			if recovery.is_finite() and int(result.get("applied", 0)) > 0:
+				_lost_outposts[recovery]["retry"] = GameState.match_time + 60.0
 		return
 	for u in p.units:
 		if not _is_ai_unit(u) or u.state == Unit.STATE_DEAD:
@@ -1143,6 +1153,84 @@ func _native_outpost_count() -> int:
 	return count
 
 
+func _refresh_native_outpost_losses() -> void:
+	var active: Array[Vector2] = []
+	for tower in _native_forward_towers():
+		var at: Vector2 = tower.world_position_2d()
+		active.append(at)
+		_lost_outposts.erase(at)
+	for at in _known_outposts:
+		if not active.has(at) and not _lost_outposts.has(at):
+			_lost_outposts[at] = {"lost": GameState.match_time, "retry": GameState.match_time + OUTPOST_RECAPTURE_DELAY}
+	_known_outposts = active
+	for point in _lost_outposts.keys():
+		if GameState.match_time - float(_lost_outposts[point].lost) > OUTPOST_RECOVERY_MEMORY:
+			_lost_outposts.erase(point)
+
+
+func _native_recovery_objective(attackers: Array[Node]) -> Vector2:
+	if attackers.size() < 3 or not is_instance_valid(_keep):
+		return Vector2.INF
+	var center := Vector2.ZERO
+	for unit in attackers:
+		center += unit.world_position_2d()
+	center /= float(attackers.size())
+	var best: Vector2 = Vector2.INF
+	var score: float = INF
+	for point in _lost_outposts:
+		var entry: Dictionary = _lost_outposts[point]
+		if GameState.match_time < float(entry.retry) or GameState.match_time - float(entry.lost) > OUTPOST_RECOVERY_MEMORY:
+			continue
+		var at: Vector2 = point
+		var path: Array[Vector2] = NavSystem.find_path_2d(center, at)
+		if path.is_empty() or path[-1].distance_to(at) > 3.0:
+			continue
+		var distance: float = center.distance_to(at)
+		if distance < score:
+			best = at
+			score = distance
+	return best
+
+
+func _native_rebuild_site(builder: Node) -> Variant:
+	var world: Node = get_tree().get_first_node_in_group("native_rts_world")
+	var p = GameState.get_player(team)
+	if world == null or p == null:
+		return null
+	var sources: Array[Vector3] = _native_recon_sources()
+	var towers: Array[Node] = _native_forward_towers()
+	for point in _lost_outposts:
+		var at: Vector2 = point
+		if GameState.match_time - float(_lost_outposts[point].lost) < OUTPOST_RECAPTURE_DELAY or not _native_recon_sees(at, sources):
+			continue
+		if not world.can_place_2d(&"tower", team, at, builder):
+			continue
+		var separated: bool = true
+		for tower in towers:
+			if tower.world_position_2d().distance_to(at) < 18.0:
+				separated = false
+				break
+		if not separated:
+			continue
+		var support: int = 0
+		for unit in p.units:
+			if _is_ai_unit(unit) and not unit.dead and not unit.can_build() and unit.can_attack() and not _native_is_withdrawing(unit) and unit.world_position_2d().distance_to(at) <= 16.0:
+				support += 1
+		if support < 3:
+			continue
+		var threatened: bool = false
+		for foe in get_tree().get_nodes_in_group("team_%d" % GameState.enemy_team_of(team)):
+			if is_instance_valid(foe) and not foe.dead and foe.can_attack() and _native_recon_sees(foe.world_position_2d(), sources) and foe.world_position_2d().distance_to(at) < 12.0:
+				threatened = true
+				break
+		if threatened:
+			continue
+		var path: Array[Vector2] = NavSystem.find_path_2d(builder.world_position_2d(), at)
+		if not path.is_empty() and path[-1].distance_to(at) <= 0.5:
+			return at
+	return null
+
+
 func _native_outpost_site(builder: Node) -> Variant:
 	var world: Node = get_tree().get_first_node_in_group("native_rts_world")
 	var enemy_keep: Node2D = _human_native_keep()
@@ -1212,7 +1300,9 @@ func _try_native_outpost() -> bool:
 	for worker in p.units:
 		if not _is_ai_unit(worker) or worker.dead or worker.state != Unit.STATE_IDLE or not worker.can_build() or not worker.can_build_structure(&"tower") or _native_worker_evacuating(worker):
 			continue
-		var at: Variant = _native_outpost_site(worker)
+		var at: Variant = _native_rebuild_site(worker)
+		if at == null:
+			at = _native_outpost_site(worker)
 		if at == null:
 			continue
 		var result: Dictionary = CommandBus.submit_native_2d(&"build_structure", team, [worker], null, at, {"building_id": "tower"})
