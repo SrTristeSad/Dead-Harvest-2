@@ -115,6 +115,13 @@ const EVENT_CUES := {
 	&"unit_trained": {"bus": "SFX", "family": "muster step", "tone": 330.0, "interval": 1.12, "duration": 0.11, "priority": 0.25},
 	&"signature_unit_ready": {"bus": "SFX", "family": "signature flourish", "tone": 392.0, "interval": 1.50, "duration": 0.24, "priority": 1.00},
 	&"hero_power": {"bus": "SFX", "family": "hero gesture", "tone": 740.0, "interval": 0.84, "duration": 0.18, "priority": 0.80},
+	&"projectile_launch": {"bus": "SFX", "family": "ranged release", "tone": 420.0, "interval": 0.55, "duration": 0.055, "priority": 0.08},
+	&"projectile_impact": {"bus": "SFX", "family": "projectile impact", "tone": 210.0, "interval": 0.65, "duration": 0.085, "priority": 0.20},
+	&"fire_impact": {"bus": "SFX", "family": "fire burst", "tone": 125.0, "interval": 0.45, "duration": 0.20, "priority": 0.30},
+	&"heavy_impact": {"bus": "SFX", "family": "heavy weapon impact", "tone": 155.0, "interval": 0.55, "duration": 0.12, "priority": 0.24},
+	&"power_restore": {"bus": "SFX", "family": "restoration chime", "tone": 550.0, "interval": 1.50, "duration": 0.22, "priority": 0.80},
+	&"power_summon": {"bus": "SFX", "family": "summoning resonance", "tone": 195.0, "interval": 1.50, "duration": 0.30, "priority": 0.80},
+	&"power_control": {"bus": "SFX", "family": "control resonance", "tone": 350.0, "interval": 0.60, "duration": 0.20, "priority": 0.80},
 	&"combat_hit": {"bus": "SFX", "family": "weapon strike", "tone": 260.0, "interval": 1.08, "duration": 0.06, "priority": 0.10},
 	&"unit_death": {"bus": "SFX", "family": "body fall", "tone": 140.0, "interval": 0.70, "duration": 0.14, "priority": 0.35},
 	&"building_destroyed": {"bus": "SFX", "family": "stone break", "tone": 110.0, "interval": 0.60, "duration": 0.24, "priority": 0.85},
@@ -263,7 +270,7 @@ func play_native_event(kind: StringName, faction_id: StringName = &"", intensity
 	var cue: Dictionary = EVENT_CUES[kind]
 	var now: int = Time.get_ticks_msec()
 	var priority: float = float(cue.priority)
-	var gap: int = 180 if kind == &"combat_hit" else 100
+	var gap: int = 180 if kind in [&"combat_hit", &"projectile_launch", &"projectile_impact", &"fire_impact", &"heavy_impact"] else 100
 	if now - int(_native_cue_times.get(kind, -10000)) < gap:
 		return {}
 	if now < _native_cue_until and priority < _native_cue_priority:
