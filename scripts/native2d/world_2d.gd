@@ -184,9 +184,20 @@ func _build_terrain(map: Dictionary, extent: Vector2) -> void:
 	if palette != 0 and ResourceLoader.exists(path):
 		texture = load(path) as Texture2D
 	if texture == null:
-		var image := Image.create_empty(64, 64, false, Image.FORMAT_RGBA8)
+		var image := Image.create_empty(256, 64, false, Image.FORMAT_RGBA8)
 		var ground: Dictionary = map.get("ground", {})
-		image.fill(Color(String(ground.get("base_color", "#526b47"))))
+		var colors := {"ash": "#51434a", "desert": "#94713d", "glacier": "#a8b0b8"}
+		var base := Color(String(colors.get(climate, ground.get("base_color", "#526b47"))))
+		var rng := RandomNumberGenerator.new()
+		rng.seed = int(map.get("seed", 0))
+		for tile in range(4):
+			var shade: Color = base.lightened(float(tile) * 0.025)
+			image.fill_rect(Rect2i(tile * 64, 0, 64, 64), shade)
+			for i in range(36):
+				var px: int = tile * 64 + rng.randi_range(2, 58)
+				var py: int = rng.randi_range(2, 60)
+				var tint: Color = shade.darkened(0.09) if i % 2 == 0 else shade.lightened(0.08)
+				image.fill_rect(Rect2i(px, py, rng.randi_range(2, 4), 2), tint)
 		texture = ImageTexture.create_from_image(image)
 		coord = Vector2i.ZERO
 	var tiles := TileSet.new()
@@ -196,6 +207,10 @@ func _build_terrain(map: Dictionary, extent: Vector2) -> void:
 	source.texture_region_size = Vector2i(64, 64)
 	tiles.add_source(source, 0)
 	source.create_tile(coord)
+	var generated: bool = coord == Vector2i.ZERO
+	if generated:
+		for i in range(1, 4):
+			source.create_tile(Vector2i(i, 0))
 	terrain = TileMapLayer.new()
 	terrain.name = "Terrain"
 	terrain.tile_set = tiles
@@ -207,7 +222,8 @@ func _build_terrain(map: Dictionary, extent: Vector2) -> void:
 		ceili(extent.y * Coords.PIXELS_PER_UNIT / 64.0))
 	for y in range(count.y):
 		for x in range(count.x):
-			terrain.set_cell(Vector2i(x, y), 0, coord)
+			var cell_coord: Vector2i = Vector2i(posmod(x * 17 + y * 31 + x * y, 4), 0) if generated else coord
+			terrain.set_cell(Vector2i(x, y), 0, cell_coord)
 
 
 func _spawn_building(obj: Dictionary) -> void:
@@ -450,7 +466,7 @@ func _spawn_prop(obj: Dictionary) -> void:
 	var body = PropBody.new()
 	body.setup(StringName(obj.get("id", "")), float(obj.get("scale", 1.0)))
 	body.position = Coords.to_pixels(Coords.from_map_position(obj.get("pos", [])))
-	if body.prop_id == &"water_pool":
+	if body.prop_id in [&"water_pool", &"lava_pool", &"snow_patch", &"ground_patch", &"dune"]:
 		body.z_index = -2
 	actors.add_child(body)
 
