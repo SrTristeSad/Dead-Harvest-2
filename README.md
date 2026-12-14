@@ -25,3 +25,7 @@ A cena nativa agora inicia o relógio original e permite atacar unidades/edifíc
 ### Etapa 3 — adversário estratégico
 
 O AIController original também controla a cena 2D por padrão. Preserva os oito build orders, ondas por tempo/composição, pesos e perfis Easy/Normal/Hard. Usa CommandBus e os mesmos trabalhadores e produtores do jogador. Bônus econômico upstream mantido (3/5/7 ouro por segundo). No 2D, o custo da obra é pago uma única vez; sites pendentes reservados e meta de 2–8 trabalhadores conforme vagas econômicas. Pesquisa, melhorias e poderes ainda indisponíveis. O F5 permanece legado. Teste de integração e partida longa ainda pendentes.
+
+### Etapa 4 — evolução e pesquisa
+
+Torres I/II/III com custos originais (200/400), oito produtores de assinatura (400 ouro, 15s, 1.5x HP) e 28 das 42 tecnologias do catálogo têm porte nativo. As 14 que dependem de mecanismos especiais ainda não portados aparecem bloqueadas, sem custo. Pesquisas modificam unidades existentes e futuras; evolução e pesquisa pausam a fila. IA usa as mesmas ações e preserva orçamento. Validação desta etapa pendente.

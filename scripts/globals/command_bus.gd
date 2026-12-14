@@ -135,6 +135,9 @@ func submit_native_2d(kind: StringName, team: int, actors: Array = [], target: N
 	# Native mode does not allow powers that still create legacy 3D objects.
 	if kind in [&"hero_power", &"faction_power"]:
 		return {"ok": false, "applied": 0, "reason": "power not migrated"}
+	if kind in [&"train_unit", &"rally", &"upgrade_tower", &"upgrade_producer", &"research_tech"]:
+		if not is_instance_valid(target) or not ("team" in target) or int(target.get("team")) != team:
+			return {"ok": false, "applied": 0, "reason": "foreign building"}
 	return submit_local_command(kind, team, actors, target, Vector3(pos.x, 0.0, pos.y), data)
 
 

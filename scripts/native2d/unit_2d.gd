@@ -57,6 +57,10 @@ var _harvest_returning: bool = false
 var _harvest_cargo: int = 0
 var _harvest_accum: float = 0.0
 var _attack_anim_left: float = 0.0
+var _applied_techs: Dictionary = {}
+var _charge_first_hit_used: bool = false
+var _dodge_first_attack_used: bool = false
+const NativeTech := preload("res://scripts/native2d/research_support.gd")
 
 
 func setup(id: StringName, owner_team: int) -> void:
@@ -83,6 +87,7 @@ func _ready() -> void:
 	if player != null:
 		player.add_unit(self)
 	CommandBus.register_node(self, &"unit")
+	_apply_researched_techs()
 	_make_sprite()
 
 
@@ -124,6 +129,7 @@ func get_effective_move_speed() -> float:
 
 
 func _cancel_orders() -> void:
+	_charge_first_hit_used = false
 	_clear_harvest_assignment()
 	_build_pending_id = &""
 	_build_spawned = null
@@ -314,6 +320,11 @@ func _perform_attack() -> void:
 	var arch: StringName = target.get_archetype()
 	var faction: StringName = target.get_faction_id()
 	var damage: int = FactionDB.damage_after_bonus(get_archetype(), arch, int(data.damage), get_faction_id(), faction)
+	# Reduce only the counter bonus, not the base damage.
+	if target.has_method("_counter_bonus_reduction_multiplier") and damage > int(data.damage):
+		var reduction: float = target._counter_bonus_reduction_multiplier()
+		damage = int(data.damage) + roundi(float(damage - int(data.damage)) * reduction)
+	damage = roundi(float(damage) * _tech_attack_damage_multiplier())
 	_play_animation(&"attack")
 	_attack_anim_left = 0.6
 	target.apply_damage(damage, self)
@@ -321,6 +332,8 @@ func _perform_attack() -> void:
 
 func apply_damage(amount: int, source: Object = null) -> void:
 	if dead or amount <= 0:
+		return
+	if _try_tech_dodge_first_attack(source):
 		return
 	hp = maxi(0, hp - amount)
 	queue_redraw()
@@ -604,3 +617,174 @@ func _draw() -> void:
 		var bar := Rect2(-20, -radius * 3.0 - 5.0, 40, 5)
 		draw_rect(bar, Color("#34292b"))
 		draw_rect(Rect2(bar.position, Vector2(bar.size.x * float(hp) / maxf(1.0, float(max_hp)), bar.size.y)), Color("#7bc96c"))
+
+func apply_researched_tech(tech_id: StringName) -> void:
+	if _applied_techs.has(tech_id) or not NativeTech.supported(tech_id):
+		return
+	var tech_data: Dictionary = FactionDB.tech(tech_id)
+	if tech_data.is_empty() or not _tech_applies_to_unit(tech_data):
+		return
+	_applied_techs[tech_id] = true
+	_apply_tech_effects(tech_data)
+
+
+func _apply_researched_techs() -> void:
+	var p = GameState.get_player(team)
+	if p == null or not p.has_method("researched_tech_ids"):
+		return
+	for tech_id: StringName in p.researched_tech_ids():
+		apply_researched_tech(tech_id)
+
+
+func _tech_applies_to_unit(tech_data: Dictionary) -> bool:
+	if FactionDB.normalize_faction_id(tech_data.get("faction", &"")) != get_faction_id():
+		return false
+	var targets: Array = tech_data.get("targets", []) as Array
+	return targets.has(unit_id)
+
+
+func _apply_tech_effects(tech_data: Dictionary) -> void:
+	var effects: Dictionary = tech_data.get("effects", {}) as Dictionary
+	if effects.is_empty():
+		return
+	# setup already duplicates the catalog dictionary per native unit.
+	if effects.has("hp_mult"):
+		var mult: float = float(effects.get("hp_mult", 1.0))
+		_apply_hp_multiplier(mult)
+	if effects.has("damage_mult"):
+		_multiply_unit_data_number("damage", float(effects.get("damage_mult", 1.0)), true)
+	if effects.has("attack_range_mult"):
+		_multiply_unit_data_number("attack_range", float(effects.get("attack_range_mult", 1.0)), false)
+	if effects.has("attack_cooldown_mult"):
+		_multiply_unit_data_number("attack_cooldown", float(effects.get("attack_cooldown_mult", 1.0)), false)
+	if effects.has("move_speed_mult"):
+		_multiply_unit_data_number("move_speed", float(effects.get("move_speed_mult", 1.0)), false)
+	queue_redraw()
+
+
+func _apply_hp_multiplier(mult: float) -> void:
+	if mult <= 0.0:
+		return
+	var old_runtime_max: int = max_hp
+	var old_runtime_hp: int = hp
+	data["hp"] = max(1, int(round(float(data.get("hp", 1)) * mult)))
+	if old_runtime_max <= 1:
+		return
+	max_hp = max(1, int(round(float(old_runtime_max) * mult)))
+	var ratio: float = float(old_runtime_hp) / float(old_runtime_max)
+	hp = clampi(int(round(float(max_hp) * ratio)), 1, max_hp)
+
+
+func _multiply_unit_data_number(key: String, mult: float, integer_value: bool) -> void:
+	if mult <= 0.0:
+		return
+	var current: float = float(data.get(key, 0.0))
+	var updated: float = current * mult
+	if integer_value:
+		data[key] = int(round(updated))
+	else:
+		data[key] = updated
+
+
+func _tech_attack_damage_multiplier() -> float:
+	var mult: float = 1.0
+	if not _charge_first_hit_used:
+		var charge_mult: float = _tech_effect_mult(&"charge_first_hit_mult")
+		if charge_mult != 1.0:
+			mult *= charge_mult
+			_charge_first_hit_used = true
+	for tech_id in _applied_techs.keys():
+		var tech_data: Dictionary = FactionDB.tech(StringName(tech_id))
+		var effects: Dictionary = tech_data.get("effects", {}) as Dictionary
+		if not effects.has("nearby_same_unit_damage_mult"):
+			continue
+		var radius: float = float(effects.get("nearby_same_unit_radius", 0.0))
+		var min_count: int = int(effects.get("nearby_same_unit_min", 0))
+		if min_count > 0 and _nearby_same_unit_count(radius) >= min_count:
+			mult *= float(effects.get("nearby_same_unit_damage_mult", 1.0))
+	return mult
+
+
+func _try_tech_dodge_first_attack(source: Object = null) -> bool:
+	# Object, not Node: faction powers pass a RefCounted
+	# FactionPowerDamageSource — a Node-typed param hard-errors the call
+	# and aborts apply_damage entirely.
+	if _dodge_first_attack_used:
+		return false
+	var chance: float = _tech_effect_add(&"dodge_first_attack_chance")
+	if chance <= 0.0:
+		return false
+	_dodge_first_attack_used = true
+	return _deterministic_chance_roll(&"dodge_first_attack", chance, source)
+
+
+func _tech_effect_mult(key: StringName) -> float:
+	var mult: float = 1.0
+	for tech_id in _applied_techs.keys():
+		var tech_data: Dictionary = FactionDB.tech(StringName(tech_id))
+		var effects: Dictionary = tech_data.get("effects", {}) as Dictionary
+		if effects.has(String(key)):
+			mult *= float(effects.get(String(key), 1.0))
+	return mult
+
+
+func _tech_effect_add(key: StringName) -> float:
+	var total: float = 0.0
+	for tech_id in _applied_techs.keys():
+		var tech_data: Dictionary = FactionDB.tech(StringName(tech_id))
+		var effects: Dictionary = tech_data.get("effects", {}) as Dictionary
+		if effects.has(String(key)):
+			total += float(effects.get(String(key), 0.0))
+	return total
+
+
+func _counter_bonus_reduction_multiplier() -> float:
+	return clampf(_tech_effect_mult(&"counter_bonus_reduction_mult"), 0.0, 1.0)
+
+
+func _deterministic_chance_roll(salt: StringName, chance: float, source: Object = null) -> bool:
+	var clamped_chance: float = clampf(chance, 0.0, 1.0)
+	if clamped_chance <= 0.0:
+		return false
+	if clamped_chance >= 1.0:
+		return true
+	var seed: int = 0
+	if is_inside_tree():
+		var mp_state: Node = get_tree().root.get_node_or_null("MultiplayerState")
+		if mp_state != null and "match_seed" in mp_state:
+			seed = int(mp_state.get("match_seed"))
+		var world: Node = get_tree().get_first_node_in_group("native_rts_world")
+		if world != null:
+			seed = int(world.map_data.get("seed", seed))
+	var basis: String = "%s|%d|%s|%s" % [
+		String(salt),
+		seed,
+		_deterministic_node_signature(self),
+		_deterministic_node_signature(source),
+	]
+	var roll_bucket: int = int(basis.hash()) & 0xFFFFFF
+	var roll: float = float(roll_bucket) / float(0x1000000)
+	return roll <= clamped_chance
+
+
+func _nearby_same_unit_count(radius: float) -> int:
+	if radius <= 0.0:
+		return 0
+	var count: int = 0
+	for actor in get_tree().get_nodes_in_group("team_%d" % team):
+		if actor is Node2D and actor.has_method("is_native_rts_unit") and not actor.dead and actor.unit_id == unit_id:
+			if world_position_2d().distance_to(actor.world_position_2d()) <= radius:
+				count += 1
+	return count
+
+
+func _deterministic_node_signature(node: Object) -> String:
+	if not is_instance_valid(node):
+		return "none"
+	var id: String = String(node.get("unit_id")) if "unit_id" in node else (String(node.get("building_id")) if "building_id" in node else "")
+	var owner: int = int(node.get("team")) if "team" in node else 0
+	var pos_key: String = "na"
+	if node is Node2D and node.has_method("world_position_2d"):
+		var pos: Vector2 = node.world_position_2d()
+		pos_key = "%d,0,%d" % [roundi(pos.x * 1000.0), roundi(pos.y * 1000.0)]
+	return "%d:%s:%s" % [owner, id, pos_key]

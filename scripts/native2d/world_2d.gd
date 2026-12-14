@@ -11,6 +11,8 @@ const SquadScript := preload("res://scripts/core/squad.gd")
 const MapCatalog := preload("res://scripts/data/map_catalog.gd")
 const DEFAULT_MAP := "res://maps/forest_crossing.json"
 const AIController := preload("res://scripts/ai/ai_controller.gd")
+const NativeTech := preload("res://scripts/native2d/research_support.gd")
+var _command_signature: String = ""
 
 @export var enable_ai: bool = true
 var ai_controller: Node
@@ -464,6 +466,21 @@ func _refresh_commands() -> void:
 		var building = Selection.building
 		var p = GameState.get_player(team)
 		if p != null and not building.under_construction:
+			if building.upgrading_producer or building.researching_tech:
+				return
+			if building.can_upgrade_tier():
+				_add_action("Torre nível %d\n%d ouro" % [building.tier + 1, building.next_tier_cost()], _upgrade_selected.bind(&"upgrade_tower"))
+			if building.can_upgrade_producer():
+				var upgrade: Dictionary = FactionDB.building(building.next_producer_upgrade_target())
+				_add_action("%s\n%d ouro" % [upgrade.get("display_name", "Evoluir"), building.next_producer_upgrade_cost()], _upgrade_selected.bind(&"upgrade_producer"))
+			for tech_id in building.tech_research_options():
+				if p.has_researched_tech(tech_id):
+					continue
+				var research: Dictionary = FactionDB.tech(tech_id)
+				if not NativeTech.supported(tech_id):
+					_add_action("%s\nPorte pendente" % research.get("display_name", tech_id), Callable(), true)
+				else:
+					_add_action("%s\n%d ouro" % [research.get("display_name", tech_id), FactionDB.research_cost(tech_id)], _research_selected.bind(tech_id), not building.can_research_tech(tech_id))
 			for id in FactionDB.producer_units(p.faction_id, building.building_id):
 				var spec: Dictionary = FactionDB.unit(id)
 				_add_action("%s\n%d ouro" % [spec.get("display_name", id), FactionDB.unit_train_cost(id)], _train_selected.bind(id))
@@ -471,11 +488,13 @@ func _refresh_commands() -> void:
 		_add_action("Parar", _stop_selected)
 
 
-func _add_action(caption: String, action: Callable) -> void:
+func _add_action(caption: String, action: Callable, disabled: bool = false) -> void:
 	var button := Button.new()
 	button.text = caption
 	button.custom_minimum_size = Vector2(112, 58)
-	button.pressed.connect(action)
+	button.disabled = disabled
+	if action.is_valid():
+		button.pressed.connect(action)
 	_command_panel.add_child(button)
 
 
@@ -497,6 +516,18 @@ func _train_selected(id: StringName) -> void:
 		CommandBus.submit_native_2d(&"train_unit", GameState.human_team, [], Selection.building, Vector2.ZERO, {"unit_id": String(id)})
 
 
+func _upgrade_selected(kind: StringName) -> void:
+	if GameState.match_active and Selection.has_building() and Selection.building.team == GameState.human_team:
+		CommandBus.submit_native_2d(kind, GameState.human_team, [], Selection.building)
+		_refresh_commands()
+
+
+func _research_selected(id: StringName) -> void:
+	if GameState.match_active and Selection.has_building() and Selection.building.team == GameState.human_team:
+		CommandBus.submit_native_2d(&"research_tech", GameState.human_team, [], Selection.building, Vector2.ZERO, {"tech_id": String(id)})
+		_refresh_commands()
+
+
 func _stop_selected() -> void:
 	CommandBus.submit_native_2d(&"stop", GameState.human_team, _commandable_units())
 
@@ -511,6 +542,21 @@ func _process(_delta: float) -> void:
 		if Selection.has_building():
 			var b = Selection.building
 			_details.text = "%s   HP %d/%d   Fila: %d" % [b.data.get("display_name", b.building_id), b.hp, b.max_hp, b.queue.size()]
+			if b.is_defense():
+				_details.text += "   Nível %d" % b.tier
+			if b.upgrading_producer:
+				_details.text += "   Evolução: %d%%" % roundi(b.producer_upgrade_progress_ratio() * 100)
+			elif b.researching_tech:
+				_details.text += "   Pesquisa: %d%%" % roundi(b.tech_research_progress_ratio() * 100)
+			var active_research: Array[String] = []
+			if p != null:
+				for other in p.buildings:
+					if is_instance_valid(other) and other.researching_tech:
+						active_research.append(String(other.current_tech_research_target()))
+			var signature: String = "%s/%s/%d/%s/%s/%s/%s" % [b.get_instance_id(), b.building_id, b.tier, b.under_construction, b.upgrading_producer, active_research, p.researched_tech_ids() if p != null else []]
+			if signature != _command_signature:
+				_command_signature = signature
+				_refresh_commands()
 		else:
 			_details.text = "Selecionadas: %d | botão direito: mover / atacar / coletar / reparar" % Selection.units.size()
 	if _build_mode != &"":

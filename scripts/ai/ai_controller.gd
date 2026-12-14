@@ -378,9 +378,12 @@ func _upgrade_towers() -> void:
 	# Only spend on tower upgrades when we have a comfortable buffer so we
 	# don't starve the build order; difficulty controls that buffer.
 	var headroom: int = _difficulty_headroom(cost, &"tower")
-	if not GameState.can_afford(team, headroom):
+	if not _can_afford_development(headroom):
 		return
-	best.upgrade_tier()
+	if native_2d:
+		CommandBus.submit_native_2d(&"upgrade_tower", team, [], best)
+	else:
+		best.upgrade_tier()
 
 
 func _upgrade_signature_producer() -> void:
@@ -407,9 +410,12 @@ func _upgrade_signature_producer() -> void:
 		return
 	var cost: int = int(best.next_producer_upgrade_cost())
 	var headroom: int = _difficulty_headroom(cost, &"producer")
-	if not GameState.can_afford(team, headroom):
+	if not _can_afford_development(headroom):
 		return
-	best.upgrade_producer()
+	if native_2d:
+		CommandBus.submit_native_2d(&"upgrade_producer", team, [], best)
+	else:
+		best.upgrade_producer()
 
 
 func _research_faction_techs() -> void:
@@ -429,9 +435,12 @@ func _research_faction_techs() -> void:
 				continue
 			var cost: int = FactionDB.research_cost(tech_id)
 			var headroom: int = _difficulty_headroom(cost, &"research")
-			if not GameState.can_afford(team, headroom):
+			if not _can_afford_development(headroom):
 				continue
-			b.start_research_tech(tech_id)
+			if native_2d:
+				CommandBus.submit_native_2d(&"research_tech", team, [], b, Vector2.ZERO, {"tech_id": String(tech_id)})
+			else:
+				b.start_research_tech(tech_id)
 			return
 
 
@@ -972,3 +981,7 @@ func _human_native_keep() -> Node2D:
 		if is_instance_valid(keep) and keep is Node2D and not keep.dead:
 			return keep
 	return null
+
+
+func _can_afford_development(cost: int) -> bool:
+	return GameState.can_afford(team, cost + (_native_pending_cost() + _native_next_build_cost() if native_2d else 0))

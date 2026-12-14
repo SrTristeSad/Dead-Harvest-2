@@ -1,9 +1,16 @@
 extends StaticBody2D
 ## The original building catalog determines footprint, HP, cost and identity.
 ## Original construction, training, harvest capacity and base tower attack rules.
-## Producer upgrades, research and faction-specific bonuses remain pending.
+## Tower tiers and producer upgrades use the upstream rules; research is
+## enabled only when every effect has a native implementation.
 const Coords := preload("res://scripts/native2d/world_coords.gd")
 const Art := preload("res://scripts/visual/tiny_swords_building.gd")
+const NativeTech := preload("res://scripts/native2d/research_support.gd")
+const TIER_MAX := 3
+const TIER_DMG_MULT: Array = [1.0, 1.8, 3.0]
+const TIER_RANGE_MULT: Array = [1.0, 1.15, 1.30]
+const TIER_HP_MULT: Array = [1.0, 1.5, 2.0]
+const TIER_UPGRADE_COST: Array = [0, 200, 400]  # cost to *reach* this tier
 var building_id: StringName
 var team: int
 var data: Dictionary = {}
@@ -28,6 +35,10 @@ var rally_point: Vector2 = Vector2.ZERO
 var tier: int = 1
 var upgrading_producer: bool = false
 var researching_tech: bool = false
+var producer_upgrade_left: float = 0.0
+var _producer_upgrade_target: StringName = &""
+var tech_research_left: float = 0.0
+var _tech_research_target: StringName = &""
 var _assigned_harvesters: Array = []
 var _tower_cd_left: float = 0.0
 
@@ -130,11 +141,18 @@ func _draw() -> void:
 		draw_rect(Rect2(-size.x * 0.14, -size.y * 0.10, size.x * 0.28, size.y * 0.60), Color("#343335"))
 	if selected:
 		draw_rect(rect.grow(4.0), Color("#aaff8e"), false, 2.0)
-	if selected or under_construction or hp < max_hp:
+	if is_defense() or bool(data.get("producer_upgrade", false)):
+		var marker: String = ["I", "II", "III"][clampi(tier - 1, 0, 2)] if is_defense() else "★"
+		draw_string(ThemeDB.fallback_font, Vector2(-12, -size.y * 0.5 - 23), marker, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color("#ffdb75"))
+	if selected or under_construction or upgrading_producer or researching_tech or hp < max_hp:
 		var bar := Rect2(-size.x * 0.4, -size.y * 0.5 - 10, size.x * 0.8, 6)
 		var ratio: float = 1.0 - build_time_left / maxf(0.001, float(data.get("build_time", 1.0))) if under_construction else float(hp) / maxf(1.0, float(max_hp))
+		if upgrading_producer:
+			ratio = producer_upgrade_progress_ratio()
+		elif researching_tech:
+			ratio = tech_research_progress_ratio()
 		draw_rect(bar, Color("#34292b"))
-		draw_rect(Rect2(bar.position, Vector2(bar.size.x * clampf(ratio, 0, 1), bar.size.y)), Color("#e4c16a") if under_construction else Color("#7bc96c"))
+		draw_rect(Rect2(bar.position, Vector2(bar.size.x * clampf(ratio, 0, 1), bar.size.y)), Color("#e4c16a") if under_construction or upgrading_producer or researching_tech else Color("#7bc96c"))
 
 
 func _physics_process(delta: float) -> void:
@@ -142,6 +160,10 @@ func _physics_process(delta: float) -> void:
 		return
 	if under_construction:
 		_construction_tick(delta)
+	elif upgrading_producer:
+		_producer_upgrade_tick(delta)
+	elif researching_tech:
+		_tech_research_tick(delta)
 	elif data.kind == FactionDB.KIND_PRODUCER or data.kind == FactionDB.KIND_KEEP:
 		_producer_tick(delta)
 	elif data.kind == FactionDB.KIND_DEFENSE:
@@ -188,7 +210,7 @@ func _tower_tick(delta: float) -> void:
 	_tower_cd_left = maxf(0.0, _tower_cd_left - delta)
 	if _tower_cd_left > 0.0:
 		return
-	var best: float = float(data.attack_range)
+	var best: float = get_effective_range()
 	var nearest: Node2D
 	for unit in get_tree().get_nodes_in_group("team_%d" % GameState.enemy_team_of(team)):
 		if not is_instance_valid(unit) or not unit is Node2D or unit.dead:
@@ -198,7 +220,7 @@ func _tower_tick(delta: float) -> void:
 			best = d
 			nearest = unit
 	if nearest != null:
-		nearest.apply_damage(int(data.damage), self)
+		nearest.apply_damage(get_effective_damage(), self)
 		_tower_cd_left = float(data.attack_cooldown)
 
 
@@ -354,3 +376,260 @@ func _combat_source_team(source: Object) -> int:
 		return int(source.get("team"))
 	return GameState.TEAM_NEUTRAL
 
+
+func is_defense() -> bool:
+	return not data.is_empty() and data.kind == FactionDB.KIND_DEFENSE
+
+
+func get_effective_damage() -> int:
+	return int(round(float(data.damage) * float(TIER_DMG_MULT[tier - 1])))
+
+
+func get_effective_range() -> float:
+	return float(data.attack_range) * float(TIER_RANGE_MULT[tier - 1])
+
+
+func get_effective_max_hp() -> int:
+	# Council Seal and other hero passives are not yet ported.
+	var mult: float = float(TIER_HP_MULT[tier - 1])
+	return int(round(float(data.hp) * mult))
+
+
+func refresh_effective_max_hp() -> void:
+	var prev_max: int = max_hp
+	max_hp = get_effective_max_hp()
+	if prev_max > 0 and prev_max != max_hp:
+		hp = int(round(float(hp) * float(max_hp) / float(prev_max)))
+	hp = clampi(hp, 1, max_hp)
+
+
+func can_upgrade_tier() -> bool:
+	return is_defense() and not under_construction and not dead and tier < TIER_MAX
+
+
+func next_tier_cost() -> int:
+	if tier >= TIER_MAX:
+		return -1
+	return int(TIER_UPGRADE_COST[tier])  # cost for tier+1 (index = (tier+1) - 1 = tier)
+
+
+func upgrade_tier() -> bool:
+	if not can_upgrade_tier():
+		return false
+	var cost: int = next_tier_cost()
+	if not GameState.can_afford(team, cost):
+		return false
+	if not GameState.spend(team, cost):
+		return false
+	var prev_max: int = max_hp
+	tier += 1
+	max_hp = get_effective_max_hp()
+	# Scale current HP up by the same ratio so we don't punish upgrades.
+	if prev_max > 0:
+		hp = int(round(float(hp) * float(max_hp) / float(prev_max)))
+	hp = min(max_hp, hp)
+	queue_redraw()
+	GameState.notify_building_upgrade_completed(team, building_id)
+	return true
+
+
+func can_upgrade_producer() -> bool:
+	if not is_producer() or under_construction or dead or upgrading_producer or researching_tech:
+		return false
+	var faction_id: StringName = get_faction_id()
+	if faction_id == &"":
+		return false
+	return FactionDB.producer_upgrade_for_faction(faction_id, building_id) != &""
+
+
+func next_producer_upgrade_target() -> StringName:
+	if not is_producer():
+		return &""
+	return FactionDB.producer_upgrade_for_faction(get_faction_id(), building_id)
+
+
+func next_producer_upgrade_cost() -> int:
+	if not can_upgrade_producer():
+		return -1
+	return FactionDB.producer_upgrade_cost_for_faction(get_faction_id(), building_id)
+
+
+func next_producer_upgrade_time() -> float:
+	if not can_upgrade_producer():
+		return -1.0
+	return FactionDB.producer_upgrade_time_for_faction(get_faction_id(), building_id)
+
+
+func current_producer_upgrade_target() -> StringName:
+	return _producer_upgrade_target
+
+
+func producer_upgrade_progress_ratio() -> float:
+	if not upgrading_producer:
+		return 0.0
+	var duration: float = FactionDB.producer_upgrade_time_for_faction(get_faction_id(), FactionDB.base_producer_for(_producer_upgrade_target))
+	if duration <= 0.0:
+		return 1.0
+	return clampf(1.0 - (producer_upgrade_left / duration), 0.0, 1.0)
+
+
+func upgrade_producer() -> bool:
+	if not can_upgrade_producer():
+		return false
+	var target_id: StringName = next_producer_upgrade_target()
+	var cost: int = next_producer_upgrade_cost()
+	var duration: float = next_producer_upgrade_time()
+	if target_id == &"" or cost < 0 or duration < 0.0:
+		return false
+	if not GameState.can_afford(team, cost):
+		return false
+	if not GameState.spend(team, cost):
+		return false
+	_producer_upgrade_target = target_id
+	producer_upgrade_left = duration
+	upgrading_producer = true
+	_refresh_work_look()
+	queue_changed.emit()
+	return true
+
+
+func tech_research_options() -> Array[StringName]:
+	if not is_producer():
+		return [] as Array[StringName]
+	return FactionDB.tech_ids_for_building(get_faction_id(), building_id)
+
+
+func can_research_tech(tech_id: StringName) -> bool:
+	if not is_producer() or under_construction or dead or upgrading_producer or researching_tech:
+		return false
+	if not NativeTech.supported(tech_id) or not FactionDB.can_research_tech(team, tech_id):
+		return false
+	var player = GameState.get_player(team)
+	if player == null:
+		return false
+	for building in player.buildings:
+		if is_instance_valid(building) and building != self and not building.dead and building.researching_tech and building.current_tech_research_target() == tech_id:
+			return false
+	var tech_data: Dictionary = FactionDB.tech(tech_id)
+	if tech_data.is_empty():
+		return false
+	var required_building: StringName = tech_data.get("building", &"")
+	return FactionDB.building_satisfies_requirement(building_id, required_building)
+
+
+func start_research_tech(tech_id: StringName) -> bool:
+	if not can_research_tech(tech_id):
+		return false
+	var cost: int = FactionDB.research_cost(tech_id)
+	var duration: float = FactionDB.research_time(tech_id)
+	if cost < 0 or duration < 0.0:
+		return false
+	if not GameState.can_afford(team, cost):
+		return false
+	if not GameState.spend(team, cost):
+		return false
+	_tech_research_target = tech_id
+	tech_research_left = duration
+	researching_tech = true
+	_refresh_work_look()
+	queue_changed.emit()
+	return true
+
+
+func current_tech_research_target() -> StringName:
+	return _tech_research_target
+
+
+func tech_research_progress_ratio() -> float:
+	if not researching_tech:
+		return 0.0
+	var duration: float = FactionDB.research_time(_tech_research_target)
+	if duration <= 0.0:
+		return 1.0
+	return clampf(1.0 - (tech_research_left / duration), 0.0, 1.0)
+
+
+func _tech_research_tick(delta: float) -> void:
+	if not researching_tech:
+		return
+	tech_research_left = max(0.0, tech_research_left - delta)
+	var duration: float = FactionDB.research_time(_tech_research_target)
+	var ratio: float = 1.0
+	if duration > 0.0:
+		ratio = 1.0 - (tech_research_left / duration)
+	build_progress.emit(ratio)
+	queue_redraw()
+	if tech_research_left <= 0.0:
+		_finish_tech_research()
+
+
+func _finish_tech_research() -> void:
+	var completed_id: StringName = _tech_research_target
+	researching_tech = false
+	tech_research_left = 0.0
+	_tech_research_target = &""
+	_refresh_work_look()
+	if completed_id == &"":
+		queue_changed.emit()
+		return
+	var p = GameState.get_player(team)
+	if p != null and p.has_method("add_researched_tech"):
+		p.add_researched_tech(completed_id)
+		for u in p.units:
+			if is_instance_valid(u) and u.has_method("apply_researched_tech"):
+				u.apply_researched_tech(completed_id)
+	queue_changed.emit()
+	queue_redraw()
+
+
+func _producer_upgrade_tick(delta: float) -> void:
+	if not upgrading_producer:
+		return
+	producer_upgrade_left = max(0.0, producer_upgrade_left - delta)
+	var duration: float = FactionDB.producer_upgrade_time_for_faction(get_faction_id(), FactionDB.base_producer_for(_producer_upgrade_target))
+	var ratio: float = 1.0
+	if duration > 0.0:
+		ratio = 1.0 - (producer_upgrade_left / duration)
+	build_progress.emit(ratio)
+	queue_redraw()
+	if producer_upgrade_left <= 0.0:
+		_finish_producer_upgrade()
+
+
+func _finish_producer_upgrade() -> void:
+	if _producer_upgrade_target == &"":
+		upgrading_producer = false
+		producer_upgrade_left = 0.0
+		return
+	var upgraded_data: Dictionary = FactionDB.building(_producer_upgrade_target)
+	if upgraded_data.is_empty():
+		upgrading_producer = false
+		producer_upgrade_left = 0.0
+		_producer_upgrade_target = &""
+		_refresh_work_look()
+		return
+	var prev_max: int = max_hp
+	building_id = _producer_upgrade_target
+	data = upgraded_data.duplicate(true)
+	max_hp = get_effective_max_hp()
+	if prev_max > 0:
+		hp = int(round(float(hp) * float(max_hp) / float(prev_max)))
+	hp = clampi(hp, 1, max_hp)
+	upgrading_producer = false
+	producer_upgrade_left = 0.0
+	_producer_upgrade_target = &""
+	if is_instance_valid(_sprite):
+		remove_child(_sprite)
+		_sprite.queue_free()
+		_sprite = null
+	_make_sprite()
+	_refresh_work_look()
+	queue_changed.emit()
+	GameState.notify_building_upgrade_completed(team, building_id)
+	queue_redraw()
+
+
+func _refresh_work_look() -> void:
+	if is_instance_valid(_sprite):
+		_sprite.modulate = Color(0.75, 0.75, 0.65, 0.85) if upgrading_producer or researching_tech else Color.WHITE
+	queue_redraw()
