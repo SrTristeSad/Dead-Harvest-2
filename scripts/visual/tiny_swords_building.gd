@@ -1,25 +1,61 @@
 extends RefCounted
-## Pure presentation. Width follows the existing collision footprint.
-const ROOT := "res://assets/tiny_swords_local/Buildings/"
-# Filename, visible width, bottom edge of the artwork in pixels.
+## Shared visual catalog for the world, HUD and placement preview.
+const ROOT := "res://assets/tiny_swords_local/"
+# Actual opaque bounds in the free pack; right/bottom exclusive.
 const MODELS := {
-	&"keep": ["Castle.png", 312, 249],
-	&"barracks": ["Barracks.png", 184, 245],
-	&"archery": ["Archery.png", 183, 240],
-	&"tower": ["Tower.png", 120, 230],
-	&"farm": ["House1.png", 112, 173],
+	&"keep": ["Castle.png", Rect2(4, 41, 312, 208)],
+	&"barracks": ["Barracks.png", Rect2(4, 58, 184, 187)],
+	&"archery": ["Archery.png", Rect2(3, 61, 183, 179)],
+	&"tower": ["Tower.png", Rect2(4, 46, 120, 184)],
+	&"farm": ["House1.png", Rect2(8, 16, 112, 157)],
+	&"stable": ["House2.png", Rect2(0, 23, 128, 155)],
+	&"wind_stables": ["House3.png", Rect2(3, 37, 122, 135)],
+	&"monastery": ["Monastery.png", Rect2(16, 45, 160, 265)],
+	&"mine": ["Terrain/Resources/Gold/Gold Stones/Gold Stone 6.png", Rect2(17, 17, 92, 81)],
 }
+const SPECIAL := {
+	&"greenheart_chapel": &"monastery",
+	&"sanctified_barracks": &"monastery",
+	&"wind_stables": &"wind_stables",
+}
+static var _textures: Dictionary = {}
 
-static func make(role: StringName, team: int, footprint: Vector2) -> Sprite3D:
+
+static func role_for(id: StringName, base: StringName) -> StringName:
+	if SPECIAL.has(id):
+		return StringName(SPECIAL[id])
+	return base
+
+
+static func asset_spec(role: StringName, team: int) -> Dictionary:
 	if not MODELS.has(role) or not [1, 2].has(team):
-		return null
-	var entry: Array = MODELS[role]
+		return {}
+	var e: Array = MODELS[role]
 	var color_name: String = "Blue" if team == 1 else "Red"
-	var path: String = ROOT + color_name + " Buildings/" + String(entry[0])
+	var path: String = ROOT + "Buildings/" + color_name + " Buildings/" + String(e[0])
+	if role == &"mine":
+		path = ROOT + String(e[0])
+	return {"path": path, "rect": e[1]}
+
+
+static func load_art(path: String) -> Texture2D:
+	if _textures.has(path):
+		return _textures[path] as Texture2D
 	if not ResourceLoader.exists(path):
 		return null
 	var tex: Texture2D = load(path) as Texture2D
-	if tex == null:
+	if tex != null:
+		_textures[path] = tex
+	return tex
+
+
+static func make(role: StringName, team: int, footprint: Vector2) -> Sprite3D:
+	var spec: Dictionary = asset_spec(role, team)
+	if spec.is_empty():
+		return null
+	var tex: Texture2D = load_art(String(spec.path))
+	var rect: Rect2 = spec.rect
+	if tex == null or not Rect2(Vector2.ZERO, tex.get_size()).encloses(rect):
 		return null
 	var sprite := Sprite3D.new()
 	sprite.name = "TinySwordsBuilding"
@@ -28,8 +64,23 @@ static func make(role: StringName, team: int, footprint: Vector2) -> Sprite3D:
 	sprite.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 	sprite.shaded = false
 	sprite.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
-	sprite.pixel_size = maxf(footprint.x, footprint.y) * 1.12 / float(entry[1])
-	# Align the artwork's bottom to the existing world-space footprint center.
-	sprite.offset = Vector2(0.0, float(entry[2]) - float(tex.get_height()) * 0.5)
+	sprite.pixel_size = maxf(footprint.x, footprint.y) * 1.12 / rect.size.x
+	sprite.offset = Vector2(float(tex.get_width()) * 0.5 - rect.get_center().x,
+		rect.end.y - float(tex.get_height()) * 0.5)
 	sprite.position.y = 0.12
+	sprite.set_meta("art_height", rect.size.y * sprite.pixel_size)
 	return sprite
+
+
+static func marker(sprite: Sprite3D, marker_text: String) -> Label3D:
+	var label := Label3D.new()
+	label.name = "BuildingUpgradeMarker"
+	label.text = marker_text
+	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	label.font_size = 32
+	label.pixel_size = 0.018
+	label.outline_size = 8
+	label.modulate = Color(1.0, 0.82, 0.35)
+	label.position.y = float(sprite.get_meta("art_height", 3.0)) + 0.2
+	sprite.add_child(label)
+	return label

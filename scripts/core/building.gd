@@ -62,6 +62,7 @@ var _visual_base_colors: Array[Color] = []
 const TinySwordsBuilding = preload("res://scripts/visual/tiny_swords_building.gd")
 const TinySwordsFx := preload("res://scripts/visual/tiny_swords_combat_fx.gd")
 var _tiny_building: Sprite3D = null
+var _tiny_tier_label: Label3D = null
 var _mesh: MeshInstance3D
 var _ring: MeshInstance3D
 var _hpbar_bg: MeshInstance3D
@@ -204,11 +205,18 @@ func _setup_visuals() -> void:
 		_visual_root.scale.y = 0.001
 
 	_tiny_building = null
+	_tiny_tier_label = null
+	_tier_mark = null
 	if DisplayServer.get_name().to_lower() != "headless":
-		var sprite_role: StringName = FactionDB.base_producer_for(building_id)
+		var sprite_role: StringName = TinySwordsBuilding.role_for(building_id, FactionDB.base_producer_for(building_id))
 		_tiny_building = TinySwordsBuilding.make(sprite_role, team, fp)
 		if _tiny_building != null:
 			_visual_root.add_child(_tiny_building)
+			if data.kind == FactionDB.KIND_DEFENSE:
+				_tiny_tier_label = TinySwordsBuilding.marker(_tiny_building, "I")
+				_refresh_tier_mark()
+			elif bool(data.get("producer_upgrade", false)):
+				TinySwordsBuilding.marker(_tiny_building, "★")
 			_apply_construction_look(under_construction or upgrading_producer)
 			return
 
@@ -426,7 +434,9 @@ const TIER_MARK_COLORS: Array = [
 
 
 func _refresh_tier_mark() -> void:
-	if _tier_mark == null:
+	if is_instance_valid(_tiny_tier_label):
+		_tiny_tier_label.text = ["I", "II", "III"][clampi(tier - 1, 0, 2)]
+	if not is_instance_valid(_tier_mark):
 		return
 	var mat: StandardMaterial3D = _tier_mark.material_override
 	if mat == null:

@@ -204,8 +204,8 @@ static func _build_environment(parent: Node3D, map: Dictionary) -> Dictionary:
 			ground_mat.albedo_texture = ground_tex
 			ground_mat.uv1_scale = Vector3(sx / 8.0, sz / 8.0, 1.0)
 	# Keep the original collider and navmesh. Only replace the grass material.
-	if TinySwordsTerrain.enabled() and climate in ["forest", "interior_wild"]:
-		var grass: Texture2D = TinySwordsTerrain.grass_texture()
+	if TinySwordsTerrain.enabled():
+		var grass: Texture2D = TinySwordsTerrain.grass_texture(climate)
 		if grass != null:
 			ground_mat.albedo_texture = grass
 			ground_mat.albedo_color = Color.WHITE

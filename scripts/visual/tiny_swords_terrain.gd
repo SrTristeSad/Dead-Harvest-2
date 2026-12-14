@@ -5,7 +5,11 @@ const TREE_META := [[256, 241, 190], [256, 249, 244], [192, 170, 147], [192, 168
 const BUSH_META := [[79, 67], [76, 46], [84, 78], [79, 46]]
 const ROCK_META := [[51, 32], [53, 50], [52, 39], [56, 59]]
 static var _frames: Dictionary = {}
-static var _grass: Texture2D
+static var _grass_tiles: Dictionary = {}
+const CLIMATE_PALETTES := {
+	"forest": 1, "interior_wild": 4, "lowland": 2, "marsh": 3,
+	"oceanic": 5, "coastal": 5, "temperate": 2, "alpine": 4, "mountain": 4,
+}
 
 static func enabled() -> bool:
 	return DisplayServer.get_name().to_lower() != "headless"
@@ -14,10 +18,18 @@ static func _variant(pos: Vector3) -> int:
 	# Pure coordinate hash; no consumption of the match RNG.
 	return posmod(roundi(pos.x * 7.0) * 31 + roundi(pos.z * 11.0), 4)
 
-static func grass_texture() -> Texture2D:
-	if _grass != null:
-		return _grass
-	var path: String = ROOT + "Tileset/Tilemap_color1.png"
+static func palette_for(climate: String) -> int:
+	# Keep the upstream terrain for desert, snow and ash until matching art exists.
+	return int(CLIMATE_PALETTES.get(climate, 0))
+
+
+static func grass_texture(climate: String = "forest") -> Texture2D:
+	var palette: int = palette_for(climate)
+	if palette == 0:
+		return null
+	if _grass_tiles.has(palette):
+		return _grass_tiles[palette] as Texture2D
+	var path: String = ROOT + "Tileset/Tilemap_color%d.png" % palette
 	if not ResourceLoader.exists(path):
 		return null
 	var atlas: Texture2D = load(path) as Texture2D
@@ -30,8 +42,10 @@ static func grass_texture() -> Texture2D:
 		return null
 	if image.get_width() < 128 or image.get_height() < 128:
 		return null
-	_grass = ImageTexture.create_from_image(image.get_region(Rect2i(64, 64, 64, 64)))
-	return _grass
+	var tex: ImageTexture = ImageTexture.create_from_image(image.get_region(Rect2i(64, 64, 64, 64)))
+	_grass_tiles[palette] = tex
+	return tex
+
 
 static func _animation(path: String, width: int, height: int) -> SpriteFrames:
 	if _frames.has(path):

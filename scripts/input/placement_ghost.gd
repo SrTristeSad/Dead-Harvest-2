@@ -175,7 +175,7 @@ func _update_preview_art(fp: Vector2) -> void:
 		_ghost_root.remove_child(_ghost_sprite)
 		_ghost_sprite.queue_free()
 		_ghost_sprite = null
-	var role: StringName = FactionDB.base_producer_for(_building_id)
+	var role: StringName = TinyBuilding.role_for(_building_id, FactionDB.base_producer_for(_building_id))
 	_ghost_sprite = TinyBuilding.make(role, GameState.human_team, fp)
 	if _ghost_sprite != null:
 		_ghost_sprite.name = "PlacementSprite"
