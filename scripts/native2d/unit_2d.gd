@@ -468,6 +468,11 @@ func _perform_attack() -> void:
 	_face_2d(at)
 	_play_animation(&"attack")
 	_attack_anim_left = 0.6
+	var visual_world: Node = get_tree().get_first_node_in_group("native_rts_world")
+	if visual_world != null:
+		var ranged: bool = float(data.get("attack_range", 0.0)) >= 4.0
+		var effect_color: Color = Color(String(data.get("color", "#e5d1a4"))).lightened(0.25) if ranged else Color("#f7e5bd")
+		visual_world.spawn_combat_fx_2d(self, victim, ranged, effect_color)
 	_apply_direct_damage(victim, damage, maxf(_attack_pierce_ratio(), _vela_pierce_ratio()))
 	if unit_id == &"jarl_thane" and _is_live_actor(victim) and victim.has_method("knockback_2d"):
 		victim.knockback_2d(victim.world_position_2d() - world_position_2d())
@@ -781,13 +786,22 @@ func set_selected(value: bool) -> void:
 func _draw() -> void:
 	var radius: float = body_radius_2d() * Coords.PIXELS_PER_UNIT
 	var tint: Color = Color("#4e9de3") if team == GameState.human_team else Color("#da6258")
-	draw_circle(Vector2.ZERO, radius + 2.0, Color(0.10, 0.10, 0.10, 0.24))
+	draw_set_transform(Vector2(2, 3), 0.0, Vector2(1.15, 0.48))
+	draw_circle(Vector2.ZERO, radius + 3.0, Color(0.10, 0.10, 0.10, 0.25))
+	draw_set_transform(Vector2.ZERO)
+	draw_arc(Vector2.ZERO, radius + 2.0, 0.15, PI - 0.15, 18, tint, 2.0)
 	if unit_id == &"walking_oak":
 		draw_circle(Vector2(0, -radius * 0.85), radius * 0.85, Color("#477647"))
 		draw_rect(Rect2(-radius * 0.22, -radius * 1.3, radius * 0.44, radius * 1.3), Color("#805b39"))
 		draw_circle(Vector2(-radius * 0.32, -radius * 1.15), radius * 0.6, Color("#668e44"))
 	elif _sprite == null:
-		draw_circle(Vector2(0, -radius), radius, tint)
+		var uniform := Color(String(data.get("color", "#ada18b")))
+		draw_circle(Vector2(0, -radius), radius, uniform)
+		draw_circle(Vector2(0, -radius * 1.55), radius * 0.38, tint)
+		if float(data.get("attack_range", 0.0)) >= 4.0:
+			draw_arc(Vector2(radius * 0.7, -radius), radius * 0.7, -PI * 0.5, PI * 0.5, 12, Color("#ead6a4"), 2.0)
+		elif can_build():
+			draw_rect(Rect2(radius * 0.48, -radius * 0.8, radius * 0.5, radius * 0.5), Color("#ac8050"))
 		draw_circle(Vector2(0, -radius), radius, Color("#26272e"), false, 2.0)
 		draw_line(Vector2(0, -radius * 2.0), Vector2(0, -radius * 0.4), Color("#e6ddcb"), 3.0)
 	if selected:
