@@ -579,7 +579,7 @@ func _native_formation_role(actor: Node) -> int:
 
 func _apply_native_formation(actors: Array[Node], center: Vector2, attack_move: bool) -> int:
 	var destinations: Array[Vector2] = native_formation_destinations(actors, center)
-	var applied: int = 0
+	var marching: Array[Node] = []
 	for i in range(actors.size()):
 		if not destinations[i].is_finite():
 			continue # No valid nearby slot: preserve the unit's existing order.
@@ -587,8 +587,23 @@ func _apply_native_formation(actors: Array[Node], center: Vector2, attack_move: 
 			actors[i].attack_move_to_2d(destinations[i])
 		else:
 			actors[i].move_to_2d(destinations[i])
-		applied += 1
-	return applied
+		marching.append(actors[i])
+	_coordinate_native_march(marching)
+	return marching.size()
+
+
+func _coordinate_native_march(actors: Array[Node]) -> void:
+	var members: Array[WeakRef] = []
+	for actor in actors:
+		if is_instance_valid(actor) and actor.has_method("set_march_group_2d") and actor.state in [actor.STATE_MOVE, actor.STATE_ATTACK_MOVE]:
+			members.append(weakref(actor))
+	if members.size() < 2:
+		return
+	# One token and one cached pace shared by this particular command.
+	var group: Dictionary = {"token": RefCounted.new(), "members": members, "tick": -1, "pace": INF}
+	for member in members:
+		var actor: Node = member.get_ref()
+		actor.set_march_group_2d(group)
 
 
 func native_formation_destinations(actors: Array[Node], center: Vector2) -> Array[Vector2]:
@@ -739,13 +754,14 @@ func _apply_patrol(actors: Array[Node], destination: Vector2) -> int:
 		if actor.has_method("patrol_to_2d") and not actor.dead:
 			units.append(actor)
 	var slots: Array[Vector2] = native_formation_destinations(units, destination)
-	var applied: int = 0
+	var marching: Array[Node] = []
 	for i in range(units.size()):
 		if not slots[i].is_finite():
 			continue
 		units[i].patrol_to_2d(slots[i])
-		applied += 1
-	return applied
+		marching.append(units[i])
+	_coordinate_native_march(marching)
+	return marching.size()
 
 
 func _apply_stop(actors: Array[Node]) -> int:
