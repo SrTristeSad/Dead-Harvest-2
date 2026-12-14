@@ -13,6 +13,13 @@ const PROFILES := {
 const MAX_DETAILS: int = 480
 var profile: Dictionary = {}
 var details: Array[Vector3] = []
+const DECOR_PATHS := [
+	"res://assets/tiny_swords_cc0/terrain/deco_01.png",
+	"res://assets/tiny_swords_cc0/terrain/deco_08.png",
+	"res://assets/tiny_swords_cc0/terrain/deco_16.png",
+]
+var decor_textures: Array[Texture2D] = []
+var decor_marks: Array[Vector3] = []
 var climate: String = "forest"
 
 
@@ -24,6 +31,14 @@ func setup(id: String, extent_pixels: Vector2, map_seed: int) -> void:
 	climate = id
 	profile = profile_for(id)
 	details.clear()
+	decor_marks.clear()
+	decor_textures.clear()
+	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	for path in DECOR_PATHS:
+		if ResourceLoader.exists(path):
+			var texture := load(path) as Texture2D
+			if texture != null:
+				decor_textures.append(texture)
 	z_index = -8
 	if not extent_pixels.is_finite() or extent_pixels.x <= 0.0 or extent_pixels.y <= 0.0:
 		return
@@ -32,12 +47,28 @@ func setup(id: String, extent_pixels: Vector2, map_seed: int) -> void:
 	var count: int = clampi(roundi(extent_pixels.x * extent_pixels.y / 36000.0), 16, MAX_DETAILS)
 	for i in range(count):
 		details.append(Vector3(rng.randf_range(-extent_pixels.x * 0.49, extent_pixels.x * 0.49), rng.randf_range(-extent_pixels.y * 0.49, extent_pixels.y * 0.49), rng.randf_range(0.7, 1.4)))
+	# Cluster decorative art rather than covering the entire map uniformly.
+	# This RNG is independent of simulation and navigation.
+	if climate in ["forest", "lowland", "marsh", "oceanic"] and not decor_textures.is_empty():
+		var bounds := extent_pixels * 0.46
+		for i in range(mini(floori(float(count) / 8.0), 48)):
+			var center := Vector2(rng.randf_range(-bounds.x, bounds.x), rng.randf_range(-bounds.y, bounds.y))
+			for j in range(rng.randi_range(2, 5)):
+				var at := center + Vector2.from_angle(rng.randf_range(0.0, TAU)) * rng.randf_range(12.0, 55.0)
+				if absf(at.x) < bounds.x and absf(at.y) < bounds.y:
+					decor_marks.append(Vector3(at.x, at.y, float(rng.randi_range(0, decor_textures.size() - 1))))
 	queue_redraw()
 
 
 func _draw() -> void:
 	if profile.is_empty():
 		return
+	for mark in decor_marks:
+		var texture: Texture2D = decor_textures[int(mark.z)]
+		var dimensions: Vector2 = texture.get_size()
+		var display_size: Vector2 = dimensions * (24.0 / maxf(dimensions.x, dimensions.y))
+		var at := Vector2(mark.x, mark.y)
+		draw_texture_rect(texture, Rect2(at - display_size * 0.5, display_size), false, Color(1.0, 1.0, 1.0, 0.82))
 	var tint: Color = profile.detail
 	for mark in details:
 		var at := Vector2(mark.x, mark.y)
