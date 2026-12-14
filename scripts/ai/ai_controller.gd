@@ -1289,6 +1289,11 @@ func _native_begin_wave(units: Array[Node], objective: Vector2) -> int:
 	if units.is_empty() or not is_instance_valid(_keep) or not NavSystem.is_ready_for_queries():
 		return 0
 	var rally: Vector2 = _native_wave_rally(units, objective)
+	if not rally.is_finite():
+		var center: Vector2 = _native_wave_center(units)
+		for unit in units:
+			if unit.world_position_2d().distance_to(center) > WAVE_RALLY_RADIUS:
+				return 0 # No safe assembly point; wait rather than send isolated troops.
 	var result: Dictionary = CommandBus.submit_native_2d(&"move" if rally.is_finite() else &"attack_move", team, units, null, rally if rally.is_finite() else objective)
 	var applied: int = int(result.get("applied", 0))
 	if applied > 0:
@@ -1370,6 +1375,8 @@ func _manage_native_waves() -> int:
 		elif expired:
 			for unit in units:
 				_native_clear_wave(unit)
+				if unit.state == Unit.STATE_MOVE:
+					CommandBus.submit_native_2d(&"stop", team, [unit])
 			changed += units.size()
 	return changed
 
