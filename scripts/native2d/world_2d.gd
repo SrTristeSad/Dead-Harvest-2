@@ -1804,7 +1804,10 @@ func spawn_combat_fx_2d(source: Node2D, victim: Node2D, ranged: bool, tint: Colo
 		return
 	var kind: StringName = &"arrow"
 	if ranged:
-		kind = projectile_kind_2d(StringName(source.get("unit_id")))
+		if "unit_id" in source:
+			kind = projectile_kind_2d(StringName(source.get("unit_id")))
+		else:
+			kind = &"bolt"
 		match kind:
 			&"fire": tint = Color("#ff9b48")
 			&"axe": tint = Color("#b8d0df")
@@ -1898,6 +1901,67 @@ func spawn_combat_fx_2d(source: Node2D, victim: Node2D, ranged: bool, tint: Colo
 	for spark in sparks:
 		tween.parallel().tween_property(spark,"scale",Vector2.ONE*1.5,0.20)
 	tween.tween_callback(root.queue_free)
+
+
+func spawn_building_collapse_2d(building: Node2D, source: Sprite2D, footprint: Vector2) -> void:
+	# Capture the visual before the building frees its navigation reservation.
+	# All descendants are cosmetic and never enter the actor registry.
+	if DisplayServer.get_name().to_lower() == "headless" or not combat_value_visible_2d(building):
+		return
+	if not animation_on_screen_2d(building.global_position):
+		return
+	var layer := get_node_or_null("CollapseVisuals") as Node2D
+	if layer == null:
+		layer = Node2D.new()
+		layer.name = "CollapseVisuals"
+		layer.z_index = 1
+		add_child(layer)
+	if layer.get_child_count() >= 24:
+		return
+	var root := Node2D.new()
+	layer.add_child(root)
+	root.global_position = building.global_position
+	var size_value: Vector2 = footprint * Coords.PIXELS_PER_UNIT
+	var span: float = clampf(maxf(size_value.x,size_value.y),24.0,220.0)
+	# Reuse the existing faction-colored artwork instead of a generic building.
+	if is_instance_valid(source) and source.texture != null:
+		var falling := Sprite2D.new()
+		falling.texture = source.texture
+		falling.material = source.material
+		falling.texture_filter = source.texture_filter
+		falling.offset = source.offset
+		falling.centered = source.centered
+		falling.flip_h = source.flip_h
+		falling.flip_v = source.flip_v
+		root.add_child(falling)
+		falling.global_transform = source.global_transform
+		falling.modulate = source.modulate
+		var fall := falling.create_tween().set_parallel(true)
+		fall.tween_property(falling,"scale",falling.scale*Vector2(1.08,0.10),0.58).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		fall.tween_property(falling,"modulate",Color(0.70,0.63,0.54,0.0),0.58)
+		fall.chain().tween_callback(falling.queue_free)
+	# Ground debris, retained briefly after the collapse, without collisions.
+	var debris := Node2D.new()
+	root.add_child(debris)
+	debris.modulate.a = 0.0
+	for i in range(12):
+		var piece := Polygon2D.new()
+		var angle: float = float(i)*2.39996323
+		var radius: float = span*(0.08+0.03*float(i%6))
+		var size_piece: float = clampf(span*(0.055+0.012*float(i%3)),3.0,13.0)
+		piece.position = Vector2.from_angle(angle)*radius*Vector2(1.0,0.62)
+		piece.rotation = angle
+		piece.polygon = PackedVector2Array([Vector2(-1,-0.4),Vector2(-0.3,-0.9),Vector2(0.85,-0.5),Vector2(0.7,0.7),Vector2(-0.7,0.6)])
+		piece.scale = Vector2.ONE*size_piece
+		piece.color = Color("#8c7e6b").lightened(float(i%4)*0.065)
+		debris.add_child(piece)
+	var life := root.create_tween()
+	life.tween_property(debris,"modulate:a",0.90,0.48)
+	life.tween_interval(2.0)
+	life.tween_property(debris,"modulate:a",0.0,0.55)
+	life.tween_callback(root.queue_free)
+	if is_instance_valid(_ambient_fx):
+		_ambient_fx.emit_at(to_local(building.global_position),&"dust",12)
 
 
 func spawn_power_fx_2d(at: Vector2, radius: float, tint: Color, kind: String = "") -> void:
