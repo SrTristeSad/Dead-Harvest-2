@@ -45,6 +45,10 @@ const ROCK_META := [[51, 32], [53, 50], [52, 39], [56, 59]]
 static var _frames_cache: Dictionary = {}
 var _water_phase: float = 0.0
 var _water_elapsed: float = 0.0
+var _surface_outline: PackedVector2Array = PackedVector2Array()
+var _surface_variant: int = 0
+var _surface_world: Node
+
 
 func _make_art() -> void:
 	var variant: int = posmod(roundi(position.x * 0.31) * 31 + roundi(position.y * 0.19), 4)
@@ -52,6 +56,11 @@ func _make_art() -> void:
 		_try_art(0)
 	set_process(prop_id in [&"water_pool", &"lava_pool"] and DisplayServer.get_name() != "headless")
 	_water_phase = float(variant) * 0.8
+	_surface_variant = variant
+	_surface_world = get_tree().get_first_node_in_group("native_rts_world")
+	if prop_id in [&"water_pool", &"lava_pool"]:
+		_surface_outline = surface_outline_2d(Coords.PIXELS_PER_UNIT * size_multiplier, variant)
+
 
 func _try_art(variant: int) -> bool:
 	var path: String
@@ -106,7 +115,25 @@ func _try_art(variant: int) -> bool:
 	_sprite = anim
 	return true
 
+static func surface_outline_2d(scale_value: float, variant: int) -> PackedVector2Array:
+	var points := PackedVector2Array()
+	for i in range(40):
+		var angle: float = TAU * float(i) / 40.0
+		var radius: float = 2.2 * scale_value * (1.0 + 0.07 * sin(angle * 5.0 + float(variant)) + 0.035 * cos(angle * 9.0))
+		points.append(Vector2(cos(angle), sin(angle) * 0.78) * radius)
+	return points
+
+
+func _surface_ring(factor: float) -> PackedVector2Array:
+	var points := PackedVector2Array()
+	for point in _surface_outline:
+		points.append(point * factor)
+	return points
+
+
 func _process(delta: float) -> void:
+	if is_instance_valid(_surface_world) and not _surface_world.animation_on_screen_2d(global_position):
+		return
 	_water_elapsed += delta
 	if _water_elapsed >= 0.125:
 		_water_phase = fposmod(_water_phase + _water_elapsed, TAU)
@@ -127,23 +154,27 @@ func _draw() -> void:
 	match prop_id:
 		&"water_pool", &"lava_pool":
 			var lava: bool = prop_id == &"lava_pool"
-			var outline := Color("#503c36") if lava else Color("#526457")
-			var deep := Color("#b84425") if lava else Color("#347d99")
-			var light := Color("#ffb34a") if lava else Color("#86c9cf")
-			var points := PackedVector2Array()
-			for i in range(24):
-				var angle: float = TAU * float(i) / 24.0
-				var radius: float = 2.2 * s * (1.0 + 0.08 * sin(angle * 5.0))
-				points.append(Vector2(cos(angle), sin(angle) * 0.78) * radius)
-			draw_colored_polygon(points, outline)
-			var inner := PackedVector2Array()
-			for p in points:
-				inner.append(p * 0.88)
-			draw_colored_polygon(inner, deep)
-			for i in range(5):
-				var y: float = (float(i) - 2.0) * s * 0.48
-				var x: float = sin(float(i) * 2.4 + _water_phase) * s * 0.5
-				draw_line(Vector2(x - s * 0.45, y), Vector2(x + s * 0.45, y), light, maxf(1.0, s * 0.07))
+			var shore := Color("#423538") if lava else Color("#766f53")
+			var shallow := Color("#ba512c") if lava else Color("#629ca1")
+			var deep := Color("#963420") if lava else Color("#326d87")
+			var light := Color("#ffc264") if lava else Color("#b9e1dc")
+			if _surface_outline.is_empty():
+				_surface_outline = surface_outline_2d(s, _surface_variant)
+			draw_colored_polygon(_surface_outline, shore)
+			draw_colored_polygon(_surface_ring(0.91), shallow)
+			draw_colored_polygon(_surface_ring(0.73), deep)
+			# Short animated ripples stay inside the central basin, rather
+			# than overflowing irregular banks.
+			for i in range(7):
+				var y: float = (float(i) - 3.0) * s * 0.33
+				var x: float = sin(float(i) * 2.4 + _water_phase) * s * 0.42
+				var half_length: float = s * (0.18 + 0.20 * (1.0 - absf(float(i)-3.0)/3.0))
+				var opacity: float = 0.35 + 0.28 * (0.5 + 0.5 * sin(_water_phase * 2.0 + float(i)))
+				draw_line(Vector2(x-half_length,y), Vector2(x+half_length,y+0.025*s), Color(light,opacity), maxf(1.0,s*0.06))
+			for i in range(0, _surface_outline.size(), 5):
+				var a: Vector2 = _surface_outline[i] * 0.84
+				var b: Vector2 = _surface_outline[(i+1)%_surface_outline.size()] * 0.84
+				draw_line(a,b,Color(light,0.48 if not lava else 0.68),maxf(1.0,s*0.05))
 		&"pine_tree":
 			draw_rect(Rect2(-s * 0.14, -s, s * 0.28, s), Color("#795742"))
 			for i in range(3):
