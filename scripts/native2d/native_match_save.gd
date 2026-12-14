@@ -25,7 +25,7 @@ const UNIT_FIELDS := [
 ]
 const TACTICAL_FIELDS := ["holding_position", "patrol_active", "patrol_origin", "patrol_destination", "patrol_returning"]
 const UNIT_LINKS := ["target", "_build_spawned", "_repair_target", "_harvest_target", "_harvest_dropoff"]
-const UNIT_META := ["temporary_summon", "temporary_lifetime", "mirage_decoy", "husk_rebirthed", "reanimated_husk", "walking_oak_path_blocker"]
+const UNIT_META := ["temporary_summon", "temporary_lifetime", "mirage_decoy", "husk_rebirthed", "reanimated_husk", "walking_oak_path_blocker", "ai_withdraw_until"]
 const BUILDING_FIELDS := [
 	"data", "hp", "max_hp", "under_construction", "build_time_left", "current_train_left",
 	"has_rally", "rally_point", "tier", "upgrading_producer", "researching_tech",
