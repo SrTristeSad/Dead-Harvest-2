@@ -7,6 +7,7 @@ const UnitBody := preload("res://scripts/native2d/unit_2d.gd")
 const BuildingBody := preload("res://scripts/native2d/building_2d.gd")
 const PropBody := preload("res://scripts/native2d/prop_2d.gd")
 const CameraBody := preload("res://scripts/native2d/rts_camera_2d.gd")
+const SquadScript := preload("res://scripts/core/squad.gd")
 const MapCatalog := preload("res://scripts/data/map_catalog.gd")
 const DEFAULT_MAP := "res://maps/forest_crossing.json"
 
@@ -14,6 +15,7 @@ var actors: Node2D
 var terrain: TileMapLayer
 var camera: Camera2D
 var map_data: Dictionary = {}
+var _squad_counter: int = 0
 var _drag_start: Vector2 = Vector2.ZERO
 var _dragging: bool = false
 var _overlay: Control
@@ -94,7 +96,7 @@ func _build_terrain(map: Dictionary, extent: Vector2) -> void:
 	terrain.name = "Terrain"
 	terrain.tile_set = tiles
 	terrain.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	terrain.position = -Coords.to_pixels(extent) * 0.5 + Vector2(32, 32)
+	terrain.position = -Coords.to_pixels(extent) * 0.5 + Vector2(32, 32) - terrain.map_to_local(Vector2i.ZERO)
 	terrain.z_index = -10
 	add_child(terrain)
 	var count: Vector2i = Vector2i(ceili(extent.x * Coords.PIXELS_PER_UNIT / 64.0),
@@ -130,6 +132,10 @@ func _spawn_units(obj: Dictionary) -> void:
 	var center: Vector2 = Coords.from_map_position(obj.get("pos", []))
 	var group: int = int(obj.get("group", 0))
 	var spawned: Array = []
+	var squad_id: StringName = &""
+	if bool(obj.get("squad", false)) and count > 1:
+		squad_id = StringName("native_squad_%d_%s_%d" % [team, id, _squad_counter])
+		_squad_counter += 1
 	for i in range(count):
 		var unit = UnitBody.new()
 		unit.setup(id, team)
@@ -137,9 +143,10 @@ func _spawn_units(obj: Dictionary) -> void:
 			unit.free()
 			continue
 		unit.position = Coords.to_pixels(_formation_offset(center, i, count))
-		if bool(obj.get("squad", false)) and count > 1:
-			unit.squad_id = StringName("native_squad_%d_%s_%d" % [team, id, actors.get_child_count()])
+		unit.squad_id = squad_id
 		actors.add_child(unit)
+		if squad_id != &"":
+			SquadScript.assign(unit)
 		spawned.append(unit)
 	if team == GameState.human_team and group >= 1 and group <= 9:
 		Selection.groups[group] = spawned
@@ -170,8 +177,8 @@ func _build_overlay() -> void:
 	layer.add_child(_status)
 	_overlay = Control.new()
 	_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	layer.add_child(_overlay)
+	_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_overlay.draw.connect(_draw_selection)
 
 
@@ -201,6 +208,16 @@ func _unhandled_input(event: InputEvent) -> void:
 				CommandBus.submit_move_2d(GameState.human_team, commandable, Coords.to_world(get_global_mouse_position()))
 	elif event is InputEventMouseMotion and _dragging:
 		_overlay.queue_redraw()
+	elif event is InputEventKey and event.pressed and not event.echo:
+		var key: int = event.keycode
+		if key >= KEY_1 and key <= KEY_9:
+			var idx: int = key - KEY_1 + 1
+			if event.ctrl_pressed:
+				Selection.assign_group(idx)
+			else:
+				Selection.recall_group(idx, event.shift_pressed)
+		elif key == KEY_ESCAPE:
+			Selection.clear()
 
 
 func _select_area(rect: Rect2, additive: bool) -> void:
@@ -227,7 +244,16 @@ func _select_area(rect: Rect2, additive: bool) -> void:
 		for u in get_tree().get_nodes_in_group("units"):
 			if u is Node2D and u.team == GameState.human_team and rect.has_point(canvas * u.global_position):
 				picked.append(u)
+	var expanded: Array = []
+	for unit in picked:
+		var squad: Node = SquadScript.for_unit(unit)
+		if squad != null:
+			for member in squad.alive_members():
+				if not expanded.has(member):
+					expanded.append(member)
+		elif not expanded.has(unit):
+			expanded.append(unit)
 	if additive:
-		Selection.add_units(picked)
+		Selection.add_units(expanded)
 	else:
-		Selection.select_units(picked)
+		Selection.select_units(expanded)

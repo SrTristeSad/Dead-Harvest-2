@@ -17,6 +17,9 @@ var data: Dictionary = {}
 var hp: int = 0
 var max_hp: int = 0
 var state: int = STATE_IDLE
+var dead: bool:
+	get:
+		return state == STATE_DEAD
 var selected: bool = false
 var move_target: Vector2 = Vector2.ZERO
 var squad_id: StringName = &""

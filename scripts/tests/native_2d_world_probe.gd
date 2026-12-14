@@ -32,6 +32,11 @@ func _ready() -> void:
 	_expect(_count_3d(native) == 0, "No 3D nodes in native scene")
 	var units: Array = get_tree().get_nodes_in_group("team_%d" % GameState.human_team)
 	_expect(units.size() == 10, "Original map spawns original human unit count")
+	var group: Array = Selection.groups.get(1, [])
+	_expect(group.size() == 8, "Original squad group is preserved")
+	if not group.is_empty():
+		var squad: Node = preload("res://scripts/core/squad.gd").for_unit(group[0])
+		_expect(squad != null and squad.alive_members().size() == 8, "Original squad coordinator tracks all native members")
 	var p = GameState.get_player(GameState.human_team)
 	_expect(p != null and p.gold == 500, "Original starting economy is preserved")
 	if not units.is_empty():
