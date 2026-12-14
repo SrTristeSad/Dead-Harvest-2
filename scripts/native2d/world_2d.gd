@@ -23,6 +23,9 @@ const RecruitArt := preload("res://scripts/visual/tiny_swords_unit.gd")
 const RecruitMounted := preload("res://scripts/visual/original_mounted_pixel_art.gd")
 const RecruitFaction := preload("res://scripts/data/faction_catalog.gd")
 var _recruit_icons: Dictionary = {}
+const BuildArt := preload("res://scripts/visual/tiny_swords_building.gd")
+var _build_icons: Dictionary = {}
+var _placement_feedback: String = ""
 var minimap: Control
 var unit_index = SpatialIndex.new()
 var _unit_index_frame: int = -1
@@ -465,15 +468,21 @@ func _physics_process(delta: float) -> void:
 
 
 func can_place_2d(id: StringName, team: int, at: Vector2, builder: Node = null, ignore_keep_radius: bool = false) -> bool:
+	return placement_block_reason_2d(id, team, at, builder, ignore_keep_radius).is_empty()
+
+
+func placement_block_reason_2d(id: StringName, team: int, at: Vector2, builder: Node = null, ignore_keep_radius: bool = false) -> String:
+	if not at.is_finite():
+		return "Posição inválida"
 	var spec: Dictionary = FactionDB.building(id)
 	if spec.is_empty() or not FactionDB.placeable_building_ids().has(id) or id == &"verdant_tree":
-		return false
+		return "Estrutura indisponível"
 	var size: Array = map_data.get("size", [140, 140])
 	var extent := Vector2(float(size[0]), float(size[1]))
 	var fp: Vector2 = spec.footprint
 	var rect := Rect2(at - fp * 0.5, fp)
 	if not Rect2(-extent * 0.5, extent).encloses(rect):
-		return false
+		return "Fora dos limites do mapa"
 	var radius: float = 60.0
 	if is_instance_valid(builder) and builder.get_unit_id() == &"wayfarer" and builder.get_faction_id() == &"sahanar":
 		radius *= 1.5
@@ -483,13 +492,13 @@ func can_place_2d(id: StringName, team: int, at: Vector2, builder: Node = null, 
 			within_radius = true
 			break
 	if not within_radius and not ignore_keep_radius:
-		return false
+		return "Fora da área de construção do castelo"
 	for building in get_tree().get_nodes_in_group("buildings"):
 		if not is_instance_valid(building) or not building is Node2D or building.dead:
 			continue
 		var other: Vector2 = building.get_footprint()
 		if rect.intersects(Rect2(building.world_position_2d() - other * 0.5, other)):
-			return false
+			return "Local ocupado"
 	# Planned sites are reserved without charging gold before arrival.
 	for worker in get_tree().get_nodes_in_group("units"):
 		if worker == builder or not is_instance_valid(worker) or not worker.has_method("pending_build_order_2d"):
@@ -500,21 +509,21 @@ func can_place_2d(id: StringName, team: int, at: Vector2, builder: Node = null, 
 		var other_fp: Vector2 = FactionDB.building(StringName(order.id)).get("footprint", Vector2(2, 2))
 		var other_at: Vector2 = order.position
 		if rect.intersects(Rect2(other_at - other_fp * 0.5, other_fp)):
-			return false
+			return "Local reservado ou ocupado"
 	for blocker in get_tree().get_nodes_in_group("temporary_path_blockers"):
 		if is_instance_valid(blocker) and blocker is Node2D and not blocker.expired:
 			var block_at: Vector2 = Coords.to_world(blocker.global_position)
 			var block_size: Vector2 = Vector2.ONE * float(blocker.radius) * 2.0
 			if rect.intersects(Rect2(block_at - block_size * 0.5, block_size)):
-				return false
+				return "Local bloqueado"
 	# Buildings also cannot be placed on physical tree/rock blockers.
 	for actor in actors.get_children():
 		if actor is StaticBody2D and actor.has_method("_make_art") and actor.collision_layer == 1:
 			var radius_world: float = float(actor.get("_block_radius"))
 			var pos: Vector2 = Coords.to_world(actor.global_position)
 			if rect.intersects(Rect2(pos - Vector2.ONE * radius_world, Vector2.ONE * radius_world * 2.0)):
-				return false
-	return true
+				return "Terreno obstruído"
+	return ""
 
 
 func _spawn_prop(obj: Dictionary) -> void:
@@ -833,7 +842,7 @@ func _refresh_commands() -> void:
 			for id in FactionDB.placeable_building_ids():
 				if unit.can_build_structure(id):
 					var spec: Dictionary = FactionDB.building(id)
-					_add_action("%s\n%d ouro" % [spec.get("display_name", id), spec.get("cost", 0)], _set_build_mode.bind(id), false, &"build", id)
+					_add_build_action(id, spec)
 			_add_action("Ataque-mover", _start_attack_move)
 			_add_action("Manter posição (H)", _hold_selected)
 			_add_action("Patrulhar (P)", _start_patrol)
@@ -949,17 +958,88 @@ func _add_action(caption: String, action: Callable, disabled: bool = false, kind
 	_command_panel.add_child(button)
 
 
+func _build_icon(id: StringName, team: int) -> Texture2D:
+	var key: String = "%d:%s" % [team, id]
+	if _build_icons.has(key):
+		return _build_icons[key]
+	var role: StringName = BuildArt.role_for(id, FactionDB.base_producer_for(id))
+	var art: Dictionary = BuildArt.asset_spec(role, team)
+	var icon: Texture2D
+	if not art.is_empty():
+		var texture: Texture2D = BuildArt.load_art(String(art.path))
+		if texture != null:
+			var atlas := AtlasTexture.new()
+			atlas.atlas = texture
+			atlas.region = art.rect
+			atlas.filter_clip = true
+			icon = atlas
+	if icon == null:
+		var player = GameState.get_player(team)
+		var faction: Dictionary = RecruitFaction.faction(player.faction_id) if player != null else {}
+		var field: String = str(faction.get("field", "#667780"))
+		var charge: String = str(faction.get("charge", "#d9c6a3"))
+		var shape: String
+		match role:
+			&"tower": shape = '<path d="M20 54 V18 H14 V9 H25 V18 H39 V9 H50 V18 H44 V54 Z" fill="%s"/>' % charge
+			&"mine": shape = '<path d="M8 53 L16 25 L32 12 L48 22 L56 53 Z" fill="#888b8f"/><path d="M23 53 V36 Q32 21 41 36 V53 Z" fill="#29292b"/><circle cx="16" cy="43" r="5" fill="#e5b74c"/>'
+			&"farm": shape = '<path d="M9 53 V27 L32 10 L55 27 V53 Z" fill="%s"/><path d="M15 46 H49 M15 37 H49" stroke="%s" stroke-width="4"/>' % [charge, field]
+			&"archery": shape = '<circle cx="32" cy="32" r="22" fill="%s"/><circle cx="32" cy="32" r="13" fill="%s"/><circle cx="32" cy="32" r="5" fill="%s"/>' % [charge, field, charge]
+			&"stable": shape = '<path d="M10 54 V25 L32 9 L54 25 V54 Z" fill="%s"/><path d="M18 54 V31 H29 V54 M35 54 V31 H46 V54" stroke="%s" stroke-width="5"/>' % [charge, field]
+			_: shape = '<path d="M10 54 V25 L32 9 L54 25 V54 Z" fill="%s"/><path d="M24 54 V33 H40 V54" fill="%s"/>' % [charge, field]
+		var svg: String = '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect x="3" y="3" width="58" height="58" rx="8" fill="%s"/>%s</svg>' % [field, shape]
+		var img := Image.new()
+		if img.load_svg_from_string(svg) == OK:
+			icon = ImageTexture.create_from_image(img)
+	if icon != null:
+		_build_icons[key] = icon
+	return icon
+
+
+func _add_build_action(id: StringName, spec: Dictionary) -> void:
+	_add_action("%s\n%d ouro · %.0fs" % [spec.get("display_name", id), spec.get("cost", 0), float(spec.get("build_time", 0.0))], _set_build_mode.bind(id), false, &"build", id)
+	var button: Button = _command_panel.get_child(_command_panel.get_child_count() - 1)
+	button.custom_minimum_size.x = 190
+	button.icon = _build_icon(id, GameState.human_team)
+	button.expand_icon = true
+	button.add_theme_constant_override("icon_max_width", 44)
+	var fp: Vector2 = spec.footprint
+	button.tooltip_text = "%s\nVida: %d | Área: %.0f × %.0f\nCusto: %d ouro | Tempo: %.0fs" % [spec.get("display_name", id), int(spec.get("hp", 0)), fp.x, fp.y, int(spec.get("cost", 0)), float(spec.get("build_time", 0.0))]
+
+
+func build_preview_reason_2d(id: StringName, at: Vector2) -> String:
+	if not GameState.match_active:
+		return "Partida encerrada"
+	var spec: Dictionary = FactionDB.building(id)
+	if spec.is_empty():
+		return "Estrutura indisponível"
+	if not GameState.can_afford(GameState.human_team, int(spec.get("cost", 0))):
+		return "Ouro insuficiente"
+	var reason: String = "Selecione um trabalhador apto"
+	for unit in _commandable_units():
+		if not unit.can_build_structure(id):
+			continue
+		reason = placement_block_reason_2d(id, GameState.human_team, at, unit)
+		if reason.is_empty():
+			return ""
+	return reason
+
+
 func _set_build_mode(id: StringName) -> void:
 	_attack_move_mode = false
 	_patrol_mode = false
 	_clear_power_mode()
 	_build_mode = id
+	_placement_feedback = ""
 	queue_redraw()
 
 
 func _place_selected_building() -> void:
 	var id: StringName = _build_mode
-	var result: Dictionary = CommandBus.submit_native_2d(&"build_structure", GameState.human_team, _commandable_units(), null, Coords.to_world(get_global_mouse_position()), {"building_id": String(id)})
+	var at: Vector2 = Coords.to_world(get_global_mouse_position())
+	_placement_feedback = build_preview_reason_2d(id, at)
+	if not _placement_feedback.is_empty():
+		return
+	var result: Dictionary = CommandBus.submit_native_2d(&"build_structure", GameState.human_team, _commandable_units(), null, at, {"building_id": String(id)})
 	if int(result.get("applied", 0)) > 0:
 		_build_mode = &""
 	queue_redraw()
@@ -1129,7 +1209,8 @@ func _refresh_match_hud() -> void:
 	if _attack_move_mode:
 		_queue_details.text = "PATRULHA: escolha destino; direito cancela." if _patrol_mode else "ATAQUE-MOVER: escolha destino com o esquerdo; direito cancela."
 	elif _build_mode != &"":
-		_queue_details.text = "CONSTRUÇÃO: clique no terreno; direito cancela."
+	var reason: String = build_preview_reason_2d(_build_mode, Coords.to_world(get_global_mouse_position()))
+		_queue_details.text = "CONSTRUÇÃO: " + ("Local disponível — clique para ordenar; direito cancela." if reason.is_empty() else reason + " — direito cancela.")
 	elif _power_mode != &"" or _faction_power_mode != &"":
 		_queue_details.text = "PODER: escolha o alvo; direito cancela."
 	_refresh_action_availability()
@@ -1163,15 +1244,15 @@ func _draw() -> void:
 		return
 	var at: Vector2 = get_global_mouse_position()
 	var size: Vector2 = Coords.to_pixels(spec.footprint)
-	var builder: Node
-	for unit in Selection.units:
-		if is_instance_valid(unit) and unit.can_build_structure(_build_mode):
-			builder = unit
-			break
-	var valid: bool = builder != null and can_place_2d(_build_mode, GameState.human_team, Coords.to_world(at), builder) and GameState.can_afford(GameState.human_team, int(spec.cost))
+	var valid: bool = build_preview_reason_2d(_build_mode, Coords.to_world(at)).is_empty()
 	var tint: Color = Color("#90e998") if valid else Color("#f16a66")
 	var rect := Rect2(to_local(at) - size * 0.5, size)
 	draw_rect(rect, Color(tint, 0.22))
+	var icon: Texture2D = _build_icon(_build_mode, GameState.human_team)
+	if icon != null:
+		var ratio: float = minf(size.x / maxf(1.0, icon.get_width()), size.y / maxf(1.0, icon.get_height()))
+		var preview_size: Vector2 = icon.get_size() * ratio
+		draw_texture_rect(icon, Rect2(rect.get_center() - preview_size * 0.5, preview_size), false, Color(tint, 0.60))
 	draw_rect(rect, tint, false, 2.0)
 
 
