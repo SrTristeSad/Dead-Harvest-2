@@ -25,6 +25,10 @@ var _unit_index_frame: int = -1
 var building_index = SpatialIndex.new()
 var _building_index_revision: int = -1
 var _building_index_max_radius: float = 0.0
+var _animation_view_frame: int = -1
+var _animation_view_rect: Rect2
+const ANIMATION_VIEW_MARGIN: float = 160.0
+
 var _idle_worker_cursor: int = -1
 var _idle_button: Button
 var _queue_details: Label
@@ -1628,6 +1632,20 @@ func _refresh_action_availability() -> void:
 		if kind != &"":
 			var available: bool = _action_available(kind, button.get_meta("action_id", &""))
 			button.disabled = not available
+
+
+func animation_on_screen_2d(at: Vector2) -> bool:
+	# A generous margin avoids stopping large sprites at the screen edge.
+	# This only affects animation playback, never fog, physics or combat.
+	if not is_instance_valid(camera) or not camera.is_current():
+		return true
+	var frame: int = Engine.get_physics_frames()
+	if _animation_view_frame != frame:
+		var size: Vector2 = get_viewport().get_visible_rect().size / camera.zoom
+		var center: Vector2 = camera.get_screen_center_position()
+		_animation_view_rect = Rect2(center - size * 0.5, size).grow(ANIMATION_VIEW_MARGIN)
+		_animation_view_frame = frame
+	return _animation_view_rect.has_point(at)
 
 
 func invalidate_unit_spatial_index() -> void:
