@@ -65,3 +65,9 @@ jobs:
           set -euo pipefail
           timeout 120 /tmp/godot/godot --headless --path . --scene res://scenes/tests/rts2d_lightweight_probe.tscn 2>&1 | tee /tmp/lightweight.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Failed to load script' /tmp/lightweight.log; then exit 1; fi
+      - name: Run original mounted art probe
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 120 /tmp/godot/godot --headless --path . --scene res://scenes/tests/rts2d_mounted_art_probe.tscn 2>&1 | tee /tmp/mountedart.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Failed to load script' /tmp/mountedart.log; then exit 1; fi

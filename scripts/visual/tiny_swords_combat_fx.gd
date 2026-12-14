@@ -12,6 +12,9 @@ const CORPSE_REGIONS := {
 	"warrior": Rect2(62, 48, 79, 89),
 	"archer": Rect2(58, 48, 70, 88),
 	"lancer": Rect2(115, 48, 69, 150),
+	"monk": Rect2(67, 65, 58, 69),
+	"mounted": Rect2(4, 0, 88, 77),
+	"mounted_archer": Rect2(4, 0, 88, 77),
 }
 static var _cache: Dictionary = {}
 
@@ -72,16 +75,22 @@ static func corpse_visual(corpse: Node3D, source: AnimatedSprite3D) -> void:
 	var role: String = String(source.get_meta("tiny_role", ""))
 	if not CORPSE_REGIONS.has(role) or not source.sprite_frames.has_animation(&"idle"):
 		return
-	var idle: AtlasTexture = source.sprite_frames.get_frame_texture(&"idle", 0) as AtlasTexture
-	if idle == null or idle.atlas == null:
+	var idle: Texture2D = source.sprite_frames.get_frame_texture(&"idle", 0)
+	if idle == null:
 		return
 	var camera: Camera3D = corpse.get_viewport().get_camera_3d()
 	if camera == null:
 		return
 	var crop: Rect2 = CORPSE_REGIONS[role]
 	var tex := AtlasTexture.new()
-	tex.atlas = idle.atlas
-	tex.region = Rect2(idle.region.position + crop.position, crop.size)
+	if idle is AtlasTexture:
+		if idle.atlas == null:
+			return
+		tex.atlas = idle.atlas
+		tex.region = Rect2(idle.region.position + crop.position, crop.size)
+	else:
+		tex.atlas = idle
+		tex.region = crop
 	tex.filter_clip = true
 	var pivot := Node3D.new()
 	pivot.name = "FallenUnitVisual"

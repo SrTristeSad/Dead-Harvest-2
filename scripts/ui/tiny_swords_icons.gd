@@ -2,6 +2,8 @@ extends RefCounted
 ## Lightweight cropped portraits from the same local art as world units.
 ## Missing assets never disable commands or change HUD layout contracts.
 const UnitVisual := preload("res://scripts/visual/tiny_swords_unit.gd")
+const MountedPixelArt := preload("res://scripts/visual/original_mounted_pixel_art.gd")
+const VisualProfile := preload("res://scripts/visual/visual_profile.gd")
 const BuildingVisual := preload("res://scripts/visual/tiny_swords_building.gd")
 const ROOT := "res://assets/tiny_swords_local/"
 const UNIT_REGIONS := {
@@ -9,6 +11,7 @@ const UNIT_REGIONS := {
 	"warrior": ["Warrior/Warrior_Idle.png", Rect2(56, 42, 92, 102)],
 	"archer": ["Archer/Archer_Idle.png", Rect2(52, 42, 82, 100)],
 	"lancer": ["Lancer/Lancer_Idle.png", Rect2(107, 40, 85, 166)],
+	"monk": ["Monk/Idle.png", Rect2(67, 65, 58, 69)],
 }
 static var _cache: Dictionary = {}
 
@@ -36,6 +39,8 @@ static func unit_icon(id: StringName, team: int, data: Dictionary) -> Texture2D:
 	if not [1, 2].has(team):
 		return null
 	var role: String = UnitVisual.role_for(id, StringName(data.get("archetype", "")), bool(data.get("mounted_visual", false)))
+	if role in ["mounted", "mounted_archer"] and VisualProfile.lightweight():
+		return MountedPixelArt.portrait(id, team, role == "mounted_archer", StringName(data.get("archetype", "")) == &"hero")
 	if not UNIT_REGIONS.has(role):
 		return null
 	var e: Array = UNIT_REGIONS[role]

@@ -188,6 +188,7 @@ var _visual_root: Node3D
 static var _unit_model_cache: Dictionary = {}
 const VisualProfile := preload("res://scripts/visual/visual_profile.gd")
 const TinySwordsUnit = preload("res://scripts/visual/tiny_swords_unit.gd")
+const MountedPixelArt := preload("res://scripts/visual/original_mounted_pixel_art.gd")
 const TinySwordsHealFx = preload("res://scripts/visual/tiny_swords_heal_fx.gd")
 const TinySwordsFx := preload("res://scripts/visual/tiny_swords_combat_fx.gd")
 var _tiny_sprite: AnimatedSprite3D = null
@@ -378,10 +379,13 @@ func _setup_visuals() -> void:
 	_visual_root.name = "VisualRoot"
 	add_child(_visual_root)
 
-	# Keep unrepresented heroes, cavalry and neutral units on upstream visuals.
+	# Unrepresented units and the optional full-profile mounts keep upstream fallback visuals.
 	if not _headless():
 		var role: String = TinySwordsUnit.role_for(unit_id, StringName(data.archetype), bool(data.get("mounted_visual", false)))
-		_tiny_sprite = TinySwordsUnit.make(role, team, data.archetype == FactionDB.ARCH_HERO)
+		if role in ["mounted", "mounted_archer"] and VisualProfile.lightweight():
+			_tiny_sprite = MountedPixelArt.make(unit_id, team, role == "mounted_archer", data.archetype == FactionDB.ARCH_HERO)
+		else:
+			_tiny_sprite = TinySwordsUnit.make(role, team, data.archetype == FactionDB.ARCH_HERO)
 		if _tiny_sprite != null:
 			_visual_root.add_child(_tiny_sprite)
 			return

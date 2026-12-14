@@ -5,6 +5,7 @@ const ROLES := {
 	"pawn": ["Pawn/Pawn_Idle.png", "Pawn/Pawn_Run.png", "Pawn/Pawn_Interact Hammer.png"],
 	"warrior": ["Warrior/Warrior_Idle.png", "Warrior/Warrior_Run.png", "Warrior/Warrior_Attack1.png"],
 	"archer": ["Archer/Archer_Idle.png", "Archer/Archer_Run.png", "Archer/Archer_Shoot.png"],
+	"monk": ["Monk/Idle.png", "Monk/Run.png", "Monk/Heal.png"],
 }
 const LANCER := {
 	"idle": "Lancer/Lancer_Idle.png",
@@ -26,8 +27,8 @@ const ANIMS := ["idle", "walk", "attack"]
 static var _cache: Dictionary = {}
 
 static func role_for(id: StringName, archetype: StringName, mounted: bool = false) -> String:
-	if mounted:
-		return ""
+	if mounted or archetype == &"cavalry":
+		return "mounted_archer" if archetype == &"ranged" else "mounted"
 	match archetype:
 		&"builder":
 			return "pawn"
@@ -38,8 +39,13 @@ static func role_for(id: StringName, archetype: StringName, mounted: bool = fals
 		&"ranged":
 			return "archer"
 		&"hero":
-			if id in [&"captain_lieutenant", &"marshal_theoda", &"commander_bevan"]:
-				return "warrior"
+			if id == &"kazran":
+				return "" # Distinct axe hero retains the existing model.
+			if id in [&"master_oran", &"aldorr_keeper", &"master_korrin", &"elder_yarra"]:
+				return "monk"
+			if id == &"lance_orin":
+				return "lancer"
+			return "warrior"
 	return ""
 
 
