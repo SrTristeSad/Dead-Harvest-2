@@ -120,7 +120,7 @@ func _make_sprite() -> void:
 	var spec: Dictionary = Art.asset_spec(role, team)
 	if spec.is_empty():
 		return
-	var tex: Texture2D = Art.load_art(String(spec.path))
+	var tex: Texture2D = Art.texture_for_spec(spec)
 	if tex == null:
 		return
 	var region: Rect2 = spec.rect
