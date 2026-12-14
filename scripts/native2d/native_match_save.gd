@@ -201,7 +201,7 @@ static func capture(world: Node) -> Dictionary:
 	var ai: Dictionary = {}
 	if is_instance_valid(world.ai_controller):
 		var controller: Node = world.ai_controller
-		ai = {"think": controller._think_timer, "wave": controller._wave_timer, "income": controller._income_handicap_timer, "rng": controller._rng.state, "recon_sectors": controller._recon_sectors.duplicate(true), "recon_objectives": controller._recon_objectives.duplicate(true), "next_scout": controller._next_scout_time}
+		ai = {"think": controller._think_timer, "wave": controller._wave_timer, "income": controller._income_handicap_timer, "rng": controller._rng.state, "recon_sectors": controller._recon_sectors.duplicate(true), "recon_objectives": controller._recon_objectives.duplicate(true), "next_scout": controller._next_scout_time, "known_outposts": controller._known_outposts.duplicate(), "lost_outposts": controller._lost_outposts.duplicate(true)}
 	var fog: Dictionary = {}
 	if is_instance_valid(world.fog):
 		fog = {"explored": world.fog._explored.duplicate(), "reveals": world.fog._reveals.duplicate(true), "dimensions": world.fog.dimensions}
@@ -252,6 +252,23 @@ static func validate(snapshot: Dictionary) -> Dictionary:
 	var ai_data: Dictionary = snapshot.ai
 	var sectors: Variant = ai_data.get("recon_sectors", {})
 	var objectives: Variant = ai_data.get("recon_objectives", {})
+	var known: Variant = ai_data.get("known_outposts", [])
+	var lost: Variant = ai_data.get("lost_outposts", {})
+	if not known is Array or not lost is Dictionary or known.size() > 20000 or lost.size() > 20000:
+		return _failure("Registro de postos avançados inválido")
+	for point in known:
+		if not point is Vector2 or not point.is_finite() or not bounds.grow(5).has_point(point):
+			return _failure("Posição de posto avançado inválida")
+	for point in lost:
+		if not point is Vector2 or not point.is_finite() or not bounds.grow(5).has_point(point):
+			return _failure("Posição de reconquista inválida")
+		var entry: Variant = lost[point]
+		if not entry is Dictionary or not _has_fields(entry, ["lost", "retry"]):
+			return _failure("Registro de reconquista inválido")
+		for key in ["lost", "retry"]:
+			if not (entry[key] is int or entry[key] is float) or not is_finite(float(entry[key])):
+				return _failure("Tempo de reconquista inválido")
+
 	if not sectors is Dictionary or not objectives is Dictionary or sectors.size() > 20000 or objectives.size() > 20000:
 		return _failure("Memória de reconhecimento inválida")
 	for cell in sectors:
@@ -475,3 +492,5 @@ static func restore_ai(controller: Node, snapshot: Dictionary) -> void:
 	controller._recon_sectors = snapshot.ai.get("recon_sectors", {}).duplicate(true)
 	controller._recon_objectives = snapshot.ai.get("recon_objectives", {}).duplicate(true)
 	controller._next_scout_time = float(snapshot.ai.get("next_scout", 90.0))
+	controller._known_outposts.assign(snapshot.ai.get("known_outposts", []))
+	controller._lost_outposts = snapshot.ai.get("lost_outposts", {}).duplicate(true)
