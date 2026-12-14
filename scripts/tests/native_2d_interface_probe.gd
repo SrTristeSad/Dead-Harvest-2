@@ -116,7 +116,7 @@ func _run() -> void:
 	var destination := Vector2(-30, -38)
 	var slots: Array[Vector2] = CommandBus.native_formation_destinations(troop, destination)
 	_expect(slots.size() == troop.size(), "Formation has a destination per unit")
-	_expect(slots[2].x > slots[0].x and slots[1].x >= slots[0].x, "Melee front, worker rear")
+	_expect(slots[2].x > slots[1].x and slots[1].x > slots[0].x, "Melee, ranged and workers occupy separate ranks")
 	_expect(slots[0] != slots[1] and slots[0] != slots[2] and slots[1] != slots[2], "Formation destinations are distinct")
 	NavSystem.reserve_area_2d("formation-test", destination, Vector2(4, 4))
 	var blocked_slots: Array[Vector2] = CommandBus.native_formation_destinations(troop, destination)
@@ -124,6 +124,13 @@ func _run() -> void:
 		_expect(NavSystem.grid.is_cell_walkable(NavSystem.grid.world_to_cell(point)), "Formation finds a walkable destination")
 	_expect(blocked_slots[0] != blocked_slots[1] and blocked_slots[0] != blocked_slots[2] and blocked_slots[1] != blocked_slots[2], "Obstacle does not merge formation slots")
 	NavSystem.release_area_2d("formation-test")
+	NavSystem.reserve_area_2d("formation-full-block-test", destination, Vector2(40, 40))
+	var unavailable: Array[Vector2] = CommandBus.native_formation_destinations(troop, destination)
+	for point in unavailable:
+		_expect(not point.is_finite(), "Fully blocked formation has no invalid finite destination")
+	var denied: Dictionary = CommandBus.submit_native_2d(&"move", team, troop, null, destination)
+	_expect(not bool(denied.get("ok", false)), "Fully blocked formation rejects group move")
+	NavSystem.release_area_2d("formation-full-block-test")
 	var order: Dictionary = CommandBus.submit_native_2d(&"attack_move", team, troop, null, destination)
 	_expect(int(order.get("applied", 0)) == 3, "Group attack-move dispatches through CommandBus")
 	for unit in troop:
