@@ -120,6 +120,28 @@ func _run() -> void:
 	var replacement = world.spawn_building_2d(&"tower", enemy, structure_at, true)
 	_expect(world.nearby_buildings_2d(edge_query, 1.1, enemy).has(replacement), "New structure invalidates building index")
 	print("[BUILDING BROADPHASE] local candidates=", building_candidates)
+	# Visual profiles must preserve original faction identities independently
+	# of the optional Tiny Swords pack and team ownership colors.
+	var catalog = preload("res://scripts/data/faction_catalog.gd")
+	var building_roles: Array[StringName] = []
+	for id in [&"keep", &"tower", &"farm", &"mine", &"barracks", &"archery", &"stable"]:
+		var structure = own_keep if id == &"keep" else world.spawn_building_2d(id, team, Vector2(25 + building_roles.size() * 4, -65), true)
+		var profile: Dictionary = structure.visual_profile_2d()
+		_expect(profile.field == Color(catalog.faction(player.faction_id).field), "Building uses original faction field color")
+		_expect(profile.charge == Color(catalog.faction(player.faction_id).charge), "Building uses original faction charge color")
+		_expect(not building_roles.has(profile.role), "Building roles have distinct presentation identifiers")
+		building_roles.append(profile.role)
+		if not structure.is_keep():
+			structure.apply_damage(structure.hp * 3)
+	var factions: Dictionary = {}
+	for faction in catalog.ORDER:
+		var spec: Dictionary = catalog.faction(faction)
+		_expect(not factions.has(spec.field), "Faction field colors distinguish all eight factions")
+		factions[spec.field] = true
+	var herald = world.spawn_unit_2d(&"thornblade", team, Vector2(25, -55))
+	var colors: Array[Color] = herald.visual_faction_colors_2d()
+	var herald_profile: Dictionary = catalog.faction(herald.get_faction_id())
+	_expect(colors[0] == Color(herald_profile.field) and colors[1] == Color(herald_profile.charge), "Fallback infantry uses catalog palette")
 	_expect(_count_3d(world) == 0, "UI and spatial index add no 3D nodes")
 	if failures == 0:
 		print("[PASS] native 2D minimap, HUD and spatial index probe")
