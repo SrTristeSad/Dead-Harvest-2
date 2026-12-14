@@ -70,6 +70,7 @@ var _waypoint: int = 0
 var _nav_revision: int = -1
 var _sprite: AnimatedSprite2D
 var _visual_world: Node
+var _dust_distance: float = 0.0
 var _animation_suspended: bool = false
 var _requested_animation: StringName = &"idle"
 
@@ -348,6 +349,11 @@ func _travel_to(destination: Vector2, delta: float) -> bool:
 			_plan_custom_path(destination)
 	else:
 		_stuck_time = 0.0
+		_dust_distance += previous.distance_to(global_position)
+		if _dust_distance >= 45.0:
+			_dust_distance = fposmod(_dust_distance, 45.0)
+			if not _in_fog and is_instance_valid(_visual_world):
+				_visual_world.emit_actor_ambient_2d(self, &"dust", 2)
 	_face_2d(at + velocity)
 	if not (state == STATE_ATTACK_MOVE and _attack_anim_left > 0.0):
 		_play_animation(&"walk")
