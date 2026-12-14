@@ -52,10 +52,14 @@ func _run() -> void:
 	_expect(units.size() == PAIRS * 2, "Stress fixture contains 200 additional real units")
 	var start_usec: int = Time.get_ticks_usec()
 	var peak_physics_ms: float = 0.0
+	var steady_samples: Array[float] = []
 	var peak_memory: float = memory_before
 	for tick in range(FRAMES):
 		await get_tree().physics_frame
-		peak_physics_ms = maxf(peak_physics_ms, Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0)
+		var physics_ms: float = Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0
+		peak_physics_ms = maxf(peak_physics_ms, physics_ms)
+		if tick >= 10:
+			steady_samples.append(physics_ms)
 		peak_memory = maxf(peak_memory, Performance.get_monitor(Performance.MEMORY_STATIC))
 	var elapsed_ms: float = float(Time.get_ticks_usec() - start_usec) / 1000.0
 	var changed: int = 0
@@ -76,6 +80,11 @@ func _run() -> void:
 	_expect(moved > 0 or changed > PAIRS, "Combatants move or resolve close combat")
 	_expect(GameState.match_active, "Large battle leaves match simulation active")
 	print("[STRESS] actors=%d frames=%d survivors=%d damaged_or_dead=%d moved_alive=%d elapsed_ms=%.2f peak_physics_ms=%.3f static_memory_before_mib=%.2f peak_static_memory_mib=%.2f nodes=%d" % [units.size(), FRAMES, alive, changed, moved, elapsed_ms, peak_physics_ms, memory_before / 1048576.0, peak_memory / 1048576.0, Performance.get_monitor(Performance.OBJECT_NODE_COUNT)])
+	steady_samples.sort()
+	if not steady_samples.is_empty():
+		var mid: int = floori(float(steady_samples.size() - 1) * 0.5)
+		var p95: int = floori(float(steady_samples.size() - 1) * 0.95)
+		print("[STRESS STEADY] samples=%d median_monitor_ms=%.3f p95_monitor_ms=%.3f max_monitor_ms=%.3f warmup_frames=10" % [steady_samples.size(), steady_samples[mid], steady_samples[p95], steady_samples[-1]])
 	print("[STRESS NAV] ", NavSystem.grid.path_stats())
 	# Verify visual suspension independent of the optional art pack.
 	var sample: Node = world.spawn_unit_2d(&"thornblade", human, Vector2(-55, 55))
