@@ -14,5 +14,6 @@ if not exist "%PACK%" (
 )
 py -3 tools/import_tiny_swords.py "%PACK%" || exit /b 1
 py -3 tools/apply_rts2d_units.py || exit /b 1
+py -3 tools/apply_rts2d_world.py || exit /b 1
 echo Abra project.godot no Godot 4.6 e teste uma partida.
 pause
