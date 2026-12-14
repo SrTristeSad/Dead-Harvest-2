@@ -70,6 +70,12 @@ var _dragging: bool = false
 var _overlay: Control
 var _status: Label
 var _command_panel: HBoxContainer
+var _selection_scroll: ScrollContainer
+var _selection_strip: HBoxContainer
+var _selection_buttons: Dictionary = {}
+var _selection_strip_signature: Array = []
+var _selection_panel: PanelContainer
+
 var _details: Label
 var _build_mode: StringName = &""
 var _match_result: String = ""
@@ -793,6 +799,7 @@ func _build_command_panel(layer: CanvasLayer) -> void:
 	layer.add_child(panel)
 	panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	panel.offset_top = -144
+	_selection_panel = panel
 	var col := VBoxContainer.new()
 	panel.add_child(col)
 	_details = Label.new()
@@ -803,6 +810,13 @@ func _build_command_panel(layer: CanvasLayer) -> void:
 	_queue_details.add_theme_color_override("font_color", Color("#dfc797"))
 	_queue_details.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	col.add_child(_queue_details)
+	_selection_scroll = ScrollContainer.new()
+	_selection_scroll.custom_minimum_size.y = 60
+	_selection_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_selection_scroll.visible = false
+	col.add_child(_selection_scroll)
+	_selection_strip = HBoxContainer.new()
+	_selection_scroll.add_child(_selection_strip)
 	var scroll := ScrollContainer.new()
 	scroll.custom_minimum_size.y = 78
 	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -811,9 +825,71 @@ func _build_command_panel(layer: CanvasLayer) -> void:
 	scroll.add_child(_command_panel)
 
 
+func selection_roster_2d() -> Dictionary:
+	# Never expand a selection to unselected units, or expose enemy stats.
+	var groups: Dictionary = {}
+	for unit in Selection.units:
+		if not is_instance_valid(unit) or unit.dead or unit.team != GameState.human_team or not unit.has_method("get_unit_id"):
+			continue
+		var id: StringName = unit.get_unit_id()
+		if not groups.has(id):
+			groups[id] = {"count": 0, "hp": 0, "max_hp": 0, "affected": 0, "role": unit.get_archetype()}
+		var row: Dictionary = groups[id]
+		row.count += 1
+		row.hp += unit.hp
+		row.max_hp += unit.max_hp
+		if not unit._status_effects.is_empty() or not unit._buffs.is_empty():
+			row.affected += 1
+	return groups
+
+
+func _filter_selected_type(id: StringName) -> void:
+	var filtered: Array = []
+	for unit in Selection.units:
+		if is_instance_valid(unit) and not unit.dead and unit.team == GameState.human_team and unit.has_method("get_unit_id") and unit.get_unit_id() == id:
+			filtered.append(unit)
+	if not filtered.is_empty():
+		Selection.select_units(filtered)
+
+
+func _refresh_selection_strip() -> void:
+	if not is_instance_valid(_selection_strip):
+		return
+	var roster: Dictionary = selection_roster_2d()
+	var ids: Array = roster.keys()
+	ids.sort()
+	_selection_scroll.visible = not ids.is_empty()
+	_selection_panel.offset_top = -208 if not ids.is_empty() else -144
+	if ids != _selection_strip_signature:
+		_selection_strip_signature = ids.duplicate()
+		_selection_buttons.clear()
+		for child in _selection_strip.get_children():
+			_selection_strip.remove_child(child)
+			child.queue_free()
+		for id in ids:
+			var button := Button.new()
+			button.custom_minimum_size = Vector2(142, 48)
+			button.add_theme_font_size_override("font_size", 15)
+			button.icon = _recruit_icon(id, GameState.human_team)
+			button.expand_icon = true
+			button.add_theme_constant_override("icon_max_width", 32)
+			button.pressed.connect(_filter_selected_type.bind(id))
+			_selection_strip.add_child(button)
+			_selection_buttons[id] = button
+	for id in ids:
+		var row: Dictionary = roster[id]
+		var button: Button = _selection_buttons[id]
+		var name_text: String = str(FactionDB.unit(id).get("display_name", id))
+		var percent: int = roundi(float(row.hp) * 100.0 / maxf(1.0, float(row.max_hp)))
+		button.text = "%s ×%d\nVida %d%%%s" % [name_text, row.count, percent, " · Efeitos %d" % row.affected if row.affected > 0 else ""]
+		button.tooltip_text = "%s\n%d selecionados · Vida %d/%d\n%d com efeitos ativos\nClique para selecionar somente este tipo." % [name_text, row.count, row.hp, row.max_hp, row.affected]
+		button.modulate = Color("#f2bbab") if percent < 35 else Color.WHITE
+
+
 func _refresh_commands() -> void:
 	if _command_panel == null:
 		return
+	_refresh_selection_strip()
 	for child in _command_panel.get_children():
 		_command_panel.remove_child(child)
 		child.queue_free()
@@ -1213,6 +1289,7 @@ func _refresh_match_hud() -> void:
 		_queue_details.text = "CONSTRUÇÃO: " + ("Local disponível — clique para ordenar; direito cancela." if reason.is_empty() else reason + " — direito cancela.")
 	elif _power_mode != &"" or _faction_power_mode != &"":
 		_queue_details.text = "PODER: escolha o alvo; direito cancela."
+	_refresh_selection_strip()
 	_refresh_action_availability()
 	_refresh_faction_panel()
 
