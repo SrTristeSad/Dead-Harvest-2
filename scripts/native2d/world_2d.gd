@@ -1257,7 +1257,7 @@ func _recruit_icon(id: StringName, team: int) -> Texture2D:
 		frames = RecruitArt.frames_for(role, team)
 	var icon: Texture2D
 	if frames != null and frames.has_animation(&"idle") and frames.get_frame_count(&"idle") > 0:
-		icon = frames.get_frame_texture(&"idle", 0)
+		icon = RecruitArt.portrait_for(frames)
 	else:
 		# Small original role glyphs, using canonical faction colors.
 		var faction: Dictionary = RecruitFaction.faction(spec.get("faction", &""))
