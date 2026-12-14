@@ -619,6 +619,9 @@ func _build_overlay() -> void:
 	_build_faction_panel(layer)
 	_build_save_panel(layer)
 	Selection.selection_changed.connect(_refresh_commands)
+	Selection.selection_changed.connect(_native_selection_sound)
+	CommandBus.command_applied.connect(_native_command_sound)
+	CommandBus.command_rejected.connect(_native_rejected_sound)
 	_refresh_commands()
 
 
@@ -672,23 +675,53 @@ func _tick_match_notices(delta: float) -> void:
 		_refresh_match_notices()
 
 
+func _native_selection_sound() -> void:
+	if Selection.has_building() or not _commandable_units().is_empty():
+		AudioDirector.play_native_event(&"unit_select", GameState.faction_for_human(), 0.4)
+
+
+func _native_command_sound(command: Dictionary, result: Dictionary) -> void:
+	if int(command.get("team", 0)) != GameState.human_team:
+		return
+	var kind: StringName = StringName(command.get("kind", ""))
+	if int(result.get("applied", 0)) <= 0:
+		AudioDirector.play_native_event(&"ui_error", GameState.faction_for_human(), 0.4)
+		return
+	var cue: StringName = &"ui_confirm"
+	match kind:
+		&"move", &"rally", &"patrol": cue = &"order_move"
+		&"attack_move", &"attack_target": cue = &"order_attack"
+		&"hero_power", &"faction_power": cue = &"hero_power"
+		&"build_structure": cue = &"build_started"
+	AudioDirector.play_native_event(cue, GameState.faction_for_human(), 0.6)
+
+
+func _native_rejected_sound(command: Dictionary, _reason: String) -> void:
+	if int(command.get("team", 0)) == GameState.human_team:
+		AudioDirector.play_native_event(&"ui_error", GameState.faction_for_human(), 0.4)
+
+
 func _notice_base_attack(team: int, _attacker_team: int, id: StringName) -> void:
 	if team == GameState.human_team:
+		AudioDirector.play_native_event(&"base_attack", GameState.faction_for_human(), 0.75)
 		_push_match_notice("base_attack", "ATENÇÃO: %s sob ataque!" % str(FactionDB.building(id).get("display_name", id)), true)
 
 
 func _notice_building_complete(team: int, id: StringName) -> void:
 	if team == GameState.human_team:
+		AudioDirector.play_native_event(&"build_complete", GameState.faction_for_human(), 0.75)
 		_push_match_notice("building:" + String(id), "Construção concluída: %s" % str(FactionDB.building(id).get("display_name", id)))
 
 
 func _notice_unit_trained(team: int, id: StringName) -> void:
 	if team == GameState.human_team:
+		AudioDirector.play_native_event(&"unit_trained", GameState.faction_for_human(), 0.75)
 		_push_match_notice("unit:" + String(id), "Tropa recrutada: %s" % str(FactionDB.unit(id).get("display_name", id)))
 
 
 func _notice_hero_level(team: int, id: StringName, new_level: int) -> void:
 	if team == GameState.human_team:
+		AudioDirector.play_native_event(&"hero_level", GameState.faction_for_human(), 0.75)
 		_push_match_notice("hero:%s:%d" % [id, new_level], "%s alcançou nível %d" % [FactionDB.unit(id).get("display_name", id), new_level])
 
 
@@ -1479,9 +1512,13 @@ func combat_value_visible_2d(actor: Node2D) -> bool:
 
 
 func spawn_combat_value_2d(actor: Node2D, amount: int, healing: bool) -> void:
-	if amount <= 0 or DisplayServer.get_name().to_lower() == "headless" or not combat_value_visible_2d(actor):
+	if amount <= 0 or not combat_value_visible_2d(actor):
 		return
 	if not animation_on_screen_2d(actor.global_position):
+		return
+	if not healing:
+		AudioDirector.play_native_event(&"combat_hit", GameState.faction_for_human(), 0.35)
+	if DisplayServer.get_name().to_lower() == "headless":
 		return
 	var key: String = "%d:%s" % [actor.get_instance_id(), healing]
 	if _floating_values.has(key):
