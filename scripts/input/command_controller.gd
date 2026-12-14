@@ -312,19 +312,28 @@ func _on_right_click(pos: Vector2) -> void:
 
 
 func _command_move(world_pos: Vector3) -> void:
-	CommandBus.submit_local_command(&"move", GameState.human_team, _commandable_units(), null, world_pos)
-	CommandPingScript.spawn(_effect_parent(), world_pos, CommandPingScript.COLOR_MOVE)
+	var result: Dictionary = CommandBus.submit_local_command(&"move", GameState.human_team, _commandable_units(), null, world_pos)
+	if _order_accepted(result):
+		CommandPingScript.spawn(_effect_parent(), world_pos, CommandPingScript.COLOR_MOVE)
 
 
 func _command_attack_move(world_pos: Vector3) -> void:
-	CommandBus.submit_local_command(&"attack_move", GameState.human_team, _commandable_units(), null, world_pos)
-	CommandPingScript.spawn(_effect_parent(), world_pos, CommandPingScript.COLOR_ATTACK_MOVE)
+	var result: Dictionary = CommandBus.submit_local_command(&"attack_move", GameState.human_team, _commandable_units(), null, world_pos)
+	if _order_accepted(result):
+		CommandPingScript.spawn(_effect_parent(), world_pos, CommandPingScript.COLOR_ATTACK_MOVE)
 
 
 func _command_attack(target: Node3D) -> void:
-	CommandBus.submit_local_command(&"attack_target", GameState.human_team, _commandable_units(), target, target.global_position)
-	if target != null and is_instance_valid(target):
-		CommandPingScript.spawn(_effect_parent(), target.global_position, CommandPingScript.COLOR_ATTACK)
+	if not is_instance_valid(target):
+		return
+	var pos: Vector3 = target.global_position
+	var result: Dictionary = CommandBus.submit_local_command(&"attack_target", GameState.human_team, _commandable_units(), target, pos)
+	if _order_accepted(result):
+		CommandPingScript.spawn(_effect_parent(), pos, CommandPingScript.COLOR_ATTACK)
+
+
+static func _order_accepted(result: Dictionary) -> bool:
+	return bool(result.get("ok", false)) and (bool(result.get("queued", false)) or int(result.get("applied", 0)) > 0)
 
 
 func _effect_parent() -> Node:
@@ -341,11 +350,15 @@ func _effect_parent() -> Node:
 
 func _try_repair(b: Node) -> bool:
 	var result: Dictionary = CommandBus.submit_local_command(&"repair", GameState.human_team, _commandable_units(), b, Vector3.ZERO)
+	if _order_accepted(result) and is_instance_valid(b) and b is Node3D:
+		CommandPingScript.spawn(_effect_parent(), (b as Node3D).global_position, CommandPingScript.COLOR_REPAIR)
 	return bool(result.get("ok", false))
 
 
 func _try_harvest(source: Node) -> bool:
 	var result: Dictionary = CommandBus.submit_local_command(&"harvest", GameState.human_team, _commandable_units(), source, Vector3.ZERO)
+	if _order_accepted(result) and is_instance_valid(source) and source is Node3D:
+		CommandPingScript.spawn(_effect_parent(), (source as Node3D).global_position, CommandPingScript.COLOR_HARVEST)
 	return bool(result.get("ok", false))
 
 

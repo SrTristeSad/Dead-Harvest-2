@@ -3,7 +3,7 @@ extends Node3D
 ##
 ## Lives under the game scene. While inactive, invisible.
 ## When activated with `begin(building_id)`, follows the mouse cursor along
-## the ground and paints a translucent preview box. Left-click confirms,
+## the ground and paints the actual footprint and available building art. Left-click confirms,
 ## right-click / Esc cancels (handled in CommandController).
 
 signal placed(building_id: StringName, world_pos: Vector3)
@@ -19,6 +19,10 @@ var _ghost_root: Node3D
 var _ghost_mesh: MeshInstance3D
 var _ghost_pole: MeshInstance3D
 var _ghost_ring: MeshInstance3D
+var _ghost_sprite: Sprite3D
+var _footprint_mesh: MeshInstance3D
+var _footprint_mat: StandardMaterial3D
+const TinyBuilding := preload("res://scripts/visual/tiny_swords_building.gd")
 var _build_zone: MeshInstance3D  # Translucent disc on the ground showing where you may build.
 var _ghost_height: float = 3.0
 var _valid: bool = true
@@ -59,6 +63,17 @@ func _ready() -> void:
 	_ghost_ring.position.y = 0.05
 	_ghost_root.add_child(_ghost_ring)
 
+	_footprint_mesh = MeshInstance3D.new()
+	_footprint_mesh.name = "PlacementFootprint"
+	_footprint_mesh.position.y = 0.075
+	_footprint_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_footprint_mat = StandardMaterial3D.new()
+	_footprint_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_footprint_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_footprint_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_footprint_mesh.material_override = _footprint_mat
+	_ghost_root.add_child(_footprint_mesh)
+
 
 func is_active() -> bool:
 	return _active
@@ -75,7 +90,8 @@ func begin(p_building_id: StringName) -> void:
 	_active = true
 	_build_ghost_mesh()
 	_show_build_zone(true)
-	_ghost_root.visible = true
+	# Keep hidden until a fresh ground raycast provides a valid location.
+	_ghost_root.visible = false
 	print("[placement] begin: building=", p_building_id, " radius=", _effective_build_radius(), " camera=", _camera != null)
 
 
@@ -150,6 +166,60 @@ func _build_ghost_mesh() -> void:
 	beacon.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	_ghost_pole.material_override = beacon
 	_ghost_ring.material_override = beacon
+	_update_preview_art(fp)
+	_update_preview_color(false)
+
+
+func _update_preview_art(fp: Vector2) -> void:
+	if is_instance_valid(_ghost_sprite):
+		_ghost_root.remove_child(_ghost_sprite)
+		_ghost_sprite.queue_free()
+		_ghost_sprite = null
+	var role: StringName = FactionDB.base_producer_for(_building_id)
+	_ghost_sprite = TinyBuilding.make(role, GameState.human_team, fp)
+	if _ghost_sprite != null:
+		_ghost_sprite.name = "PlacementSprite"
+		# Preview only: use alpha blending instead of opaque cutout.
+		_ghost_sprite.alpha_cut = SpriteBase3D.ALPHA_CUT_DISABLED
+		_ghost_sprite.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_ghost_root.add_child(_ghost_sprite)
+	_ghost_mesh.visible = _ghost_sprite == null
+	_ghost_pole.visible = _ghost_sprite == null
+	_ghost_ring.visible = false
+	var border := ImmediateMesh.new()
+	border.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+	var x: float = fp.x * 0.5
+	var z: float = fp.y * 0.5
+	var w: float = minf(0.13, minf(x, z) * 0.25)
+	_add_footprint_strip(border, -x, -z, x, -z + w)
+	_add_footprint_strip(border, -x, z - w, x, z)
+	_add_footprint_strip(border, -x, -z + w, -x + w, z - w)
+	_add_footprint_strip(border, x - w, -z + w, x, z - w)
+	border.surface_end()
+	_footprint_mesh.mesh = border
+
+
+func _add_footprint_strip(mesh: ImmediateMesh, x0: float, z0: float, x1: float, z1: float) -> void:
+	var a := Vector3(x0, 0.0, z0)
+	var b := Vector3(x1, 0.0, z0)
+	var c := Vector3(x1, 0.0, z1)
+	var d := Vector3(x0, 0.0, z1)
+	for point in [a, b, c, a, c, d]:
+		mesh.surface_add_vertex(point)
+
+
+func _update_preview_color(valid: bool) -> void:
+	var tint := Color(0.42, 1.0, 0.52, 0.70) if valid else Color(1.0, 0.30, 0.30, 0.64)
+	var beacon_color := Color(0.44, 1.0, 0.52, 0.98) if valid else Color(1.0, 0.26, 0.26, 0.98)
+	if is_instance_valid(_ghost_sprite):
+		_ghost_sprite.modulate = tint
+	var mat: StandardMaterial3D = _ghost_mesh.material_override
+	if mat != null:
+		mat.albedo_color = tint
+	var pmat: StandardMaterial3D = _ghost_pole.material_override
+	if pmat != null:
+		pmat.albedo_color = beacon_color
+	_footprint_mat.albedo_color = beacon_color
 
 
 func _process(_delta: float) -> void:
@@ -167,18 +237,8 @@ func _process(_delta: float) -> void:
 	var pos: Vector3 = hit.position
 	pos.y = 0.0
 	_ghost_root.global_position = pos
-	_valid = _is_valid_placement(pos)
-	var color := Color(0.4, 1.0, 0.4, 0.55) if _valid else Color(1.0, 0.3, 0.3, 0.6)
-	var beacon_color := Color(0.4, 1.0, 0.4, 0.95) if _valid else Color(1.0, 0.3, 0.3, 0.95)
-	var mat: StandardMaterial3D = _ghost_mesh.material_override
-	if mat != null:
-		mat.albedo_color = color
-	var pmat: StandardMaterial3D = _ghost_pole.material_override
-	if pmat != null:
-		pmat.albedo_color = beacon_color
-	var rmat: StandardMaterial3D = _ghost_ring.material_override
-	if rmat != null:
-		rmat.albedo_color = beacon_color
+	_valid = _is_valid_placement(pos) and _find_selected_builder() != null and GameState.can_afford(GameState.human_team, int(_data.cost))
+	_update_preview_color(_valid)
 
 
 func try_place_at(screen_pos: Vector2) -> void:

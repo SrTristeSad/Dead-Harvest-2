@@ -21,6 +21,8 @@ func _run() -> void:
 	_expect_build_feedback(building, build_fx)
 	_expect_combat_feedback(unit, hit_fx, muzzle_fx)
 	_expect_move_feedback(unit, command_controller, command_ping, trail_fx)
+	_expect(command_controller.contains("if _order_accepted(result):"), "Order markers require accepted commands")
+	_expect(command_ping.contains("COLOR_HARVEST") and command_ping.contains("COLOR_REPAIR"), "Harvest and repair markers are distinct")
 	_expect(plan.contains("scripts/tests/visual_feedback_probe.gd"),
 		"v0.3 plan names the visual feedback probe")
 

@@ -52,3 +52,7 @@ Os três comandantes a pé de Dardanor (Aelric, Theoda e Bevan) recebem temporar
 ## 0.0.6 — HUD e seleção
 
 Retratos e ícones locais usam recortes dos sprites originais com cache e filtro nearest; a ausência do pacote mantém os glifos e botões anteriores. O papel visual da unidade é compartilhado entre o mundo e a HUD. Contador de unidades substitui as opções de velocidade decorativas, sem introduzir limite populacional ou recursos novos. A caixa de seleção recebeu contorno e marcas de canto, sem alterar o contrato de seleção. Adicionado teste de contagem ao probe de HUD e execução dele no CI. As versões 0.0.4 e 0.0.5 passaram a compilação; validação desta versão e teste gráfico com pacote local ainda pendentes.
+
+## 0.0.7 — Construção e ordens
+
+A prévia usa a imagem do edifício quando disponível, mantendo o volume original como fallback. A área retangular corresponde à footprint real e muda de cor conforme as regras existentes, disponibilidade de construtor e ouro. O marcador só aparece após uma ordem aplicada ou enfileirada pelo CommandBus. Movimento, ataque, coleta e reparo têm sinais geométricos distintos e temporários. Adicionado probe de dimensões, cores e aceitação de comandos ao CI. Nenhuma alteração nas regras de combate, custos ou navegação. Validação desta versão pendente.
