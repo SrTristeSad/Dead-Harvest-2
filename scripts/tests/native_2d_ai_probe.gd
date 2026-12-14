@@ -125,6 +125,25 @@ func _ready() -> void:
 		var before_hp: int = human_keep.hp
 		attacker._attack_tick(0.01)
 		_expect(human_keep.hp < before_hp, "AI damages keep")
+	# Reserve surplus soldiers without reducing the required offensive roster.
+	var home: Vector2 = keep.world_position_2d()
+	var reserve = world.spawn_unit_2d(&"pit_reaver", team, home + Vector2(0, 6))
+	var available: Array[Node] = []
+	for fighter in fighters:
+		available.append(fighter)
+	available.append(reserve)
+	var outgoing: Array[Node] = ai._native_wave_attackers(available, [[&"melee", 5]], 1)
+	_expect(outgoing.size() == 5 and not outgoing.has(reserve), "Reserve stays near base without reducing required roster")
+	_expect(float(AI.native_tactics_for(&"sahanar").retreat_hp) > float(AI.native_tactics_for(&"mirgath").retreat_hp), "Faction retreat profiles differ")
+	var wounded = fighters[0]
+	wounded.position = Coords.to_pixels(home + Vector2(-24, 0))
+	wounded.hp = 1
+	wounded.state = Unit.STATE_ATTACK
+	var hp_before: int = wounded.hp
+	_expect(ai._manage_native_retreats() == 1, "Wounded combatant retreats")
+	_expect(wounded.state == Unit.STATE_MOVE and ai._native_is_withdrawing(wounded), "Retreat issues movement and sets exclusion timer")
+	_expect(wounded.move_target.distance_to(home) <= 12.0 and wounded.hp == hp_before, "Retreat heads home without artificial healing")
+	_expect(ai._manage_native_retreats() == 0, "Retreat is not reissued every think tick")
 	_expect(_count_3d(world) == 0, "No 3D nodes created")
 	if failures == 0:
 		print("[PASS] native 2D strategic AI probe")
