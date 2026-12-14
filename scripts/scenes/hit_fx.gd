@@ -7,6 +7,8 @@ class_name HitFx
 ## the player a visible "I just landed a hit" cue. DamageNumberFx carries
 ## the exact damage amount while this spark marks impact location.
 
+const TinySwordsFx := preload("res://scripts/visual/tiny_swords_combat_fx.gd")
+
 const SPARK_DURATION := 0.22
 const SPARK_START_RADIUS := 0.25
 const SPARK_END_RADIUS := 0.95
@@ -16,6 +18,8 @@ const SPARK_COLOR := Color(1.0, 0.96, 0.78)  # warm white
 
 static func spawn(parent: Node, at: Vector3) -> void:
 	if parent == null or not is_instance_valid(parent):
+		return
+	if TinySwordsFx.spawn(parent, at + Vector3(0.0, 0.65, 0.0), &"hit", 0.020):
 		return
 	var fx := MeshInstance3D.new()
 	var torus := TorusMesh.new()

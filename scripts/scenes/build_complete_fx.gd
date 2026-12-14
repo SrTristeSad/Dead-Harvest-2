@@ -3,6 +3,8 @@ class_name BuildCompleteFx
 ## Build-completion visual feedback: a brief team-color flash plus a low
 ## dust ring around the finished footprint. Code-built and self-cleaning.
 
+const TinySwordsFx := preload("res://scripts/visual/tiny_swords_combat_fx.gd")
+
 const DUST_DURATION := 0.58
 const FLASH_DURATION := 0.22
 const DUST_COLOR := Color(0.74, 0.66, 0.50, 0.42)
@@ -10,6 +12,8 @@ const DUST_COLOR := Color(0.74, 0.66, 0.50, 0.42)
 
 static func spawn(parent: Node, at: Vector3, footprint: Vector2, team_color: Color) -> void:
 	if parent == null or not is_instance_valid(parent):
+		return
+	if TinySwordsFx.spawn(parent, at + Vector3(0.0, 0.5, 0.0), &"dust", maxf(maxf(footprint.x, footprint.y) / 56.0, 0.025)):
 		return
 	var base_radius: float = maxf(maxf(footprint.x, footprint.y) * 0.42, 0.75)
 	var end_radius: float = base_radius + 1.15

@@ -60,6 +60,7 @@ var _visual_root: Node3D
 var _visual_materials: Array[StandardMaterial3D] = []
 var _visual_base_colors: Array[Color] = []
 const TinySwordsBuilding = preload("res://scripts/visual/tiny_swords_building.gd")
+const TinySwordsFx := preload("res://scripts/visual/tiny_swords_combat_fx.gd")
 var _tiny_building: Sprite3D = null
 var _mesh: MeshInstance3D
 var _ring: MeshInstance3D
@@ -1114,6 +1115,8 @@ func _register_nav_obstacle() -> void:
 
 func _die(source: Object = null) -> void:
 	dead = true
+	if not _in_fog and not data.is_empty() and is_inside_tree():
+		TinySwordsFx.building_collapse(_effect_parent(), global_position, data.footprint, _tiny_building)
 	# Release the nav grid cells we reserved on placement so units can
 	# walk through the rubble.
 	if NavSystem != null and not data.is_empty():

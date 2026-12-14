@@ -56,3 +56,9 @@ jobs:
           set -euo pipefail
           timeout 120 /tmp/godot/godot --headless --path . --scene res://scenes/tests/rts2d_placement_probe.tscn 2>&1 | tee /tmp/placement.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Failed to load script' /tmp/placement.log; then exit 1; fi
+      - name: Run combat effects isolation probe
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 120 /tmp/godot/godot --headless --path . --scene res://scenes/tests/rts2d_combat_fx_probe.tscn 2>&1 | tee /tmp/combatfx.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Failed to load script' /tmp/combatfx.log; then exit 1; fi

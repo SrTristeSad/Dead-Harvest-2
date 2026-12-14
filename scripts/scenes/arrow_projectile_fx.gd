@@ -10,6 +10,7 @@ class_name ArrowProjectileFx
 
 const HitFxScript: Script = preload("res://scripts/scenes/hit_fx.gd")
 
+const ARROW_PATH := "res://assets/tiny_swords_local/Units/Blue Units/Archer/Arrow.png"
 const FLIGHT_SPEED := 26.0          # m/s — fast enough to read as an arrow
 const MIN_FLIGHT_TIME := 0.10
 const MAX_FLIGHT_TIME := 0.55
@@ -59,6 +60,22 @@ static func spawn(parent: Node, from: Vector3, to: Vector3, fletch_color: Color)
 	fletch.material_override = _flat_material(fc)
 	arrow.add_child(fletch)
 
+	var pixel_arrow: Sprite3D = null
+	if ResourceLoader.exists(ARROW_PATH):
+		var texture: Texture2D = load(ARROW_PATH) as Texture2D
+		if texture != null:
+			pixel_arrow = Sprite3D.new()
+			pixel_arrow.texture = texture
+			pixel_arrow.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+			pixel_arrow.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
+			pixel_arrow.shaded = false
+			pixel_arrow.pixel_size = 0.023
+			pixel_arrow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			arrow.add_child(pixel_arrow)
+			shaft.hide()
+			head.hide()
+			fletch.hide()
+
 	var flight_time: float = clampf(distance / FLIGHT_SPEED, MIN_FLIGHT_TIME, MAX_FLIGHT_TIME)
 	var arc_peak: float = distance * ARC_HEIGHT_PER_METER
 
@@ -75,7 +92,15 @@ static func spawn(parent: Node, from: Vector3, to: Vector3, fletch_color: Color)
 			next.y += sin(ahead * PI) * arc_peak
 			arrow.global_position = pos
 			if next.distance_to(pos) > 0.001:
-				arrow.look_at(next, Vector3.UP)
+				var direction: Vector3 = (next - pos).normalized()
+				if absf(direction.dot(Vector3.UP)) < 0.999:
+					arrow.look_at(next, Vector3.UP)
+				if is_instance_valid(pixel_arrow):
+					var camera: Camera3D = arrow.get_viewport().get_camera_3d()
+					if camera != null:
+						var view_basis: Basis = camera.global_transform.basis.orthonormalized()
+						var angle: float = atan2(direction.dot(view_basis.y), direction.dot(view_basis.x))
+						pixel_arrow.global_transform.basis = view_basis * Basis(Vector3(0, 0, 1), angle)
 	, 0.0, 1.0, flight_time)
 	tween.tween_callback(func() -> void:
 		if is_instance_valid(parent):

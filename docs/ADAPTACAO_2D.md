@@ -7,9 +7,8 @@ A licença permite uso comercial e modificação, mas não redistribuição dos 
 ## Preparação no Windows
 
 1. Clonar este repositório.
-2. Executar IMPORTAR_BASE.bat para importar a revisão upstream fixada.
-3. Na raiz do projeto, executar `py -3 tools/import_tiny_swords.py "C:\caminho\Tiny Swords (Free Pack).zip"`.
-4. Abrir project.godot no Godot 4.6+. Os sprites são locais em assets/tiny_swords_local; o importador configura exclusão local do Git.
+2. Arrastar o ZIP original sobre `PREPARAR_2D.bat` (requer Python 3), ou executar o importador diretamente.
+3. Abrir project.godot no Godot 4.6+. Os sprites são locais em assets/tiny_swords_local; a pasta está excluída do Git. A base já foi importada na main; não executar IMPORTAR_BASE.bat novamente.
 
 ## Inventário
 
@@ -56,3 +55,7 @@ Retratos e ícones locais usam recortes dos sprites originais com cache e filtro
 ## 0.0.7 — Construção e ordens
 
 A prévia usa a imagem do edifício quando disponível, mantendo o volume original como fallback. A área retangular corresponde à footprint real e muda de cor conforme as regras existentes, disponibilidade de construtor e ouro. O marcador só aparece após uma ordem aplicada ou enfileirada pelo CommandBus. Movimento, ataque, coleta e reparo têm sinais geométricos distintos e temporários. Adicionado probe de dimensões, cores e aceitação de comandos ao CI. Nenhuma alteração nas regras de combate, custos ou navegação. Validação desta versão pendente.
+
+## 0.0.8 — Efeitos de combate e destruição
+
+Folhas de partículas reais conferidas no ZIP: Explosion_01 (8 quadros de 192), Explosion_02 (10 de 192), Dust_02 (10 de 64), Fire_03 (12 de 64). Flecha de 64x64 idêntica nas cinco equipes, orientada pelo plano da câmera. Impactos e poeira de conclusão usam o pacote com fallback original. A morte usa queda procedural de um recorte do idle (não há sprites específicos de morte no pacote); o efeito é breve, não possui colisão e é filho do cadáver lógico, preservando o prazo de 45s e a reanimação. Construções com sprite colapsam e exibem explosão/poeira, sem criar obstáculos ou ruínas persistentes. Eventos ocultos pela neblina não criam esses efeitos de morte/destruição. Nenhuma mudança de dano, respawn, navegação ou condição de vitória. Compilação e testes gráficos desta revisão pendentes.

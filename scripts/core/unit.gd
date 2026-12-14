@@ -188,6 +188,7 @@ var _visual_root: Node3D
 static var _unit_model_cache: Dictionary = {}
 const TinySwordsUnit = preload("res://scripts/visual/tiny_swords_unit.gd")
 const TinySwordsHealFx = preload("res://scripts/visual/tiny_swords_heal_fx.gd")
+const TinySwordsFx := preload("res://scripts/visual/tiny_swords_combat_fx.gd")
 var _tiny_sprite: AnimatedSprite3D = null
 var _anim_player: AnimationPlayer = null
 var _anim_names: Dictionary = {}  # logical String -> exposed StringName
@@ -3573,6 +3574,8 @@ func _record_corpse() -> void:
 	corpse.add_to_group("corpses")
 	_effect_parent().add_child(corpse)
 	corpse.global_position = global_position
+	if not _in_fog:
+		TinySwordsFx.corpse_visual(corpse, _tiny_sprite)
 	var tree := get_tree()
 	if tree == null:
 		return
