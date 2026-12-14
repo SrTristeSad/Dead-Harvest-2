@@ -954,6 +954,8 @@ func _native_recon_center(cell: Vector2i) -> Vector2:
 
 
 func _refresh_native_recon() -> void:
+	if not NavSystem.is_ready_for_queries():
+		return
 	var sources: Array[Vector3] = _native_recon_sources()
 	var now: float = GameState.match_time
 	for source in sources:
@@ -1000,7 +1002,10 @@ func _native_wave_destination(attackers: Array[Node], fallback: Node2D) -> Vecto
 	var tactics: Dictionary = native_tactics_for(p.faction_id)
 	var best: Vector2 = fallback.world_position_2d()
 	var score: float = 80.0 * float(tactics.keep_weight) - center.distance_to(best) * 0.45
+	var sources: Array[Vector3] = _native_recon_sources()
 	for point in _recon_objectives:
+		if _native_recon_sees(point, sources):
+			continue
 		var entry: Dictionary = _recon_objectives[point]
 		var age: float = GameState.match_time - float(entry.seen)
 		if age < 0.0 or age > RECON_MEMORY_SECONDS:
