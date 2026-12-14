@@ -59,6 +59,8 @@ var has_rally: bool = false
 var _visual_root: Node3D
 var _visual_materials: Array[StandardMaterial3D] = []
 var _visual_base_colors: Array[Color] = []
+const TinySwordsBuilding = preload("res://scripts/visual/tiny_swords_building.gd")
+var _tiny_building: Sprite3D = null
 var _mesh: MeshInstance3D
 var _ring: MeshInstance3D
 var _hpbar_bg: MeshInstance3D
@@ -200,6 +202,15 @@ func _setup_visuals() -> void:
 	if under_construction:
 		_visual_root.scale.y = 0.001
 
+	_tiny_building = null
+	if DisplayServer.get_name().to_lower() != "headless":
+		var sprite_role: StringName = FactionDB.base_producer_for(building_id)
+		_tiny_building = TinySwordsBuilding.make(sprite_role, team, fp)
+		if _tiny_building != null:
+			_visual_root.add_child(_tiny_building)
+			_apply_construction_look(under_construction or upgrading_producer)
+			return
+
 	var fac: Dictionary = FactionDB.faction_for_team(team)
 	var base_color: Color = fac.color if not fac.is_empty() else Color(0.7, 0.7, 0.7)
 	var stone_color := base_color.darkened(0.24)
@@ -322,6 +333,8 @@ func _faction_asset_profile() -> Dictionary:
 
 
 func _apply_construction_look(active: bool) -> void:
+	if is_instance_valid(_tiny_building):
+		_tiny_building.modulate = Color(0.66, 0.66, 0.66, 1.0) if active else Color.WHITE
 	for i in range(_visual_materials.size()):
 		var mat: StandardMaterial3D = _visual_materials[i]
 		if mat == null:

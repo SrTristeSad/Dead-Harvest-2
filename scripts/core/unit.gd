@@ -186,6 +186,8 @@ var _visual_root: Node3D
 # capsule rig when no .blend exists for this faction/unit. Cache mirrors
 # Building._faction_model_cache.
 static var _unit_model_cache: Dictionary = {}
+const TinySwordsUnit = preload("res://scripts/visual/tiny_swords_unit.gd")
+var _tiny_sprite: AnimatedSprite3D = null
 var _anim_player: AnimationPlayer = null
 var _anim_names: Dictionary = {}  # logical String -> exposed StringName
 var _anim_locked_until: float = 0.0
@@ -373,6 +375,19 @@ func _setup_visuals() -> void:
 	_visual_root.name = "VisualRoot"
 	add_child(_visual_root)
 
+	# Keep unrepresented heroes, cavalry and neutral units on upstream visuals.
+	if not _headless():
+		var role: String = ""
+		match data.archetype:
+			FactionDB.ARCH_BUILDER: role = "pawn"
+			FactionDB.ARCH_MELEE: role = "warrior"
+			FactionDB.ARCH_RANGED: role = "archer"
+		if not bool(data.get("mounted_visual", false)):
+			_tiny_sprite = TinySwordsUnit.make(role, team)
+		if _tiny_sprite != null:
+			_visual_root.add_child(_tiny_sprite)
+			return
+
 	var mounted: bool = data.archetype == FactionDB.ARCH_CAVALRY or bool(data.get("mounted_visual", false))
 	if _setup_model_visual(mounted):
 		return
@@ -453,6 +468,14 @@ static func _headless() -> bool:
 
 
 func _play_model_anim(logical: String, lock_seconds: float = 0.0) -> void:
+	if _tiny_sprite != null:
+		var anim: StringName = StringName(logical)
+		if _tiny_sprite.sprite_frames.has_animation(anim):
+			if _tiny_sprite.animation != anim or not _tiny_sprite.is_playing():
+				_tiny_sprite.play(anim)
+			if lock_seconds > 0.0:
+				_anim_locked_until = GameState.match_time + lock_seconds
+		return
 	# Animations are pure presentation — never burn track processing in
 	# headless runs (probes, soaks at 20x time-scale).
 	if _anim_player == null or not _anim_names.has(logical) or _headless():
@@ -465,6 +488,19 @@ func _play_model_anim(logical: String, lock_seconds: float = 0.0) -> void:
 
 
 func _tick_model_anim() -> void:
+	if _tiny_sprite != null:
+		var camera: Camera3D = get_viewport().get_camera_3d()
+		if camera != null:
+			var facing: Vector3 = global_transform.basis.z
+			var side: float = facing.dot(camera.global_transform.basis.x)
+			if absf(side) > 0.05:
+				_tiny_sprite.flip_h = side < 0.0
+		if GameState.match_time >= _anim_locked_until:
+			if _is_actively_working():
+				_play_model_anim("attack")
+			elif _tiny_sprite.animation != &"attack" or not _tiny_sprite.is_playing():
+				_play_model_anim("walk" if velocity.length() > 0.4 else "idle")
+		return
 	# Presentation only — never touches simulation state.
 	if _anim_player == null or state == STATE_DEAD or _headless():
 		return
@@ -777,7 +813,7 @@ func _tick_work_anim(delta: float) -> void:
 	# _tick_model_anim), so the bob is skipped for them.
 	if _visual_root == null:
 		return
-	if _anim_player != null:
+	if _anim_player != null or _tiny_sprite != null:
 		_visual_root.position.y = 0.0
 		return
 	var working: bool = _is_actively_working()

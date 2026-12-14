@@ -28,6 +28,8 @@ extends Node3D
 @export var bounds_min: Vector2 = Vector2(-60, -60)
 @export var bounds_max: Vector2 = Vector2(60, 60)
 
+@export var sprite_view: bool = true
+
 var _spring: SpringArm3D
 var _cam: Camera3D
 var _zoom: float = 28.0
@@ -46,6 +48,9 @@ func _ready() -> void:
 	_cam = Camera3D.new()
 	_cam.current = true
 	_cam.fov = 55.0
+	if sprite_view:
+		_cam.projection = Camera3D.PROJECTION_ORTHOGONAL
+		_cam.size = _zoom * 1.04
 	_spring.add_child(_cam)
 
 	# Don't collide spring with selection or unit/building layers
@@ -59,6 +64,8 @@ func _process(delta: float) -> void:
 
 
 func _handle_key_rotate(delta: float) -> void:
+	if sprite_view:
+		return
 	var yaw_dir: float = 0.0
 	if Input.is_action_pressed("camera_rotate_left"):
 		yaw_dir += 1.0
@@ -156,7 +163,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				_drag_panning = false
 				Input.set_default_cursor_shape(Input.CURSOR_ARROW)
 	elif event is InputEventMouseMotion:
-		if _rotating:
+		if _rotating and not sprite_view:
 			_yaw -= event.relative.x * rotate_speed
 			rotation.y = _yaw
 		elif _drag_panning:
@@ -192,6 +199,8 @@ func _set_zoom(value: float) -> void:
 	_zoom = clamp(value, min_zoom, max_zoom)
 	if _spring != null:
 		_spring.spring_length = _zoom
+	if is_instance_valid(_cam) and sprite_view:
+		_cam.size = _zoom * 1.04
 
 
 func get_camera() -> Camera3D:
