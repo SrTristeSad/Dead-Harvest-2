@@ -269,7 +269,13 @@ func _ready() -> void:
 				if is_instance_valid(forward_farm):
 					_expect(worker.start_harvest(forward_farm), "Worker begins protected forward harvest")
 					worker._harvest_cargo = 7
+				ai._refresh_native_outpost_losses()
+				_expect(ai._known_outposts.has(forward_at), "Existing outpost recorded for recovery")
 				tower.apply_damage(tower.hp * 2)
+				ai._refresh_native_outpost_losses()
+				_expect(ai._lost_outposts.has(forward_at), "Destroyed tower becomes recovery objective")
+				_expect(not ai._native_recovery_objective(available).is_finite(), "Recovery waits for initial cooldown")
+
 				if is_instance_valid(forward_farm):
 					_expect(not ai._native_harvest_site_safe(forward_farm), "Lost tower blocks new harvest assignments")
 					var evacuation_gold: int = p.gold
@@ -292,6 +298,33 @@ func _ready() -> void:
 				ai._manage_native_garrisons()
 				for guard in guards:
 					_expect(not ai._native_is_guard(guard) and not guard.holding_position, "Destroyed post releases guards")
+				GameState.match_time = float(ai._lost_outposts[forward_at].retry) + 1.0
+				var reclaimers: Array[Node] = []
+				for i in range(fighters.size()):
+					var fighter = fighters[i]
+					fighter.stop()
+					fighter.position = Coords.to_pixels(forward_at + Vector2(5, float(i) - 2.0))
+					reclaimers.append(fighter)
+				_expect(ai._native_recovery_objective(reclaimers).is_equal_approx(forward_at), "Ready formation can retake lost site")
+				var recovery_snapshot: Dictionary = save.capture(world)
+				_expect(save.validate(recovery_snapshot).ok, "Lost outpost record validates")
+				ai._lost_outposts.clear()
+				save.restore_ai(ai, recovery_snapshot)
+				_expect(ai._lost_outposts.has(forward_at), "Lost site restored from save")
+				worker.stop()
+				var occupation = world.spawn_unit_2d(&"thornblade", GameState.human_team, forward_at + Vector2(1, 0))
+				_expect(ai._native_rebuild_site(worker) == null, "Enemy occupation blocks reconstruction")
+				occupation.apply_damage(occupation.hp * 3)
+				_expect(ai._native_rebuild_site(worker) == forward_at, "Cleared supported site is eligible for reconstruction")
+				_expect(ai._try_native_outpost(), "AI orders rebuilding of lost tower")
+				var rebuilt_order: Dictionary = worker.pending_build_order_2d()
+				_expect(rebuilt_order.get("position", Vector2.INF) == forward_at, "Rebuild prioritizes original site")
+				if not rebuilt_order.is_empty():
+					worker.position = Coords.to_pixels(forward_at)
+					worker._build_tick(0.016)
+					ai._refresh_native_outpost_losses()
+					_expect(not ai._lost_outposts.has(forward_at), "Reconstructed tower clears recovery record")
+
 	p.gold = funds
 	_expect(_count_3d(world) == 0, "No 3D nodes created")
 	if failures == 0:
