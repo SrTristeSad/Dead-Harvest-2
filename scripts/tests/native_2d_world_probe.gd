@@ -30,6 +30,15 @@ func _ready() -> void:
 	add_child(native)
 	await get_tree().process_frame
 	_expect(native.terrain is TileMapLayer, "Native tilemap exists")
+	var patches: Node = native.get_node_or_null("GroundPatches")
+	var authored: Array = native.map_data.get("ground", {}).get("patches", [])
+	_expect(patches != null and patches.get_child_count() == authored.size(), "Authored ground patches are restored in native 2D")
+	if patches != null:
+		for patch in patches.get_children():
+			_expect(patch is Polygon2D and patch.z_index == 0, "Ground patch is visual-only geometry")
+			if patch is Polygon2D:
+				_expect(patch.vertex_colors.size() == patch.polygon.size(), "Ground patch has per-vertex border fading")
+
 	_expect(native.camera is Camera2D, "Native camera exists")
 	_expect(_count_3d(native) == 0, "No 3D nodes in native scene")
 	var units: Array = get_tree().get_nodes_in_group("team_%d" % GameState.human_team)
