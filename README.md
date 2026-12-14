@@ -1,5 +1,17 @@
 # Dead-Harvest-2 — RTS 2D
 
+## Estado atual — Alfa 0.1 (teste interno, etapa 49)
+
+A partida de escaramuça utiliza **Godot 2D nativo** por padrão. As oito facções, oito mapas de escaramuça, combate, IA, poderes, economia, construção, recrutamento e salvamento estão disponíveis. O CI da etapa 48 foi aprovado; a compilação desktop e a inspeção visual ainda precisam de validação.
+
+- **Testar agora:** abra `project.godot` no Godot 4.6.2 e pressione F5. Escolha Skirmish e mantenha o motor 2D nativo.
+- **Executável:** consulte [Alpha desktop build](../../actions/workflows/build-alpha.yml). Os artefatos Windows e Linux só ficam disponíveis depois de uma execução bem-sucedida.
+- **Sprites opcionais:** `PREPARAR_2D.bat` importa o ZIP Tiny Swords local. Sem o pacote, há representação procedural.
+- **Guia de testes:** [Alfa 0.1](docs/ALFA_01.md).
+
+As seções abaixo são um histórico da migração, não o estado atual das funcionalidades.
+
+
 Projeto de estratégia em tempo real baseado em [Banners of the Eight](https://github.com/base-games/banners-of-the-eight), revisão `6d8e8b4b3d0f7923a950fa81b7c7c4443dec9b78` (Godot 4.6+, MIT, Copyright 2026 Flakerim Ismani).
 
 Objetivo: preservar a simulação, economia, IA, combate, heróis e facções; adaptar a apresentação para sprites 2D, inicialmente sobre a simulação 3D. O Tiny Swords será integrado separadamente, após conferência da licença e dos arquivos.
