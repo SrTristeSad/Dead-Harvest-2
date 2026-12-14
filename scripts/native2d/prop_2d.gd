@@ -2,6 +2,8 @@ extends StaticBody2D
 ## Native replacement for the initial map's decorative props.
 ## Tree/rock clearance is now represented in the same 2D grid as buildings.
 const Coords := preload("res://scripts/native2d/world_coords.gd")
+var shadow_tint: Color = Color(0.08, 0.13, 0.09, 0.24)
+var shadow_direction: Vector2 = Vector2(0.75, 0.38)
 const ROOT := "res://assets/tiny_swords_local/Terrain/"
 var prop_id: StringName
 var size_multiplier: float = 1.0
@@ -114,8 +116,11 @@ func _process(delta: float) -> void:
 func _draw() -> void:
 	var s: float = Coords.PIXELS_PER_UNIT * size_multiplier
 	if prop_id in [&"tree", &"pine_tree", &"palm_tree", &"dead_tree", &"rock", &"bush", &"cactus"]:
-		draw_set_transform(Vector2(s*0.18, s*0.07), 0.0, Vector2(1.0, 0.36))
-		draw_circle(Vector2.ZERO, s*0.85, Color(0.06, 0.09, 0.08, 0.20))
+		var tall: bool = prop_id in [&"tree", &"pine_tree", &"palm_tree", &"dead_tree", &"cactus"]
+		var length_scale: float = 1.45 if tall else 0.85
+		draw_set_transform(shadow_direction * s * (0.65 if tall else 0.22), shadow_direction.angle(), Vector2(length_scale, 0.42))
+		draw_circle(Vector2.ZERO, s*0.91, Color(shadow_tint, shadow_tint.a * 0.32))
+		draw_circle(Vector2.ZERO, s*0.72, shadow_tint)
 		draw_set_transform(Vector2.ZERO)
 	if _sprite != null:
 		return
@@ -180,6 +185,8 @@ func _draw() -> void:
 			draw_circle(Vector2(-s*0.45,-s*1.65),s*0.65,Color("#426d43"))
 			draw_circle(Vector2(s*0.43,-s*1.75),s*0.62,Color("#4a7947"))
 			draw_circle(Vector2(-s*0.08,-s*2.02),s*0.62,Color("#59874d"))
+			draw_circle(Vector2(-s*0.22,-s*2.18),s*0.24,Color("#759958"))
+			draw_circle(Vector2(s*0.48,-s*1.82),s*0.17,Color("#759958"))
 		&"bush":
 			draw_circle(Vector2(0,-s*0.2),s*0.5,Color("#65914c"))
 		&"rock":
