@@ -25,6 +25,7 @@ func _ready() -> void:
 	_expect(Coords.to_world(Coords.to_pixels(Vector2(-4, 7))).is_equal_approx(Vector2(-4, 7)), "Pixel conversion roundtrip")
 	var packed: PackedScene = load("res://scenes/game_2d.tscn") as PackedScene
 	var native = packed.instantiate()
+	native.enable_ai = false
 	add_child(native)
 	await get_tree().process_frame
 	_expect(native.terrain is TileMapLayer, "Native tilemap exists")

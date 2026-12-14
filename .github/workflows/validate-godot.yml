@@ -83,3 +83,9 @@ jobs:
           set -euo pipefail
           timeout 120 /tmp/godot/godot --headless --path . --scene res://scenes/tests/native_2d_gameplay_probe.tscn 2>&1 | tee /tmp/nativegameplay.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Failed to load script' /tmp/nativegameplay.log; then exit 1; fi
+      - name: Run native 2D strategic AI probe
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 120 /tmp/godot/godot --headless --path . --scene res://scenes/tests/native_2d_ai_probe.tscn 2>&1 | tee /tmp/nativeai.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Failed to load script' /tmp/nativeai.log; then exit 1; fi

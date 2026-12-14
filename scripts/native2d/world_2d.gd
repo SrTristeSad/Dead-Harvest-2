@@ -10,6 +10,10 @@ const CameraBody := preload("res://scripts/native2d/rts_camera_2d.gd")
 const SquadScript := preload("res://scripts/core/squad.gd")
 const MapCatalog := preload("res://scripts/data/map_catalog.gd")
 const DEFAULT_MAP := "res://maps/forest_crossing.json"
+const AIController := preload("res://scripts/ai/ai_controller.gd")
+
+@export var enable_ai: bool = true
+var ai_controller: Node
 
 var actors: Node2D
 var terrain: TileMapLayer
@@ -74,7 +78,30 @@ func build_world(map: Dictionary) -> void:
 	camera.position = Coords.to_pixels(human_start)
 	add_child(camera)
 	_build_overlay()
+	if enable_ai:
+		_build_ai()
 	GameState.match_ended.connect(_on_native_match_ended)
+
+
+func _build_ai() -> void:
+	if is_instance_valid(ai_controller) or MultiplayerState.has_multiplayer_match():
+		return
+	var p = GameState.get_player(GameState.ai_team)
+	if p == null or int(p.kind) != GameState.AI:
+		return
+	var controller = AIController.new()
+	controller.name = "AIController"
+	controller.team = GameState.ai_team
+	controller.native_2d = true
+	controller.native_match_seed = int(map_data.get("seed", 0))
+	controller.difficulty = 1.0
+	controller.difficulty_level = AIController.difficulty_label_from_id(MapSession.selected_ai_difficulty)
+	for keep in p.buildings:
+		if is_instance_valid(keep) and keep.is_keep() and not keep.dead:
+			controller.keep_path = keep.get_path()
+			break
+	add_child(controller)
+	ai_controller = controller
 
 
 func _build_terrain(map: Dictionary, extent: Vector2) -> void:
@@ -168,6 +195,17 @@ func can_place_2d(id: StringName, team: int, at: Vector2, builder: Node = null) 
 			continue
 		var other: Vector2 = building.get_footprint()
 		if rect.intersects(Rect2(building.world_position_2d() - other * 0.5, other)):
+			return false
+	# Planned sites are reserved without charging gold before arrival.
+	for worker in get_tree().get_nodes_in_group("units"):
+		if worker == builder or not is_instance_valid(worker) or not worker.has_method("pending_build_order_2d"):
+			continue
+		var order: Dictionary = worker.pending_build_order_2d()
+		if order.is_empty():
+			continue
+		var other_fp: Vector2 = FactionDB.building(StringName(order.id)).get("footprint", Vector2(2, 2))
+		var other_at: Vector2 = order.position
+		if rect.intersects(Rect2(other_at - other_fp * 0.5, other_fp)):
 			return false
 	# Buildings also cannot be placed on physical tree/rock blockers.
 	for actor in actors.get_children():

@@ -21,3 +21,7 @@ A versão 2.5D foi preservada na branch `backup/rts-2.5d-v0.0.11`. A main agora 
 ### Etapa 2 — ciclo básico de partida
 
 A cena nativa agora inicia o relógio original e permite atacar unidades/edifícios, coletar ouro em fazendas/minas e entregá-lo no castelo, construir, reparar, recrutar e definir destino de tropas. Custos, taxas, filas e atributos vêm do catálogo original; o painel provisório permite emitir comandos sem usar a HUD 3D. O adversário ainda não tem IA estratégica nesta cena. Poderes, heróis avançados, melhorias, pesquisa, efeitos específicos de facção, visão, saves e multiplayer não foram portados. O F5 continua legado. Validação automática da etapa 2 pendente.
+
+### Etapa 3 — adversário estratégico
+
+O AIController original também controla a cena 2D por padrão. Preserva os oito build orders, ondas por tempo/composição, pesos e perfis Easy/Normal/Hard. Usa CommandBus e os mesmos trabalhadores e produtores do jogador. Bônus econômico upstream mantido (3/5/7 ouro por segundo). No 2D, o custo da obra é pago uma única vez; sites pendentes reservados e meta de 2–8 trabalhadores conforme vagas econômicas. Pesquisa, melhorias e poderes ainda indisponíveis. O F5 permanece legado. Teste de integração e partida longa ainda pendentes.

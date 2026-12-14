@@ -5,6 +5,7 @@ var failures: int = 0
 func _ready() -> void:
 	var scene: PackedScene = load("res://scenes/game_2d.tscn")
 	var world = scene.instantiate()
+	world.enable_ai = false
 	add_child(world)
 	await get_tree().process_frame
 	var team: int = GameState.human_team

@@ -270,7 +270,7 @@ func _try_auto_acquire_enemy() -> bool:
 		for actor in get_tree().get_nodes_in_group(group):
 			if not _is_live_actor(actor):
 				continue
-			var distance: float = world_position_2d().distance_to(actor.world_position_2d())
+			var distance: float = maxf(0.0, world_position_2d().distance_to(actor.world_position_2d()) - _building_edge_radius(actor))
 			if distance < best:
 				best = distance
 				nearest = actor
@@ -353,6 +353,12 @@ func _die(source: Object) -> void:
 func can_build_structure(id: StringName) -> bool:
 	# Regrown tree and instant-deploy variants have additional original rules.
 	return not dead and can_build() and id != &"verdant_tree" and FactionDB.placeable_building_ids().has(id)
+
+
+func pending_build_order_2d() -> Dictionary:
+	if state == STATE_BUILD and _build_pending_id != &"" and not is_instance_valid(_build_spawned):
+		return {"id": _build_pending_id, "position": _build_target_pos}
+	return {}
 
 
 func start_build_2d(id: StringName, world_pos: Vector2) -> bool:

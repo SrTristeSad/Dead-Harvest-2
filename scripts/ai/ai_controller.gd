@@ -3,14 +3,16 @@ extends Node
 ##
 ## A scripted opponent. Each tick it tries the next step of a build order;
 ## once core production is up it cycles training and sends periodic waves.
-## No fancy planning — just enough to give the human something to fight.
+## Shared strategic controller for legacy and native 2D matches.
 
 @export var team: int = 2
 @export var difficulty: float = 1.0  # multiplies gold-tickrate handicap
 @export_enum("Easy", "Normal", "Hard") var difficulty_level: String = "Normal"
 @export var keep_path: NodePath
+@export var native_2d: bool = false
+@export var native_match_seed: int = 0
 
-var _keep: Building = null
+var _keep: Node = null
 var _think_timer: float = 0.0
 var _wave_timer: float = 0.0
 var _income_handicap_timer: float = 0.0
@@ -274,14 +276,26 @@ func _ready() -> void:
 	var match_seed: int = 0
 	if has_node("/root/MultiplayerState"):
 		match_seed = int(MultiplayerState.match_seed)
+	if native_2d:
+		match_seed = native_match_seed
 	_rng.seed = hash("%d:%d" % [match_seed, team])
 	if keep_path != NodePath(""):
 		var k := get_node_or_null(keep_path)
-		if k is Building:
+		if _is_ai_building(k):
 			_keep = k
 
 
 func _process(delta: float) -> void:
+	if not native_2d:
+		_tick_strategy(delta)
+
+
+func _physics_process(delta: float) -> void:
+	if native_2d:
+		_tick_strategy(delta)
+
+
+func _tick_strategy(delta: float) -> void:
 	if not GameState.match_active:
 		return
 	_think_timer -= delta
@@ -309,7 +323,7 @@ func _think() -> void:
 		var alive := get_tree().get_nodes_in_group("keep_team_%d" % team)
 		_keep = null
 		for k in alive:
-			if is_instance_valid(k) and not k.dead:
+			if _is_ai_building(k) and not k.dead:
 				_keep = k
 				break
 	if _keep == null:
@@ -348,7 +362,7 @@ func _upgrade_towers() -> void:
 	var p = GameState.get_player(team)
 	if p == null:
 		return
-	var best: Building = null
+	var best: Node = null
 	var best_tier: int = 99
 	for b in p.buildings:
 		if not is_instance_valid(b) or b.dead or b.under_construction:
@@ -382,7 +396,7 @@ func _upgrade_signature_producer() -> void:
 			return
 		if "upgrading_producer" in b and b.upgrading_producer:
 			return
-	var best: Building = null
+	var best: Node = null
 	for b in p.buildings:
 		if not is_instance_valid(b) or b.dead or b.under_construction:
 			continue
@@ -438,9 +452,9 @@ func _dispatch_repairs() -> void:
 	# Dispatch each idle builder to the closest damaged building. One pass —
 	# next tick reassigns if a target finishes or dies.
 	for u in p.units:
-		if not is_instance_valid(u) or not (u is Unit):
+		if not _is_ai_unit(u):
 			continue
-		var unit_node: Unit = u
+		var unit_node: Node = u
 		if not (unit_node.has_method("can_build") and unit_node.can_build()):
 			continue
 		if unit_node.state == Unit.STATE_BUILD or unit_node.state == Unit.STATE_REPAIR or unit_node.state == Unit.STATE_DEAD:
@@ -450,12 +464,15 @@ func _dispatch_repairs() -> void:
 		for b in damaged:
 			if not is_instance_valid(b):
 				continue
-			var d: float = b.global_position.distance_to(unit_node.global_position)
+			var d: float = _planar_position(b).distance_to(_planar_position(unit_node))
 			if d < best_d:
 				best_d = d
 				best = b
 		if best != null and unit_node.has_method("start_repair"):
-			unit_node.start_repair(best)
+			if native_2d:
+				CommandBus.submit_native_2d(&"repair", team, [unit_node], best)
+			else:
+				unit_node.start_repair(best)
 
 
 func _dispatch_harvesters() -> void:
@@ -471,32 +488,34 @@ func _dispatch_harvesters() -> void:
 	if sources.is_empty():
 		return
 	for u in p.units:
-		if not is_instance_valid(u) or not (u is Unit):
+		if not _is_ai_unit(u):
 			continue
-		var unit_node: Unit = u
+		var unit_node: Node = u
 		if not (unit_node.has_method("can_build") and unit_node.can_build()):
 			continue
 		if unit_node.state != Unit.STATE_IDLE:
 			continue
 		var source: Node = _best_harvest_source_for(unit_node, sources)
 		if source != null and unit_node.has_method("start_harvest"):
-			unit_node.start_harvest(source)
+			if native_2d:
+				CommandBus.submit_native_2d(&"harvest", team, [unit_node], source)
+			else:
+				unit_node.start_harvest(source)
 
 
-func _best_harvest_source_for(unit_node: Unit, sources: Array) -> Node:
+func _best_harvest_source_for(unit_node: Node, sources: Array) -> Node:
 	var best: Node = null
 	var best_load: int = 999
 	var best_d: float = INF
 	for source in sources:
 		if not is_instance_valid(source):
 			continue
-		var source_node := source as Node3D
-		if source_node == null:
+		if not _is_ai_building(source):
 			continue
 		if not source.has_method("can_accept_harvester") or not source.can_accept_harvester(unit_node):
 			continue
 		var load: int = int(source.call("active_harvester_count")) if source.has_method("active_harvester_count") else 0
-		var d: float = source_node.global_position.distance_to(unit_node.global_position)
+		var d: float = _planar_position(source).distance_to(_planar_position(unit_node))
 		if load < best_load or (load == best_load and d < best_d):
 			best_load = load
 			best_d = d
@@ -515,7 +534,7 @@ func _train_builder_if_low() -> void:
 		return
 	var builder_count: int = 0
 	for u in p.units:
-		if not is_instance_valid(u) or not (u is Unit):
+		if not _is_ai_unit(u):
 			continue
 		if u.has_method("can_build") and u.can_build():
 			builder_count += 1
@@ -523,16 +542,17 @@ func _train_builder_if_low() -> void:
 	for queued_id in _keep.queue:
 		if FactionDB.normalize_unit_id(queued_id) == builder_id:
 			builder_count += 1
-	if builder_count >= 2:
+	var target_count: int = _native_worker_target(p) if native_2d else 2
+	if builder_count >= target_count:
 		return
 	if _keep.queue.size() >= 3:
 		return
 	var builder_data := FactionDB.unit(builder_id)
 	if builder_data.is_empty():
 		return
-	if not GameState.can_afford(team, FactionDB.unit_train_cost(builder_id)):
+	if not _can_afford_training(FactionDB.unit_train_cost(builder_id)):
 		return
-	_keep.enqueue_unit(builder_id)
+	_enqueue_training(_keep, builder_id)
 
 
 func _builder_unit_id(faction_id: StringName) -> StringName:
@@ -552,47 +572,60 @@ func _try_next_build_step() -> bool:
 		var bid: StringName = step[0]
 		var target: int = step[1]
 		var have: int = p.count_buildings_of(bid)
+		if native_2d:
+			have += _native_pending_count(p, bid)
 		if have >= target:
 			continue
 		var bdata := FactionDB.building(bid)
 		if bdata.is_empty():
 			continue
-		if not GameState.can_afford(team, int(bdata.cost)):
+		if not _can_afford_training(int(bdata.cost)):
 			return false  # waiting on gold; don't skip ahead
-		var builder: Unit = _find_idle_builder()
+		var builder: Node = _find_idle_builder()
 		if builder == null:
 			return false  # no idle builder; wait for one to free up or be trained
-		_place_ai_building(bid, builder)
-		return true
+		return _place_ai_building(bid, builder)
 	return false
 
 
-func _place_ai_building(bid: StringName, builder: Unit) -> void:
-	if _keep == null or builder == null:
-		return
+func _place_ai_building(bid: StringName, builder: Node) -> bool:
+	if _keep == null or not _is_ai_unit(builder):
+		return false
 	var bdata := FactionDB.building(bid)
 	if bdata.is_empty():
-		return
+		return false
+	if native_2d:
+		var pos: Variant = _find_native_site(bid, builder)
+		if pos == null:
+			return false
+		var at: Vector2 = pos
+		# Native construction is charged by the worker on arrival, not twice.
+		var result: Dictionary = CommandBus.submit_native_2d(&"build_structure", team, [builder], null, at, {"building_id": String(bid)})
+		return bool(result.get("ok", false)) and int(result.get("applied", 0)) > 0
 	if not GameState.spend(team, int(bdata.cost)):
-		return
+		return false
 	var pos := _find_free_spot(bdata.footprint)
 	builder.start_build(bid, pos)
+	return true
 
 
-func _find_idle_builder() -> Unit:
+func _find_idle_builder() -> Node:
 	var p = GameState.get_player(team)
 	if p == null:
 		return null
-	for u in p.units:
-		if not is_instance_valid(u) or not (u is Unit):
+	var fallback: Node = null
+	for worker in p.units:
+		if not _is_ai_unit(worker) or not worker.can_build():
 			continue
-		var unit_node: Unit = u
-		if not (unit_node.has_method("can_build") and unit_node.can_build()):
+		if worker.state in [Unit.STATE_BUILD, Unit.STATE_DEAD]:
 			continue
-		if unit_node.state == Unit.STATE_BUILD or unit_node.state == Unit.STATE_DEAD:
-			continue
-		return unit_node
-	return null
+		if not native_2d or worker.state == Unit.STATE_IDLE:
+			return worker
+		if worker.state == Unit.STATE_MOVE and (fallback == null or fallback.state == Unit.STATE_HARVEST):
+			fallback = worker
+		elif worker.state == Unit.STATE_HARVEST and fallback == null:
+			fallback = worker
+	return fallback
 
 
 func _find_free_spot(footprint: Vector2) -> Vector3:
@@ -643,7 +676,8 @@ func _train_from_producers() -> void:
 		if unlocked.is_empty():
 			continue
 		var pick: StringName = _pick_weighted_unit(unlocked)
-		b.enqueue_unit(pick)
+		if not native_2d or _can_afford_training(FactionDB.unit_train_cost(pick)):
+			_enqueue_training(b, pick)
 
 
 func _pick_weighted_unit(unit_ids: Array[StringName]) -> StringName:
@@ -701,19 +735,26 @@ func _train_hero_if_possible() -> void:
 		if not FactionDB.unit_unlocked(team, hid):
 			continue
 		var train_cost: int = FactionDB.unit_train_cost(hid)
-		if not GameState.can_afford(team, train_cost):
+		if not _can_afford_training(train_cost):
 			continue
 		if train_cost > pick_cost:
 			pick = hid
 			pick_cost = train_cost
 	if pick != &"":
-		_keep.enqueue_unit(pick)
+		_enqueue_training(_keep, pick)
 
 
 func _maybe_send_wave() -> void:
-	var target := _human_keep_position()
-	if target == Vector3.ZERO:
-		return
+	var native_target: Node2D
+	var target := Vector3.ZERO
+	if native_2d:
+		native_target = _human_native_keep()
+		if native_target == null:
+			return
+	else:
+		target = _human_keep_position()
+		if target == Vector3.ZERO:
+			return
 	var p = GameState.get_player(team)
 	if p == null or p.units.is_empty():
 		return
@@ -730,7 +771,9 @@ func _maybe_send_wave() -> void:
 	# Check if our army roughly meets the wave target. Count idle units we own.
 	var idle_by_arch: Dictionary = {}
 	for u in p.units:
-		if not is_instance_valid(u) or u.state == Unit.STATE_DEAD:
+		if not _is_ai_unit(u) or u.state == Unit.STATE_DEAD:
+			continue
+		if native_2d and u.state not in [Unit.STATE_IDLE, Unit.STATE_MOVE]:
 			continue
 		var udata: Dictionary = FactionDB.unit(u.unit_id)
 		if udata.is_empty():
@@ -753,11 +796,17 @@ func _maybe_send_wave() -> void:
 	# Send all attackers at the human keep. Skip non-combat units (builders)
 	# so they don't suicide-march into the human base.
 	for u in p.units:
-		if not (is_instance_valid(u) and u.has_method("attack_move_to")):
+		if not _is_ai_unit(u) or u.state == Unit.STATE_DEAD:
+			continue
+		if u.has_method("can_build") and u.can_build():
 			continue
 		if u.has_method("can_attack") and not u.can_attack():
 			continue
-		u.attack_move_to(target)
+		if native_2d:
+			if u.state in [Unit.STATE_IDLE, Unit.STATE_MOVE]:
+				CommandBus.submit_native_2d(&"attack_move", team, [u], null, native_target.world_position_2d())
+		elif u.has_method("attack_move_to"):
+			u.attack_move_to(target)
 
 
 func _human_keep_position() -> Vector3:
@@ -786,3 +835,106 @@ func _difficulty_headroom_multiplier(kind: StringName) -> float:
 	var normal_profile: Dictionary = DIFFICULTY_PROFILES[DIFFICULTY_NORMAL]
 	var key: String = "%s_headroom_mult" % String(kind)
 	return float(profile.get(key, normal_profile.get(key, 1.25)))
+
+
+# --- Native coordinate and command adapter ---
+func _is_ai_unit(actor: Variant) -> bool:
+	if not is_instance_valid(actor):
+		return false
+	if native_2d:
+		return actor is Node2D and actor.has_method("is_native_rts_unit") and int(actor.team) == team
+	return actor is Unit
+
+
+func _is_ai_building(actor: Variant) -> bool:
+	if not is_instance_valid(actor):
+		return false
+	if native_2d:
+		return actor is Node2D and actor.has_method("get_building_id") and int(actor.team) == team
+	return actor is Building
+
+
+func _planar_position(actor: Node) -> Vector2:
+	if native_2d:
+		return actor.world_position_2d()
+	var at: Vector3 = actor.global_position
+	return Vector2(at.x, at.z)
+
+
+func _enqueue_training(building: Node, id: StringName) -> bool:
+	if native_2d:
+		var result: Dictionary = CommandBus.submit_native_2d(&"train_unit", team, [], building, Vector2.ZERO, {"unit_id": String(id)})
+		return bool(result.get("ok", false)) and int(result.get("applied", 0)) > 0
+	return building.enqueue_unit(id)
+
+
+func _native_worker_target(player: Object) -> int:
+	var slots: int = 0
+	for building in player.buildings:
+		if is_instance_valid(building) and not building.dead and building.is_harvest_source():
+			slots += building.harvest_worker_capacity()
+	# Original minimum two; one spare builder as economy grows.
+	return clampi(slots + 1, 2, 8)
+
+
+func _native_pending_count(player: Object, id: StringName) -> int:
+	var count: int = 0
+	for worker in player.units:
+		if _is_ai_unit(worker) and worker.has_method("pending_build_order_2d"):
+			var order: Dictionary = worker.pending_build_order_2d()
+			if not order.is_empty() and StringName(order.id) == id:
+				count += 1
+	return count
+
+
+func _native_pending_cost() -> int:
+	var p = GameState.get_player(team)
+	if p == null:
+		return 0
+	var total: int = 0
+	for worker in p.units:
+		if _is_ai_unit(worker) and worker.has_method("pending_build_order_2d"):
+			var order: Dictionary = worker.pending_build_order_2d()
+			if not order.is_empty():
+				total += int(FactionDB.building(StringName(order.id)).get("cost", 0))
+	return total
+
+
+func _can_afford_training(cost: int) -> bool:
+	return GameState.can_afford(team, cost + (_native_pending_cost() if native_2d else 0))
+
+
+func _find_native_site(id: StringName, builder: Node) -> Variant:
+	var world: Node = get_tree().get_first_node_in_group("native_rts_world")
+	if world == null or not is_instance_valid(_keep):
+		return null
+	var origin: Vector2 = _keep.world_position_2d()
+	var fp: Vector2 = FactionDB.building(id).get("footprint", Vector2(2, 2))
+	for r in range(8, 32, 4):
+		for angle in range(0, 360, 25):
+			var rad: float = deg_to_rad(float(angle))
+			var at: Vector2 = origin + Vector2(cos(rad), sin(rad)) * float(r)
+			if not world.can_place_2d(id, team, at, builder):
+				continue
+			var expanded := Rect2(at - fp * 0.5, fp).grow(1.0)
+			var clear: bool = true
+			for other in get_tree().get_nodes_in_group("buildings"):
+				if not is_instance_valid(other) or not other is Node2D or other.dead:
+					continue
+				var other_fp: Vector2 = other.get_footprint()
+				if expanded.intersects(Rect2(other.world_position_2d() - other_fp * 0.5, other_fp)):
+					clear = false
+					break
+			if not clear:
+				continue
+			var path: Array[Vector2] = NavSystem.find_path_2d(builder.world_position_2d(), at)
+			if not path.is_empty() and path[-1].distance_to(at) <= 1.0:
+				return at
+	return null
+
+
+func _human_native_keep() -> Node2D:
+	for keep in get_tree().get_nodes_in_group("keep_team_%d" % GameState.human_team):
+		if is_instance_valid(keep) and keep is Node2D and not keep.dead:
+			return keep
+	return null

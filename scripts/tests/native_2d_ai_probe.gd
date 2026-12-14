@@ -1,0 +1,115 @@
+extends Node
+const AI := preload("res://scripts/ai/ai_controller.gd")
+const Coords := preload("res://scripts/native2d/world_coords.gd")
+var failures: int = 0
+
+func _ready() -> void:
+	var packed: PackedScene = load("res://scenes/game_2d.tscn")
+	var world = packed.instantiate()
+	add_child(world)
+	var ai = world.ai_controller
+	_expect(ai != null and ai.native_2d, "Native scene attaches original AI")
+	if ai == null:
+		get_tree().quit(1)
+		return
+	ai.set_process(false)
+	ai.set_physics_process(false)
+	var team: int = GameState.ai_team
+	var p = GameState.get_player(team)
+	_expect(p != null and p.kind == GameState.AI and p.faction_id == &"mirgath", "Original enemy faction")
+	_expect(ai._difficulty_id() == MapSession.selected_ai_difficulty, "Difficulty wired")
+	_expect(AI.gold_handicap_per_second_for_difficulty(&"easy") == 3 and AI.gold_handicap_per_second_for_difficulty(&"normal") == 5 and AI.gold_handicap_per_second_for_difficulty(&"hard") == 7, "Original gold profiles")
+	var keep: Node = ai._keep
+	var worker: Node
+	var farm: Node
+	for actor in p.units:
+		if actor.can_build():
+			worker = actor
+			break
+	for building in p.buildings:
+		if building.is_harvest_source():
+			farm = building
+			break
+	_expect(keep != null and worker != null and farm != null, "AI initial actors")
+	if keep == null or worker == null or farm == null:
+		get_tree().quit(1)
+		return
+	var gold: int = p.gold
+	ai._train_builder_if_low()
+	_expect(keep.queue.size() == 1 and p.gold == gold - FactionDB.unit_train_cost(&"drudge"), "AI buys builder")
+	gold = p.gold
+	_expect(ai._try_next_build_step(), "AI advances Mirgath order")
+	var order: Dictionary = worker.pending_build_order_2d()
+	_expect(StringName(order.get("id", "")) == &"barracks" and p.gold == gold, "Barracks order defers cost")
+	if order.is_empty():
+		get_tree().quit(1)
+		return
+	var at: Vector2 = order.position
+	_expect(ai._native_pending_count(p, &"barracks") == 1, "Pending order counted")
+	_expect(not world.can_place_2d(&"barracks", team, at), "Pending site reserved")
+	worker.global_position = Coords.to_pixels(at + Vector2(0, 2.9))
+	worker._build_tick(0.01)
+	_expect(p.gold == gold - int(FactionDB.building(&"barracks").cost), "Construction paid once")
+	var barracks: Node
+	for building in p.buildings:
+		if building.building_id == &"barracks":
+			barracks = building
+			break
+	_expect(barracks != null, "AI spawned native barracks")
+	if barracks == null:
+		get_tree().quit(1)
+		return
+	barracks._construction_tick(float(barracks.data.build_time))
+	worker._build_tick(0.01)
+	ai._dispatch_harvesters()
+	_expect(worker.state == Unit.STATE_HARVEST and farm.active_harvester_count() == 1, "Worker assigned to economy")
+	gold = p.gold
+	worker.global_position = farm.global_position + Coords.to_pixels(Vector2(0, 2.6))
+	worker._harvest_tick(20.0 / farm.harvest_gold_per_second())
+	worker.global_position = keep.global_position + Coords.to_pixels(Vector2(0, 4))
+	worker._harvest_tick(0.1)
+	_expect(p.gold == gold + 20, "Real worker deposits gold")
+	worker.stop()
+	# Extra fixture funding only; troops are paid through the actual queue.
+	GameState.add_gold(team, 500)
+	for i in range(5):
+		var before: int = p.gold
+		ai._train_from_producers()
+		_expect(not barracks.queue.is_empty() and p.gold < before, "AI purchases troop")
+		if not barracks.queue.is_empty():
+			barracks._producer_tick(barracks.current_train_left)
+	var fighters: Array = p.units.filter(func(actor): return actor.can_attack() and actor.get_archetype() == &"melee")
+	_expect(fighters.size() == 5, "Five trained Mirgath melee units")
+	GameState.match_time = 119.0
+	ai._maybe_send_wave()
+	for fighter in fighters:
+		_expect(fighter.state != Unit.STATE_ATTACK_MOVE, "No early wave")
+	GameState.match_time = 120.0
+	ai._maybe_send_wave()
+	for fighter in fighters:
+		_expect(fighter.state == Unit.STATE_ATTACK_MOVE, "First wave issues combat orders")
+	_expect(worker.state != Unit.STATE_ATTACK_MOVE, "Worker excluded from wave")
+	var human_keep: Node2D = ai._human_native_keep()
+	if not fighters.is_empty() and human_keep != null:
+		var attacker = fighters[0]
+		attacker.global_position = human_keep.global_position + Coords.to_pixels(Vector2(0, 4))
+		attacker._physics_process(0.01)
+		_expect(attacker.state == Unit.STATE_ATTACK, "Attack move acquires keep perimeter")
+		var before_hp: int = human_keep.hp
+		attacker._attack_tick(0.01)
+		_expect(human_keep.hp < before_hp, "AI damages keep")
+	_expect(_count_3d(world) == 0, "No 3D nodes created")
+	if failures == 0:
+		print("[PASS] native 2D strategic AI probe")
+	get_tree().quit(0 if failures == 0 else 1)
+
+func _count_3d(root: Node) -> int:
+	var count: int = 1 if root is Node3D else 0
+	for child in root.get_children():
+		count += _count_3d(child)
+	return count
+
+func _expect(ok: bool, message: String) -> void:
+	if not ok:
+		push_error(message)
+		failures += 1

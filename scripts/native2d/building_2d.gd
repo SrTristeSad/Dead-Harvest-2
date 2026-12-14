@@ -280,6 +280,11 @@ func assign_harvester(worker: Node) -> bool:
 		_assigned_harvesters.append(worker)
 	return true
 
+func active_harvester_count() -> int:
+	_prune_harvesters()
+	return _assigned_harvesters.size()
+
+
 func unassign_harvester(worker: Node) -> void:
 	_assigned_harvesters.erase(worker)
 
