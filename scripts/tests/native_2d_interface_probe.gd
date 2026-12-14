@@ -131,10 +131,24 @@ func _run() -> void:
 	var denied: Dictionary = CommandBus.submit_native_2d(&"move", team, troop, null, destination)
 	_expect(not bool(denied.get("ok", false)), "Fully blocked formation rejects group move")
 	NavSystem.release_area_2d("formation-full-block-test")
+	# Explicit speeds make the pace test independent of roster balance.
+	for unit in troop:
+		unit.data = unit.data.duplicate(true)
+	builder.data["move_speed"] = 1.0
+	ranged.data["move_speed"] = 3.0
+	melee.data["move_speed"] = 5.0
 	var order: Dictionary = CommandBus.submit_native_2d(&"attack_move", team, troop, null, destination)
 	_expect(int(order.get("applied", 0)) == 3, "Group attack-move dispatches through CommandBus")
+	var slow_speed: float = minf(builder.get_effective_move_speed(), minf(ranged.get_effective_move_speed(), melee.get_effective_move_speed()))
 	for unit in troop:
 		_expect(unit.state == UnitBody.STATE_ATTACK_MOVE, "Group unit retains attack-move behavior")
+		_expect(is_equal_approx(unit.march_move_speed_2d(), slow_speed), "Moving group shares the slowest active pace")
+	builder.stop()
+	var remaining_speed: float = minf(ranged.get_effective_move_speed(), melee.get_effective_move_speed())
+	_expect(is_equal_approx(melee.march_move_speed_2d(), remaining_speed), "Stopped member no longer limits the march")
+	melee.move_to_2d(destination)
+	_expect(is_equal_approx(melee.march_move_speed_2d(), melee.get_effective_move_speed()), "Individual order releases shared march pace")
+	for unit in troop:
 		unit.stop()
 		unit.queue_free()
 
