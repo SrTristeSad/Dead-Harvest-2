@@ -6,6 +6,7 @@ on:
     paths:
       - '.github/workflows/build-alpha.yml'
       - 'export_presets.cfg'
+      - 'scripts/tests/native_2d_menu_probe.gd'
 permissions:
   contents: read
 concurrency:
