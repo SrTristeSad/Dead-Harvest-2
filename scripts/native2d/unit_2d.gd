@@ -471,7 +471,7 @@ func _perform_attack() -> void:
 	var visual_world: Node = get_tree().get_first_node_in_group("native_rts_world")
 	if visual_world != null:
 		var ranged: bool = float(data.get("attack_range", 0.0)) >= 4.0
-		var effect_color: Color = Color(String(data.get("color", "#e5d1a4"))).lightened(0.25) if ranged else Color("#f7e5bd")
+		var effect_color: Color = _visual_unit_color().lightened(0.25) if ranged else Color("#f7e5bd")
 		visual_world.spawn_combat_fx_2d(self, victim, ranged, effect_color)
 	_apply_direct_damage(victim, damage, maxf(_attack_pierce_ratio(), _vela_pierce_ratio()))
 	if unit_id == &"jarl_thane" and _is_live_actor(victim) and victim.has_method("knockback_2d"):
@@ -783,6 +783,15 @@ func set_selected(value: bool) -> void:
 	queue_redraw()
 
 
+func _visual_unit_color() -> Color:
+	var raw: Variant = data.get("color", "#ada18b")
+	if raw is Color:
+		return raw
+	if raw is String or raw is StringName:
+		return Color.from_string(str(raw), Color("#ada18b"))
+	return Color("#ada18b")
+
+
 func _draw() -> void:
 	var radius: float = body_radius_2d() * Coords.PIXELS_PER_UNIT
 	var tint: Color = Color("#4e9de3") if team == GameState.human_team else Color("#da6258")
@@ -795,7 +804,7 @@ func _draw() -> void:
 		draw_rect(Rect2(-radius * 0.22, -radius * 1.3, radius * 0.44, radius * 1.3), Color("#805b39"))
 		draw_circle(Vector2(-radius * 0.32, -radius * 1.15), radius * 0.6, Color("#668e44"))
 	elif _sprite == null:
-		var uniform := Color(String(data.get("color", "#ada18b")))
+		var uniform := _visual_unit_color()
 		draw_circle(Vector2(0, -radius), radius, uniform)
 		draw_circle(Vector2(0, -radius * 1.55), radius * 0.38, tint)
 		if float(data.get("attack_range", 0.0)) >= 4.0:
