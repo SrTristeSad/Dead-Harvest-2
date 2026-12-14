@@ -7,6 +7,32 @@ var astar: AStarGrid2D
 var revision: int = 0
 var _owners: Dictionary = {}
 var _counts: Dictionary = {}
+const ROUTE_CACHE_LIMIT: int = 512
+var _route_cache: Dictionary = {}
+var _route_order: Array[Vector4i] = []
+var _route_revision: int = -1
+var _path_queries: int = 0
+var _path_cache_hits: int = 0
+var _direct_routes: int = 0
+var _astar_searches: int = 0
+
+
+func path_stats() -> Dictionary:
+	return {"queries": _path_queries, "cache_hits": _path_cache_hits, "direct_routes": _direct_routes, "astar_searches": _astar_searches, "cached_routes": _route_cache.size()}
+
+
+func _reset_route_cache() -> void:
+	_route_cache.clear()
+	_route_order.clear()
+	_route_revision = revision
+
+
+func _store_route(key: Vector4i, route: Array[Vector2]) -> void:
+	if _route_order.size() >= ROUTE_CACHE_LIMIT:
+		_route_cache.erase(_route_order.pop_front())
+	_route_order.append(key)
+	_route_cache[key] = route
+
 
 
 func build_grid(half_x: float, half_y: float) -> void:
@@ -22,6 +48,11 @@ func build_grid(half_x: float, half_y: float) -> void:
 	_owners.clear()
 	_counts.clear()
 	revision += 1
+	_reset_route_cache()
+	_path_queries = 0
+	_path_cache_hits = 0
+	_direct_routes = 0
+	_astar_searches = 0
 
 
 func is_ready() -> bool:
@@ -121,34 +152,60 @@ func _nearest_walkable(pos: Vector2) -> Variant:
 
 func find_path(from: Vector2, to: Vector2) -> Array[Vector2]:
 	var out: Array[Vector2] = []
-	if not is_ready():
+	if not is_ready() or not from.is_finite() or not to.is_finite():
 		return out
+	_path_queries += 1
+	if _route_revision != revision:
+		_reset_route_cache()
 	var first: Variant = _nearest_walkable(from)
 	var last: Variant = _nearest_walkable(to)
 	if first == null or last == null:
 		return out
 	var start_cell: Vector2i = first
 	var end_cell: Vector2i = last
-	var ids: Array[Vector2i] = astar.get_id_path(start_cell, end_cell)
-	if ids.is_empty():
+	var key := Vector4i(start_cell.x, start_cell.y, end_cell.x, end_cell.y)
+	if _route_cache.has(key):
+		_path_cache_hits += 1
+		out.assign(_route_cache[key])
+	else:
+		var start_at: Vector2 = cell_to_world(start_cell)
+		var end_at: Vector2 = cell_to_world(end_cell)
+		if start_cell == end_cell:
+			out.append(start_at)
+			_direct_routes += 1
+		elif has_line_of_sight(start_at, end_at):
+			out.append(start_at)
+			out.append(end_at)
+			_direct_routes += 1
+		else:
+			_astar_searches += 1
+			var ids: Array[Vector2i] = astar.get_id_path(start_cell, end_cell)
+			for cell in ids:
+				out.append(cell_to_world(cell))
+			out = _smooth_path(out)
+		# Store a separate array: exact click tails must not mutate the cache.
+		_store_route(key, out.duplicate())
+	if out.is_empty():
 		return out
-	for cell in ids:
-		out.append(cell_to_world(cell))
-	# Preserve exact clicks only if the destination isn't solid or outside.
-	# The upstream unconditional tail could route a unit into a building.
+	# Preserve exact clicks, never append a blocked or out-of-bounds target.
 	if is_cell_walkable(world_to_cell(to)) and out[-1].distance_to(to) > 0.01:
-		out.append(to)
-	return _smooth_path(out)
+		if out.size() >= 2 and has_line_of_sight(out[-2], to):
+			out[-1] = to
+		else:
+			out.append(to)
+	return out
 
 
 func _smooth_path(path: Array[Vector2]) -> Array[Vector2]:
-	var points: Array[Vector2] = path.duplicate()
-	var i: int = 0
-	while i < points.size() - 2:
-		if has_line_of_sight(points[i], points[i + 2]):
-			points.remove_at(i + 1)
-		else:
-			i += 1
+	# Same greedy lookahead as the previous remove_at loop, but without
+	# repeatedly shifting the remaining elements.
+	if path.size() <= 2:
+		return path.duplicate()
+	var points: Array[Vector2] = [path[0]]
+	for i in range(1, path.size() - 1):
+		if not has_line_of_sight(points[-1], path[i + 1]):
+			points.append(path[i])
+	points.append(path[-1])
 	return points
 
 
