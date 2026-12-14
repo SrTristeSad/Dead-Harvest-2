@@ -305,6 +305,25 @@ func _run() -> void:
 	world._add_ground_feature_2d(feature_layer, Vector2.ZERO, 0.2, Vector2(100, 400), &"river")
 	_expect(feature_layer.get_child_count() == 1 and NavSystem.get_revision() == nav_before, "Ground feature is cosmetic")
 	feature_layer.free()
+	# Facing and directional animation selection are presentation-only.
+	_expect(UnitBody.directional_attack_2d(Vector2.RIGHT) == &"attack" and UnitBody.directional_attack_2d(Vector2.LEFT) == &"attack", "Horizontal attack uses shared frames")
+	_expect(UnitBody.directional_attack_2d(Vector2.UP) == &"attack_up" and UnitBody.directional_attack_2d(Vector2.DOWN) == &"attack_down", "Vertical lancer attacks use directional frames")
+	_expect(UnitBody.directional_attack_2d(Vector2(-1,-1)) == &"attack_up_right" and UnitBody.directional_attack_2d(Vector2(1,1)) == &"attack_down_right", "Diagonal attacks use directional frames")
+	var rider = world.spawn_unit_2d(&"tusker_rider", team, Vector2(42, 44))
+	_expect(is_instance_valid(rider._sprite), "Original mounted frames available independently of optional pack")
+	if is_instance_valid(rider._sprite):
+		rider._face_2d(rider.world_position_2d() + Vector2.LEFT)
+		_expect(rider._sprite.flip_h, "Facing left flips mounted sprite")
+		rider._face_2d(rider.world_position_2d() + Vector2.RIGHT)
+		_expect(not rider._sprite.flip_h, "Facing right restores mounted sprite")
+		rider._sprite.play(&"walk")
+		rider._sprite.frame = 2
+		var visible_frame: Texture2D = rider._sprite.sprite_frames.get_frame_texture(&"walk", 2)
+		var fallen = preload("res://scripts/native2d/corpse_2d.gd").new()
+		fallen.setup(rider, rider._sprite)
+		_expect(fallen.get_child_count() == 1 and fallen.get_child(0).texture == visible_frame, "Corpse preserves last animation frame")
+		_expect(fallen.available(), "Cosmetic fall does not delay corpse availability")
+		fallen.free()
 	_expect(_count_3d(world) == 0, "UI and spatial index add no 3D nodes")
 	if failures == 0:
 		print("[PASS] native 2D minimap, HUD and spatial index probe")
