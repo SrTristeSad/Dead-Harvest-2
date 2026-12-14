@@ -937,7 +937,7 @@ func _make_sprite() -> void:
 	if role not in ["mounted", "mounted_archer"]:
 		_sprite.material = FactionPalette.material_for(get_faction_id(), team)
 	_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	_sprite.scale = Vector2.ONE * pixel_scale * (1.12 if hero else 1.0)
+	_sprite.scale = UnitArt.silhouette_scale_2d(get_archetype(), int(data.get("hp", 0)), role) * pixel_scale * (1.12 if hero else 1.0)
 	_sprite.offset.y = feet_offset
 	add_child(_sprite)
 	_sprite.play(&"idle")
@@ -964,7 +964,7 @@ func _play_animation(animation: StringName) -> void:
 	if _sprite == null:
 		return
 	var chosen: StringName = animation
-	if animation == &"attack" and String(_sprite.get_meta("role", "")) == "lancer":
+	if animation == &"attack":
 		var directional: StringName = directional_attack_2d(_facing_2d)
 		if _sprite.sprite_frames.has_animation(directional):
 			chosen = directional
