@@ -27,6 +27,7 @@ func setup(dead_unit: Node2D, source: AnimatedSprite2D) -> void:
 				var fallen := Sprite2D.new()
 				fallen.name = "FallenUnit"
 				fallen.texture = tex
+				fallen.material = source.material
 				fallen.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 				fallen.scale = source.scale
 				fallen.flip_h = source.flip_h
