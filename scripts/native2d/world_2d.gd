@@ -172,6 +172,19 @@ func spawn_unit_2d(id: StringName, team: int, at: Vector2, squad_id: StringName 
 	return unit
 
 
+func schedule_husk_rebirth_2d(team: int, at: Vector2, delay: float, hp_ratio: float) -> void:
+	# Timer owned by the current world's tree; callback checks the match
+	# and never refers to the freed original unit.
+	get_tree().create_timer(delay, false, true).timeout.connect(func() -> void:
+		if not is_inside_tree() or not GameState.native_2d_match or not GameState.match_active:
+			return
+		var husk: Node2D = spawn_unit_2d(&"husk_bearer", team, at)
+		if is_instance_valid(husk):
+			husk.set_meta("husk_rebirthed", true)
+			husk.hp = maxi(1, roundi(float(husk.max_hp) * hp_ratio))
+	)
+
+
 func can_place_2d(id: StringName, team: int, at: Vector2, builder: Node = null) -> bool:
 	var spec: Dictionary = FactionDB.building(id)
 	if spec.is_empty() or not FactionDB.placeable_building_ids().has(id) or id == &"verdant_tree":

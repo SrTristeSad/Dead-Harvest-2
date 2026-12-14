@@ -3,6 +3,8 @@ const Tech := preload("res://scripts/native2d/research_support.gd")
 var failures: int = 0
 
 func _ready() -> void:
+	# Forest Crossing defaults to Verdant; this probe tests Dardanor techs.
+	MapSession.select_factions(&"dardanor", &"mirgath")
 	var packed: PackedScene = load("res://scenes/game_2d.tscn")
 	var world = packed.instantiate()
 	world.enable_ai = false
@@ -54,7 +56,7 @@ func _ready() -> void:
 			total += 1
 			if Tech.supported(spec.id):
 				supported += 1
-	_expect(total == 42 and supported == 28, "Research support gate covers actual catalog")
+	_expect(total == 42 and supported == 38, "Research support gate covers actual catalog")
 	_expect(_count_3d(world) == 0, "No 3D nodes")
 	if failures == 0:
 		print("[PASS] native 2D upgrades and research probe")

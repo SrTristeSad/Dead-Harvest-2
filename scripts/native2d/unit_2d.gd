@@ -61,6 +61,36 @@ var _applied_techs: Dictionary = {}
 var _charge_first_hit_used: bool = false
 var _dodge_first_attack_used: bool = false
 const NativeTech := preload("res://scripts/native2d/research_support.gd")
+const PACK_BONUS_RADIUS := 4.0
+const PACK_BONUS_PER_ALLY := 0.10
+const PACK_BONUS_MAX_STACKS := 5
+const SUNWARD_TEMPLAR_ASHEN_MULT := 1.5
+const SKULLPAINT_FRENZY_ATTACK_SPEED_MULT := 1.5
+const BONE_REAVER_SPLIT_COUNT := 2
+const BRASSGUARD_SPLASH_RADIUS := 3.0
+const BRASSGUARD_SPLASH_FALLOFF := 0.5
+const ALPHA_PACK_BONUS_RADIUS := 8.0
+const ALPHA_PACK_BONUS_MAX_STACKS := 8
+const ALPHA_PACK_BONUS_MAX_MULT := 0.75
+const THORNBLADE_BLEED_DPS := 4.0
+const HOUNDAR_BLEED_DPS := 5.0
+const BLEED_DURATION := 3.0
+const SKULLPAINT_FRENZY_BASE_DURATION := 8.0
+const PIT_REAVER_CLEAVE_RADIUS := 1.0
+const PIT_REAVER_CLEAVE_EXTRA_TARGETS := 1
+const AXE_CASTER_SPLASH_RADIUS := 2.5
+const PYRE_LOBBER_AOE_RADIUS := 4.0
+const PYRE_LOBBER_BURN_DPS := 10.0
+const PYRE_LOBBER_BURN_DURATION := 3.0
+const STEAM_WALKER_KILL_SPLASH_RADIUS := 1.0
+const STEAM_WALKER_KILL_SPLASH_FALLOFF := 0.5
+const WOLFBACK_FREEZE_DURATION := 0.2
+const HUSK_REBIRTH_DELAY := 4.0
+const HUSK_REBIRTH_HP_RATIO := 0.5
+var _status_effects: Array = []
+var _buffs: Array = []
+var _skullpaint_frenzy_active: bool = false
+var _skullpaint_frenzy_time_left: float = 0.0
 
 
 func setup(id: StringName, owner_team: int) -> void:
@@ -123,9 +153,15 @@ func can_build() -> bool:
 
 
 func get_effective_move_speed() -> float:
-	# Base speed is the actual catalog value; passive/status modifiers are
-	# still in the legacy Unit and will be ported with their original rules.
-	return float(data.get("move_speed", 0.0))
+	var speed: float = float(data.get("move_speed", 0.0))
+	for effect in _status_effects:
+		var kind: StringName = effect.get("kind", &"")
+		if kind == &"root":
+			return 0.0
+		if kind == &"move_speed_mult":
+			speed *= float(effect.get("value", 1.0))
+	return speed
+
 
 
 func _cancel_orders() -> void:
@@ -197,7 +233,8 @@ func _travel_to(destination: Vector2, delta: float) -> bool:
 	else:
 		_stuck_time = 0.0
 	_face_2d(at + velocity)
-	_play_animation(&"walk")
+	if not (state == STATE_ATTACK_MOVE and _attack_anim_left > 0.0):
+		_play_animation(&"walk")
 	return false
 
 
@@ -211,6 +248,16 @@ func _physics_process(delta: float) -> void:
 		return
 	attack_cooldown_left = maxf(0.0, attack_cooldown_left - delta)
 	_attack_anim_left = maxf(0.0, _attack_anim_left - delta)
+	_tick_status_effects(delta)
+	if dead:
+		return
+	_tick_skullpaint_frenzy(delta)
+	_tick_buffs(delta)
+	if _is_hard_disabled():
+		velocity = Vector2.ZERO
+		_play_animation(&"idle")
+		queue_redraw()
+		return
 	match state:
 		STATE_IDLE:
 			velocity = Vector2.ZERO
@@ -271,7 +318,8 @@ func _try_auto_acquire_enemy() -> bool:
 		return false
 	var enemy_team: int = GameState.enemy_team_of(team)
 	var nearest: Node2D
-	var best: float = float(data.get("attack_range", 0.0)) * AUTO_ACQUIRE_RANGE_MULT
+	var moving_fire: bool = state == STATE_ATTACK_MOVE and _can_fire_while_attack_moving()
+	var best: float = float(data.get("attack_range", 0.0)) * (1.0 if moving_fire else AUTO_ACQUIRE_RANGE_MULT)
 	for group in ["team_%d" % enemy_team, "buildings_team_%d" % enemy_team]:
 		for actor in get_tree().get_nodes_in_group(group):
 			if not _is_live_actor(actor):
@@ -283,6 +331,11 @@ func _try_auto_acquire_enemy() -> bool:
 	if nearest == null:
 		return false
 	target = nearest
+	if moving_fire:
+		if attack_cooldown_left <= 0.0:
+			_perform_attack()
+			attack_cooldown_left = _effective_attack_cooldown()
+		return false
 	state = STATE_ATTACK
 	_plan_custom_path(target.world_position_2d())
 	return true
@@ -307,7 +360,7 @@ func _attack_tick(delta: float) -> void:
 	_face_2d(at)
 	if attack_cooldown_left <= 0.0:
 		_perform_attack()
-		attack_cooldown_left = float(data.get("attack_cooldown", 1.0))
+		attack_cooldown_left = _effective_attack_cooldown()
 	elif _attack_anim_left <= 0.0:
 		_play_animation(&"idle")
 
@@ -315,19 +368,44 @@ func _attack_tick(delta: float) -> void:
 func _perform_attack() -> void:
 	if not _is_live_actor(target):
 		return
-	# Same basic counter table and Pirust exception as the original.
-	# The original roster-specific damage hooks are not yet ported.
+	# Preserve the upstream counter table and apply the native roster hooks.
 	var arch: StringName = target.get_archetype()
 	var faction: StringName = target.get_faction_id()
 	var damage: int = FactionDB.damage_after_bonus(get_archetype(), arch, int(data.damage), get_faction_id(), faction)
 	# Reduce only the counter bonus, not the base damage.
-	if target.has_method("_counter_bonus_reduction_multiplier") and damage > int(data.damage):
-		var reduction: float = target._counter_bonus_reduction_multiplier()
+	if damage > int(data.damage):
+		var reduction: float = 1.0
+		if target.has_method("has_status_effect") and target.has_status_effect(&"counter_immunity"):
+			reduction = 0.0
+		elif target.has_method("_counter_bonus_reduction_multiplier"):
+			reduction = target._counter_bonus_reduction_multiplier()
 		damage = int(data.damage) + roundi(float(damage - int(data.damage)) * reduction)
+	var signature_mult: float = _signature_damage_multiplier(target, faction)
+	if signature_mult > 1.0 and target.has_method("_counter_bonus_reduction_multiplier"):
+		signature_mult = 1.0 + (signature_mult - 1.0) * target._counter_bonus_reduction_multiplier()
+	damage = roundi(float(damage) * signature_mult)
+	damage = roundi(float(damage) * _moving_accuracy_damage_multiplier())
+	damage = roundi(float(damage) * _pack_damage_multiplier())
 	damage = roundi(float(damage) * _tech_attack_damage_multiplier())
+	var mult: float = 1.0
+	for buff in _buffs:
+		if buff.kind == "damage_mult":
+			mult *= float(buff.value)
+	for effect in _status_effects:
+		if effect.get("kind", &"") == &"damage_mult":
+			mult *= maxf(0.01, float(effect.get("value", 1.0)))
+	damage = roundi(float(damage) * mult)
+	var victim: Node2D = target
+	var at: Vector2 = victim.world_position_2d()
+	_face_2d(at)
 	_play_animation(&"attack")
 	_attack_anim_left = 0.6
-	target.apply_damage(damage, self)
+	victim.apply_damage(damage, self)
+	var killed: bool = not _is_live_actor(victim)
+	_apply_roster_on_hit(victim, damage, killed, at)
+	if unit_id == &"brassguard":
+		_apply_area_damage(at, BRASSGUARD_SPLASH_RADIUS * _tech_effect_mult(&"splash_radius_mult"),
+			maxi(1, roundi(float(damage) * BRASSGUARD_SPLASH_FALLOFF)), victim)
 
 
 func apply_damage(amount: int, source: Object = null) -> void:
@@ -335,10 +413,13 @@ func apply_damage(amount: int, source: Object = null) -> void:
 		return
 	if _try_tech_dodge_first_attack(source):
 		return
-	hp = maxi(0, hp - amount)
-	queue_redraw()
-	if hp <= 0:
-		_die(source)
+	var mult: float = 1.0
+	for effect in _status_effects:
+		if effect.get("kind", &"") == &"damage_taken_mult":
+			mult *= maxf(0.01, float(effect.get("value", 1.0)))
+		elif effect.get("kind", &"") == &"hero_damage_taken_mult" and is_instance_valid(source) and source.has_method("is_hero") and source.is_hero():
+			mult *= maxf(0.01, float(effect.get("value", 1.0)))
+	_apply_status_damage(maxi(1, roundi(float(amount) * mult)), source)
 
 
 func heal(amount: int) -> void:
@@ -352,6 +433,8 @@ func _die(source: Object) -> void:
 	state = STATE_DEAD
 	collision_layer = 0
 	collision_mask = 0
+	_spawn_signature_death_units()
+	_schedule_husk_rebirth()
 	died.emit(self)
 	var killer: int = int(source.get("team")) if is_instance_valid(source) and "team" in source else GameState.TEAM_NEUTRAL
 	var hero_killer: bool = is_instance_valid(source) and source.has_method("is_hero") and source.is_hero()
@@ -613,6 +696,9 @@ func _draw() -> void:
 		draw_line(Vector2(0, -radius * 2.0), Vector2(0, -radius * 0.4), Color("#e6ddcb"), 3.0)
 	if selected:
 		draw_arc(Vector2.ZERO, radius + 4.0, 0, TAU, 32, Color("#aaff8e"), 2.0)
+	if not _status_effects.is_empty():
+		var status_color: Color = Color("#7fd6f2") if _is_hard_disabled() else (Color("#ee9d54") if has_status_effect(&"burn") else Color("#da6771") if has_status_effect(&"bleed") else Color("#9ed483"))
+		draw_circle(Vector2(0, -radius * 3.0 - 12), 4.0, status_color)
 	if selected or hp < max_hp:
 		var bar := Rect2(-20, -radius * 3.0 - 5.0, 40, 5)
 		draw_rect(bar, Color("#34292b"))
@@ -788,3 +874,339 @@ func _deterministic_node_signature(node: Object) -> String:
 		var pos: Vector2 = node.world_position_2d()
 		pos_key = "%d,0,%d" % [roundi(pos.x * 1000.0), roundi(pos.y * 1000.0)]
 	return "%d:%s:%s" % [owner, id, pos_key]
+
+func _tick_status_effects(delta: float) -> void:
+	if _status_effects.is_empty():
+		return
+	var still_active: Array = []
+	for effect in _status_effects:
+		var kind: StringName = effect.get("kind", &"")
+		var time_left: float = float(effect.get("time_left", 0.0))
+		var tick_delta: float = min(delta, max(0.0, time_left))
+		if kind == &"bleed" or kind == &"burn":
+			var accum: float = float(effect.get("accum", 0.0)) + float(effect.get("value", 0.0)) * tick_delta
+			var whole: int = int(floor(accum))
+			if whole > 0:
+				accum -= float(whole)
+				# The attacker may have died since applying the DoT — a freed
+				# instance fails ANY typed assignment (even a typed local), so
+				# this guard must stay untyped until validity is proven.
+				var dot_source: Variant = effect.get("source", null)
+				if not is_instance_valid(dot_source):
+					dot_source = null
+					effect["source"] = null
+				_apply_status_damage(whole, dot_source)
+			effect["accum"] = accum
+			if state == STATE_DEAD:
+				# Lethal DoT: commit the survivors processed so far so no
+				# stale entries outlive the death frame.
+				_status_effects = still_active
+				return
+		elif kind == &"regen":
+			var accum: float = float(effect.get("accum", 0.0)) + float(effect.get("value", 0.0)) * tick_delta
+			var whole: int = int(floor(accum))
+			if whole > 0:
+				accum -= float(whole)
+				heal(whole)
+			effect["accum"] = accum
+		time_left -= delta
+		effect["time_left"] = time_left
+		if time_left > 0.0001:
+			still_active.append(effect)
+	_status_effects = still_active
+
+
+func _tick_buffs(delta: float) -> void:
+	if _buffs.is_empty():
+		return
+	var still_active: Array = []
+	for buff in _buffs:
+		buff.time_left -= delta
+		if buff.time_left > 0.0:
+			still_active.append(buff)
+	_buffs = still_active
+
+
+func add_buff(kind: String, value: float, duration: float) -> void:
+	_buffs.append({"kind": kind, "value": value, "time_left": duration})
+
+
+func add_status_effect(kind: StringName, value: float, duration: float, source: Object = null) -> void:
+	if state == STATE_DEAD or duration <= 0.0:
+		return
+	# Jarl-specific immunity is deferred until its duration semantics are ported.
+	for effect in _status_effects:
+		if effect.get("kind", &"") != kind:
+			continue
+		if effect.get("source", null) != source:
+			continue
+		if kind == &"move_speed_mult":
+			var current_mult: float = float(effect.get("value", 1.0))
+			if current_mult < 1.0 or value < 1.0:
+				effect["value"] = min(current_mult, value)
+			else:
+				effect["value"] = max(current_mult, value)
+		else:
+			effect["value"] = max(float(effect.get("value", 0.0)), value)
+		effect["time_left"] = max(float(effect.get("time_left", 0.0)), duration)
+		return
+	_status_effects.append({
+		"kind": kind,
+		"value": value,
+		"time_left": duration,
+		"source": source,
+		"accum": 0.0,
+	})
+
+
+func has_status_effect(kind: StringName) -> bool:
+	for effect in _status_effects:
+		if effect.get("kind", &"") == kind and float(effect.get("time_left", 0.0)) > 0.0:
+			return true
+	return false
+
+
+func _is_hard_disabled() -> bool:
+	return has_status_effect(&"freeze") or has_status_effect(&"stun")
+
+
+func _has_skullpaint_frenzy() -> bool:
+	if unit_id != &"skullpaint":
+		return false
+	if hp > 0 and hp <= int(floor(float(max_hp) * 0.5)):
+		_activate_skullpaint_frenzy()
+	return _skullpaint_frenzy_active
+
+
+func _activate_skullpaint_frenzy() -> void:
+	if unit_id != &"skullpaint":
+		return
+	_skullpaint_frenzy_active = true
+	_skullpaint_frenzy_time_left = max(_skullpaint_frenzy_time_left, skullpaint_frenzy_duration())
+
+
+func _tick_skullpaint_frenzy(delta: float) -> void:
+	if unit_id != &"skullpaint" or not _skullpaint_frenzy_active:
+		return
+	if hp > 0 and hp <= int(floor(float(max_hp) * 0.5)):
+		_skullpaint_frenzy_time_left = max(_skullpaint_frenzy_time_left, skullpaint_frenzy_duration())
+		return
+	_skullpaint_frenzy_time_left = max(0.0, _skullpaint_frenzy_time_left - delta)
+	if _skullpaint_frenzy_time_left <= 0.0:
+		_skullpaint_frenzy_active = false
+
+
+func skullpaint_frenzy_duration() -> float:
+	if unit_id != &"skullpaint":
+		return 0.0
+	return SKULLPAINT_FRENZY_BASE_DURATION * _tech_effect_mult(&"frenzy_duration_mult")
+
+
+func _effective_attack_cooldown() -> float:
+	var cooldown: float = float(data.get("attack_cooldown", 1.0))
+	var attack_speed_mult: float = 1.0
+	if _has_skullpaint_frenzy():
+		attack_speed_mult *= SKULLPAINT_FRENZY_ATTACK_SPEED_MULT
+	for buff in _buffs:
+		if buff.kind == "attack_speed_mult":
+			attack_speed_mult *= float(buff.value)
+	for effect in _status_effects:
+		if effect.get("kind", &"") == &"attack_speed_mult":
+			attack_speed_mult *= max(0.01, float(effect.get("value", 1.0)))
+	return cooldown / max(0.01, attack_speed_mult)
+
+
+func _can_fire_while_attack_moving() -> bool:
+	return unit_id == &"horse_archer" or unit_id == &"falcon_rider" or has_status_effect(&"fire_while_moving")
+
+
+func _moving_accuracy_damage_multiplier() -> float:
+	if state != STATE_ATTACK_MOVE or not _can_fire_while_attack_moving():
+		return 1.0
+	return _tech_effect_mult(&"moving_accuracy_mult")
+
+
+func _pack_damage_multiplier() -> float:
+	if get_faction_id() != &"houndar":
+		return 1.0
+	var radius: float = ALPHA_PACK_BONUS_RADIUS if unit_id == &"alpha_pack_rider" else PACK_BONUS_RADIUS
+	radius += _tech_effect_add(&"pack_bonus_radius_add")
+	var max_stacks: int = ALPHA_PACK_BONUS_MAX_STACKS if unit_id == &"alpha_pack_rider" else PACK_BONUS_MAX_STACKS
+	var per_ally: float = PACK_BONUS_PER_ALLY * _tech_effect_mult(&"pack_bonus_per_ally_mult")
+	var max_bonus: float = ALPHA_PACK_BONUS_MAX_MULT if unit_id == &"alpha_pack_rider" else float(max_stacks) * per_ally
+	max_bonus += _tech_effect_add(&"pack_bonus_max_bonus_add")
+	if has_status_effect(&"max_pack_bonus"):
+		return 1.0 + max_bonus
+	var stacks: int = 0
+	for n in get_tree().get_nodes_in_group("team_%d" % team):
+		if n == self or not is_instance_valid(n) or not n is Node2D or not n.has_method("is_native_rts_unit"):
+			continue
+		var u: Node2D = n
+		if u.dead or u.get_faction_id() != &"houndar":
+			continue
+		if u.world_position_2d().distance_to(world_position_2d()) <= radius:
+			stacks += 1
+			if stacks >= max_stacks:
+				break
+	return 1.0 + min(float(stacks) * per_ally, max_bonus)
+
+
+func _pack_max_damage_multiplier() -> float:
+	if get_faction_id() != &"houndar":
+		return 1.0
+	var max_stacks: int = ALPHA_PACK_BONUS_MAX_STACKS if unit_id == &"alpha_pack_rider" else PACK_BONUS_MAX_STACKS
+	var per_ally: float = PACK_BONUS_PER_ALLY * _tech_effect_mult(&"pack_bonus_per_ally_mult")
+	var max_bonus: float = ALPHA_PACK_BONUS_MAX_MULT if unit_id == &"alpha_pack_rider" else float(max_stacks) * per_ally
+	max_bonus += _tech_effect_add(&"pack_bonus_max_bonus_add")
+	return 1.0 + max_bonus
+
+
+func is_at_max_pack_bonus() -> bool:
+	if get_faction_id() != &"houndar":
+		return false
+	var current_mult: float = _pack_damage_multiplier()
+	var max_mult: float = _pack_max_damage_multiplier()
+	return current_mult >= max_mult or is_equal_approx(current_mult, max_mult)
+
+
+func _ignores_splash_damage(n: Node) -> bool:
+	return n != null and is_instance_valid(n) and n.has_method("has_status_effect") and n.has_status_effect(&"ignore_splash")
+
+
+func _apply_status_to_target(hit_target: Node, kind: StringName, value: float, duration: float) -> void:
+	if hit_target == null or not is_instance_valid(hit_target):
+		return
+	if _is_native_dead(hit_target):
+		return
+	if hit_target.has_method("add_status_effect"):
+		hit_target.add_status_effect(kind, value, duration, self)
+
+
+func _apply_roster_on_hit(hit_target: Node, dealt_damage: int, target_killed: bool, hit_pos: Vector2) -> void:
+	match unit_id:
+		&"thornblade":
+			_apply_status_to_target(hit_target, &"bleed", THORNBLADE_BLEED_DPS * _tech_effect_mult(&"bleed_dps_mult"), BLEED_DURATION)
+		&"tooth_and_claw":
+			_apply_status_to_target(hit_target, &"bleed", HOUNDAR_BLEED_DPS * _tech_effect_mult(&"bleed_dps_mult"), BLEED_DURATION)
+		&"pit_reaver":
+			_apply_limited_area_damage(hit_pos, PIT_REAVER_CLEAVE_RADIUS, dealt_damage, hit_target, PIT_REAVER_CLEAVE_EXTRA_TARGETS)
+		&"axe_caster":
+			_apply_area_damage(hit_pos, AXE_CASTER_SPLASH_RADIUS * _tech_effect_mult(&"splash_radius_mult"), dealt_damage, hit_target)
+		&"pyre_lobber":
+			var hit_nodes: Array = _apply_area_damage(hit_pos, PYRE_LOBBER_AOE_RADIUS * _tech_effect_mult(&"splash_radius_mult"), dealt_damage, hit_target)
+			_apply_status_to_target(hit_target, &"burn", PYRE_LOBBER_BURN_DPS, PYRE_LOBBER_BURN_DURATION)
+			for n in hit_nodes:
+				_apply_status_to_target(n, &"burn", PYRE_LOBBER_BURN_DPS, PYRE_LOBBER_BURN_DURATION)
+		&"steam_walker":
+			if target_killed:
+				var splash_damage: int = max(1, int(round(float(dealt_damage) * STEAM_WALKER_KILL_SPLASH_FALLOFF)))
+				_apply_area_damage(hit_pos, STEAM_WALKER_KILL_SPLASH_RADIUS * _tech_effect_mult(&"splash_radius_mult"), splash_damage, hit_target)
+		&"wolfback":
+			_apply_status_to_target(hit_target, &"freeze", 1.0, WOLFBACK_FREEZE_DURATION * _tech_effect_mult(&"freeze_duration_mult"))
+
+
+func _apply_area_damage(center: Vector2, radius: float, amount: int, primary_target: Node = null) -> Array:
+	var hit_nodes: Array = []
+	var enemy_team: int = GameState.enemy_team_of(team)
+	if enemy_team == GameState.TEAM_NEUTRAL:
+		return hit_nodes
+	for n in get_tree().get_nodes_in_group("team_%d" % enemy_team):
+		if n == primary_target or not is_instance_valid(n) or not (n is Node2D):
+			continue
+		if _is_native_dead(n):
+			continue
+		var unit_node: Node2D = n
+		if unit_node.world_position_2d().distance_to(center) <= radius and n.has_method("apply_damage") and not _ignores_splash_damage(n):
+			n.apply_damage(amount, self)
+			hit_nodes.append(n)
+	for b in get_tree().get_nodes_in_group("buildings_team_%d" % enemy_team):
+		if b == primary_target or not is_instance_valid(b) or not (b is Node2D):
+			continue
+		if _is_native_dead(b):
+			continue
+		var building_node: Node2D = b
+		if building_node.world_position_2d().distance_to(center) <= radius and b.has_method("apply_damage"):
+			b.apply_damage(amount, self)
+			hit_nodes.append(b)
+	return hit_nodes
+
+
+func _apply_limited_area_damage(center: Vector2, radius: float, amount: int, primary_target: Node, limit: int) -> Array:
+	var hit_nodes: Array = []
+	if limit <= 0:
+		return hit_nodes
+	var enemy_team: int = GameState.enemy_team_of(team)
+	if enemy_team == GameState.TEAM_NEUTRAL:
+		return hit_nodes
+	var candidates: Array = []
+	for n in get_tree().get_nodes_in_group("team_%d" % enemy_team):
+		if n == primary_target or not is_instance_valid(n) or not (n is Node2D):
+			continue
+		if _is_native_dead(n):
+			continue
+		var unit_node: Node2D = n
+		var dist: float = unit_node.world_position_2d().distance_to(center)
+		if dist <= radius and n.has_method("apply_damage") and not _ignores_splash_damage(n):
+			candidates.append({"node": n, "dist": dist})
+	candidates.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return float(a.get("dist", 0.0)) < float(b.get("dist", 0.0))
+	)
+	for entry in candidates:
+		if hit_nodes.size() >= limit:
+			break
+		var node: Node = entry.get("node", null) as Node
+		if is_instance_valid(node) and node.has_method("apply_damage"):
+			node.apply_damage(amount, self)
+			hit_nodes.append(node)
+	return hit_nodes
+
+
+func _signature_damage_multiplier(hit_target: Node, target_faction: StringName) -> float:
+	if unit_id != &"sunward_templar":
+		return 1.0
+	if FactionDB.normalize_faction_id(target_faction) == &"ashen":
+		return SUNWARD_TEMPLAR_ASHEN_MULT
+	if hit_target is Node2D and hit_target.has_method("is_native_rts_unit"):
+		var target_unit: Node2D = hit_target
+		var tags: Array = target_unit.data.get("tags", []) as Array
+		if tags.has(&"undead"):
+			return SUNWARD_TEMPLAR_ASHEN_MULT
+	return 1.0
+
+
+func _is_native_dead(actor: Node) -> bool:
+	return not _is_live_actor(actor)
+
+
+func _apply_status_damage(amount: int, source: Object = null) -> void:
+	if dead or amount <= 0:
+		return
+	hp = maxi(0, hp - amount)
+	if unit_id == &"skullpaint" and hp > 0 and hp <= int(floor(float(max_hp) * 0.5)):
+		_activate_skullpaint_frenzy()
+	queue_redraw()
+	if hp <= 0:
+		_die(source)
+
+
+func _spawn_signature_death_units() -> void:
+	if unit_id != &"bone_reaver" or not GameState.match_active:
+		return
+	var world: Node = get_tree().get_first_node_in_group("native_rts_world")
+	if world == null:
+		return
+	var count: int = BONE_REAVER_SPLIT_COUNT + roundi(_tech_effect_add(&"extra_death_spawn_count"))
+	for i in range(count):
+		var angle: float = TAU * float(i) / float(maxi(1, count))
+		var at: Vector2 = world_position_2d() + Vector2(cos(angle), sin(angle)) * 1.2
+		var husk: Node2D = world.spawn_unit_2d(&"husk_bearer", team, at)
+		if is_instance_valid(husk):
+			husk.set_meta("husk_rebirthed", true)
+
+
+func _schedule_husk_rebirth() -> void:
+	if unit_id != &"husk_bearer" or has_meta("husk_rebirthed"):
+		return
+	var world: Node = get_tree().get_first_node_in_group("native_rts_world")
+	if world != null:
+		world.schedule_husk_rebirth_2d(team, world_position_2d(), HUSK_REBIRTH_DELAY, HUSK_REBIRTH_HP_RATIO)

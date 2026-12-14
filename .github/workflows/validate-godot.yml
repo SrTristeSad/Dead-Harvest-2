@@ -95,3 +95,9 @@ jobs:
           set -euo pipefail
           timeout 120 /tmp/godot/godot --headless --path . --scene res://scenes/tests/native_2d_research_probe.tscn 2>&1 | tee /tmp/nativeresearch.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Failed to load script' /tmp/nativeresearch.log; then exit 1; fi
+      - name: Run native 2D status and roster probe
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 120 /tmp/godot/godot --headless --path . --scene res://scenes/tests/native_2d_status_probe.tscn 2>&1 | tee /tmp/nativestatus.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Failed to load script' /tmp/nativestatus.log; then exit 1; fi

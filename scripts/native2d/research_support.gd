@@ -5,6 +5,9 @@ const SUPPORTED := [
 	"move_speed_mult", "charge_first_hit_mult", "dodge_first_attack_chance",
 	"nearby_same_unit_damage_mult", "nearby_same_unit_min", "nearby_same_unit_radius",
 	"counter_bonus_reduction_mult",
+	"frenzy_duration_mult", "splash_radius_mult", "extra_death_spawn_count",
+	"moving_accuracy_mult", "freeze_duration_mult", "bleed_dps_mult",
+	"pack_bonus_per_ally_mult", "pack_bonus_radius_add", "pack_bonus_max_bonus_add",
 ]
 
 static func supported(tech_id: StringName) -> bool:

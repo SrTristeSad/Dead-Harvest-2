@@ -29,3 +29,7 @@ O AIController original também controla a cena 2D por padrão. Preserva os oito
 ### Etapa 4 — evolução e pesquisa
 
 Torres I/II/III com custos originais (200/400), oito produtores de assinatura (400 ouro, 15s, 1.5x HP) e 28 das 42 tecnologias do catálogo têm porte nativo. As 14 que dependem de mecanismos especiais ainda não portados aparecem bloqueadas, sem custo. Pesquisas modificam unidades existentes e futuras; evolução e pesquisa pausam a fila. IA usa as mesmas ações e preserva orçamento. Validação desta etapa pendente.
+
+### Etapa 5 — efeitos de estado e especialidades
+
+Efeitos de duração, sangramento, queimadura, regeneração, lentidão, imobilização, congelamento, dano/velocidade modificados, fúria Skullpaint, ataques em área, bônus de matilha, disparo em movimento, divisão Bone Reaver e renascimento Husk foram portados do núcleo. 38/42 pesquisas agora disponíveis; quatro continuam bloqueadas (XP, camuflagem, passagem por tropas e imunidade temporal). O probe da etapa 4 foi corrigido para selecionar Dardanor em vez de testar tecnologias dessa facção no mapa Verdant. Heróis e poderes ativos ainda pendentes. CI e revisão gráfica da etapa 5 pendentes.
