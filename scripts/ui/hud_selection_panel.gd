@@ -17,6 +17,7 @@ signal power_requested(hero: Object, power_id: StringName)
 signal selection_refreshed
 
 const HUDThemeScript: Script = preload("res://scripts/ui/hud_theme.gd")
+const TinyIcons := preload("res://scripts/ui/tiny_swords_icons.gd")
 const REFRESH_INTERVAL := 0.5
 
 var _box: VBoxContainer = null
@@ -364,6 +365,17 @@ func _add_unit_card(u: Object, enemy: bool) -> VBoxContainer:
 	glyph.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	glyph.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	portrait.add_child(glyph)
+	var icon_data: Dictionary = FactionDB.unit(u.unit_id)
+	var tex: Texture2D = TinyIcons.unit_icon(StringName(u.unit_id), int(u.team), icon_data)
+	if tex != null:
+		var art: TextureRect = TinyIcons.image_control(tex, Vector2.ZERO)
+		portrait.add_child(art)
+		art.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		art.offset_left = 4
+		art.offset_top = 4
+		art.offset_right = -4
+		art.offset_bottom = -4
+		glyph.hide()
 
 	var info := VBoxContainer.new()
 	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -562,6 +574,7 @@ func _render_producer_options(b: Object) -> void:
 			btn.disabled = locked
 			var button_size: Vector2 = Vector2(154, 58) if b.get_building_id() == &"keep" else Vector2(132, 44)
 			HUDThemeScript.style_command_button(btn, button_size, true)
+			TinyIcons.set_button_icon(btn, TinyIcons.unit_icon(uid, int(b.team), udata))
 			btn.pressed.connect(_on_train_pressed.bind(b, uid))
 			grid.add_child(btn)
 

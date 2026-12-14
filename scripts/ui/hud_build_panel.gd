@@ -12,6 +12,7 @@ extends Panel
 signal build_requested(building_id: StringName)
 
 const HUDThemeScript: Script = preload("res://scripts/ui/hud_theme.gd")
+const TinyIcons := preload("res://scripts/ui/tiny_swords_icons.gd")
 
 var _box: VBoxContainer = null
 var _grid: GridContainer = null
@@ -75,6 +76,7 @@ func refresh(ids: Array[StringName], placement_active: bool) -> void:
 		var btn := Button.new()
 		btn.text = "%s\n%dg" % [str(bdata.display_name), int(bdata.cost)]
 		HUDThemeScript.style_command_button(btn, Vector2(112, 46), true)
+		TinyIcons.set_button_icon(btn, TinyIcons.building_icon(bid, GameState.human_team))
 		btn.set_meta("build_cost", int(bdata.cost))
 		btn.set_meta("build_tip", "Build %s — costs %d gold, %.0fs." % [str(bdata.display_name), int(bdata.cost), float(bdata.get("build_time", 0.0))])
 		btn.pressed.connect(_on_button_pressed.bind(bid))

@@ -433,6 +433,18 @@ func _test_top_bar_emits_actions_and_refreshes_labels() -> void:
 	bar.call("refresh_time")
 	_expect(_label_contains(bar, "1,500"), "top bar renders formatted gold")
 	_expect(_label_contains(bar, "02:05"), "top bar renders match clock")
+	var troops: Label = bar.find_child("TroopsCount", true, false) as Label
+	_expect(troops != null and troops.text == "0", "top bar shows zero units at match start")
+	var player = GameState.get_player(GameState.TEAM_KINGDOM)
+	if player != null and troops != null:
+		var fixture := Node.new()
+		player.units.append(fixture)
+		bar.call("refresh_time")
+		_expect(troops.text == "1", "top bar updates troop count")
+		player.units.erase(fixture)
+		fixture.free()
+		bar.call("refresh_time")
+		_expect(troops.text == "0", "top bar updates after unit removal")
 	var tech_btn: Button = _find_button_with_text(bar, "TECH")
 	var pause_btn: Button = _find_button_with_text(bar, "PAUSE")
 	var help_btn: Button = _find_button_with_text(bar, "?")

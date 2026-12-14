@@ -48,3 +48,7 @@ Sprites de lanceiros a pe nos quatro IDs cuja representacao upstream usa lanca; 
 ## 0.0.5 — Heróis, alinhamento e cura
 
 Os três comandantes a pé de Dardanor (Aelric, Theoda e Bevan) recebem temporariamente sprites Warrior ampliados e um marcador dourado. Os demais heróis e montarias preservam a arte original. O efeito do Monk é exibido somente quando uma unidade recupera HP real, com cache e limite de um efeito simultâneo por unidade. Corrigidos os offsets de edifícios e lanceiros segundo a convenção do Sprite3D. Os caminhos e dimensões dos sprites foram conferidos no ZIP; a execução gráfica ainda não foi validada. CI agora não cancela a verificação em andamento quando entra outro commit.
+
+## 0.0.6 — HUD e seleção
+
+Retratos e ícones locais usam recortes dos sprites originais com cache e filtro nearest; a ausência do pacote mantém os glifos e botões anteriores. O papel visual da unidade é compartilhado entre o mundo e a HUD. Contador de unidades substitui as opções de velocidade decorativas, sem introduzir limite populacional ou recursos novos. A caixa de seleção recebeu contorno e marcas de canto, sem alterar o contrato de seleção. Adicionado teste de contagem ao probe de HUD e execução dele no CI. As versões 0.0.4 e 0.0.5 passaram a compilação; validação desta versão e teste gráfico com pacote local ainda pendentes.

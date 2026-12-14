@@ -25,6 +25,24 @@ const PAWN_EXTRA := {
 const ANIMS := ["idle", "walk", "attack"]
 static var _cache: Dictionary = {}
 
+static func role_for(id: StringName, archetype: StringName, mounted: bool = false) -> String:
+	if mounted:
+		return ""
+	match archetype:
+		&"builder":
+			return "pawn"
+		&"melee":
+			if id in [&"pit_reaver", &"berserkskin", &"hammerwright", &"tooth_and_claw"]:
+				return "lancer"
+			return "warrior"
+		&"ranged":
+			return "archer"
+		&"hero":
+			if id in [&"captain_lieutenant", &"marshal_theoda", &"commander_bevan"]:
+				return "warrior"
+	return ""
+
+
 static func make(role: String, team: int, hero: bool = false) -> AnimatedSprite3D:
 	if (not ROLES.has(role) and role != "lancer") or not [1, 2].has(team):
 		return null

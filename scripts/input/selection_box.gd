@@ -129,8 +129,15 @@ func _draw() -> void:
 	if not _is_drag:
 		return
 	var r := _rect()
-	draw_rect(r, Color(0.3, 1.0, 0.4, 0.18), true)
-	draw_rect(r, Color(0.3, 1.0, 0.4, 0.9), false, 1.5)
+	draw_rect(r, Color(0.44, 0.84, 0.64, 0.12), true)
+	draw_rect(r, Color(0.44, 0.84, 0.64, 0.8), false, 1.0)
+	var corner: Color = Color(0.84, 1.0, 0.84, 0.98)
+	var d: float = minf(9.0, minf(r.size.x, r.size.y) * 0.5)
+	for sx in [-1.0, 1.0]:
+		for sy in [-1.0, 1.0]:
+			var p: Vector2 = r.get_center() + Vector2(sx * r.size.x, sy * r.size.y) * 0.5
+			draw_line(p, p - Vector2(sx * d, 0.0), corner, 2.0)
+			draw_line(p, p - Vector2(0.0, sy * d), corner, 2.0)
 
 
 func is_shift_pressed() -> bool:

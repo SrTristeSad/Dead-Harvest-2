@@ -44,3 +44,9 @@ jobs:
           if grep -E 'SCRIPT ERROR:|Parse Error:|Failed to load script' /tmp/import.log; then exit 1; fi
           /tmp/godot/godot --headless --path . --check-only --quit 2>&1 | tee /tmp/compile.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Failed to load script' /tmp/compile.log; then exit 1; fi
+      - name: Run HUD behavior probe
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 120 /tmp/godot/godot --headless --path . --scene res://scenes/tests/hud_panels_probe.tscn 2>&1 | tee /tmp/hud.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Failed to load script' /tmp/hud.log; then exit 1; fi

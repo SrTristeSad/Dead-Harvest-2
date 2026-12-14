@@ -8,9 +8,11 @@ signal help_requested
 signal faction_power_requested(power_id: StringName)
 
 const HUDThemeScript: Script = preload("res://scripts/ui/hud_theme.gd")
+const TinyIcons := preload("res://scripts/ui/tiny_swords_icons.gd")
 const HudFactionPowerBarScript: Script = preload("res://scripts/ui/hud_faction_power_bar.gd")
 
 var _gold_label: Label = null
+var _troops_label: Label = null
 var _time_label: Label = null
 var _faction_power_bar: HBoxContainer = null
 
@@ -24,9 +26,11 @@ func _ready() -> void:
 	_build_resource_band()
 	refresh_gold()
 	refresh_time()
+	refresh_troops()
 
 
 func refresh_time() -> void:
+	refresh_troops()
 	if _time_label == null or not GameState.match_active:
 		return
 	var t: float = GameState.match_time
@@ -42,6 +46,16 @@ func refresh_gold() -> void:
 	var p = GameState.get_player(GameState.human_team)
 	var gold: int = p.gold if p != null else 0
 	_gold_label.text = "%s" % _format_thousands(gold)
+
+
+func refresh_troops() -> void:
+	if _troops_label == null:
+		return
+	var p = GameState.get_player(GameState.human_team)
+	var count: int = p.units.size() if p != null else 0
+	var label_text: String = str(count)
+	if _troops_label.text != label_text:
+		_troops_label.text = label_text
 
 
 func refresh_faction_power() -> void:
@@ -179,7 +193,12 @@ func _build_resource_band() -> void:
 	gold_glyph.text = "◆"
 	gold_glyph.add_theme_color_override("font_color", HUDThemeScript.GOLD)
 	gold_glyph.add_theme_font_size_override("font_size", 11)
-	gold_head.add_child(gold_glyph)
+	var gold_icon: Texture2D = TinyIcons.gold()
+	if gold_icon != null:
+		gold_head.add_child(TinyIcons.image_control(gold_icon, Vector2(16, 16)))
+		gold_glyph.free()
+	else:
+		gold_head.add_child(gold_glyph)
 	var gold_kicker := Label.new()
 	gold_kicker.text = "GOLD"
 	gold_kicker.add_theme_font_size_override("font_size", 9)
@@ -201,7 +220,7 @@ func _build_resource_band() -> void:
 	hb.add_child(_faction_power_bar)
 
 	hb.add_child(_make_separator(Vector2(1, 36)))
-	hb.add_child(_make_speed_box())
+	hb.add_child(_make_troop_box())
 	hb.add_child(_make_separator(Vector2(1, 36)))
 	var tech_btn := _make_action_button("TECH", "Show tech tree  [T]", Vector2(64, 30))
 	tech_btn.pressed.connect(func() -> void: tech_requested.emit())
@@ -222,34 +241,23 @@ func _make_action_button(text: String, tooltip: String, size: Vector2) -> Button
 	return btn
 
 
-func _make_speed_box() -> HBoxContainer:
-	var speed_box := HBoxContainer.new()
-	speed_box.add_theme_constant_override("separation", 0)
-	for speed in ["½", "1×", "2×", "4×"]:
-		var pill := Panel.new()
-		var active: bool = (speed == "1×")
-		var border: Color = HUDThemeScript.BRASS_DIM if active else HUDThemeScript.BORDER
-		pill.add_theme_stylebox_override(
-			"panel", HUDThemeScript.make_panel_style(
-				HUDThemeScript.BUTTON_PRESSED if active else HUDThemeScript.PANEL_BG_SOFT,
-				border,
-				1
-			)
-		)
-		pill.custom_minimum_size = Vector2(28, 20)
-		var lbl := Label.new()
-		lbl.text = speed
-		lbl.add_theme_font_size_override("font_size", 10)
-		lbl.add_theme_color_override(
-			"font_color", HUDThemeScript.TEXT if active else HUDThemeScript.TEXT_MUTED
-		)
-		lbl.anchor_right = 1.0
-		lbl.anchor_bottom = 1.0
-		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		pill.add_child(lbl)
-		speed_box.add_child(pill)
-	return speed_box
+func _make_troop_box() -> VBoxContainer:
+	var col := VBoxContainer.new()
+	col.custom_minimum_size.x = 72.0
+	col.add_theme_constant_override("separation", 1)
+	col.tooltip_text = "Current units, including workers and heroes"
+	var title := Label.new()
+	title.text = "UNITS"
+	title.add_theme_font_size_override("font_size", 9)
+	title.add_theme_color_override("font_color", HUDThemeScript.TEXT_MUTED)
+	col.add_child(title)
+	_troops_label = Label.new()
+	_troops_label.name = "TroopsCount"
+	_troops_label.text = "0"
+	_troops_label.add_theme_font_size_override("font_size", 16)
+	_troops_label.add_theme_color_override("font_color", HUDThemeScript.TEXT)
+	col.add_child(_troops_label)
+	return col
 
 
 func _make_order_chip(entry: Dictionary) -> Control:

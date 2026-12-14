@@ -378,19 +378,8 @@ func _setup_visuals() -> void:
 
 	# Keep unrepresented heroes, cavalry and neutral units on upstream visuals.
 	if not _headless():
-		var role: String = ""
-		match data.archetype:
-			FactionDB.ARCH_BUILDER: role = "pawn"
-			FactionDB.ARCH_MELEE: role = "warrior"
-			FactionDB.ARCH_RANGED: role = "archer"
-		if role == "warrior" and unit_id in [&"pit_reaver", &"berserkskin", &"hammerwright", &"tooth_and_claw"]:
-			role = "lancer"
-		# Initial hero coverage: the three Dardanor foot commanders.
-		# Other heroes retain their unique models until suitable art exists.
-		if data.archetype == FactionDB.ARCH_HERO and unit_id in [&"captain_lieutenant", &"marshal_theoda", &"commander_bevan"]:
-			role = "warrior"
-		if not bool(data.get("mounted_visual", false)):
-			_tiny_sprite = TinySwordsUnit.make(role, team, data.archetype == FactionDB.ARCH_HERO)
+		var role: String = TinySwordsUnit.role_for(unit_id, StringName(data.archetype), bool(data.get("mounted_visual", false)))
+		_tiny_sprite = TinySwordsUnit.make(role, team, data.archetype == FactionDB.ARCH_HERO)
 		if _tiny_sprite != null:
 			_visual_root.add_child(_tiny_sprite)
 			return
