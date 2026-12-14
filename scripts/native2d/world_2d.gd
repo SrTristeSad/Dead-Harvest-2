@@ -218,7 +218,11 @@ func _build_terrain(map: Dictionary, extent: Vector2) -> void:
 	var path: String = "res://assets/tiny_swords_local/Terrain/Tileset/Tilemap_color%d.png" % palette
 	var texture: Texture2D = null
 	var coord := Vector2i(1, 1)
-	if palette != 0 and ResourceLoader.exists(path):
+	var bundled_path: String = "res://assets/tiny_swords_cc0/terrain/ground.png"
+	if ResourceLoader.exists(bundled_path):
+		texture = load(bundled_path) as Texture2D
+		coord = Vector2i(6, 1) if climate in ["desert", "ash"] else Vector2i(1, 1)
+	elif palette != 0 and ResourceLoader.exists(path):
 		texture = load(path) as Texture2D
 	if texture == null:
 		var image := Image.create_empty(256, 64, false, Image.FORMAT_RGBA8)
@@ -689,7 +693,7 @@ func _build_overlay() -> void:
 	_status.add_theme_color_override("font_outline_color", Color.BLACK)
 	_status.add_theme_constant_override("outline_size", 5)
 	_status.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_status.text = "RTS 2D"
+	_status.text = "Ouro · Exército · Trabalhadores"
 	layer.add_child(_status)
 	_notice_label = Label.new()
 	_notice_label.position = Vector2(20, 53)
@@ -1016,7 +1020,17 @@ func _build_command_panel(layer: CanvasLayer) -> void:
 	panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	panel.offset_top = -144
 	_selection_panel = panel
+	var frame := StyleBoxFlat.new()
+	frame.bg_color = Color("#30271f")
+	frame.border_color = Color("#b69b65")
+	frame.border_width_top = 3
+	frame.content_margin_left = 12.0
+	frame.content_margin_right = 12.0
+	frame.content_margin_top = 4.0
+	frame.content_margin_bottom = 4.0
+	panel.add_theme_stylebox_override("panel", frame)
 	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 3)
 	panel.add_child(col)
 	_details = Label.new()
 	_details.add_theme_font_size_override("font_size", 20)
@@ -1437,7 +1451,7 @@ func _refresh_match_hud() -> void:
 	if is_instance_valid(_idle_button):
 		_idle_button.text = "Ociosos: %d" % idle
 		_idle_button.disabled = idle == 0 or not GameState.match_active
-	_queue_details.text = "Ouro em transporte: %d  |  Home: castelo  |  Minimap: esquerdo câmera, direito ordem" % cargo
+	_queue_details.text = "Ouro em transporte: %d  |  Botão direito: ordem  ·  Home: castelo" % cargo
 	if Selection.has_building():
 		var b = Selection.building
 		_details.text = "%s   |   HP %d/%d" % [b.data.get("display_name", b.building_id), b.hp, b.max_hp]
