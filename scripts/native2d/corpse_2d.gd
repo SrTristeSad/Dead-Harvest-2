@@ -5,6 +5,9 @@ const LIFETIME := 45.0
 var time_left: float = LIFETIME
 var consumed: bool = false
 var _has_art: bool = false
+var _mounted: bool = false
+var _hero: bool = false
+var _fall_direction: float = 1.0
 var _tint: Color = Color("#69676f")
 
 func setup(dead_unit: Node2D, source: AnimatedSprite2D) -> void:
@@ -12,6 +15,11 @@ func setup(dead_unit: Node2D, source: AnimatedSprite2D) -> void:
 	set_meta("team", dead_unit.team)
 	set_meta("faction", dead_unit.get_faction_id())
 	position = dead_unit.global_position
+	_mounted = dead_unit.get_archetype() == &"cavalry" or bool(dead_unit.data.get("mounted_visual", false))
+	_hero = dead_unit.is_hero()
+	if is_instance_valid(source):
+		_mounted = _mounted or String(source.get_meta("role", "")) in ["mounted", "mounted_archer"]
+		_fall_direction = 1.0 if source.flip_h else -1.0
 	_tint = Color("#55729a") if dead_unit.team == GameState.human_team else Color("#966361")
 	# Freeze the actual visible animation frame and animate a short fall.
 	# This does not extend the actor lifetime or change corpse consumption.
@@ -32,23 +40,36 @@ func setup(dead_unit: Node2D, source: AnimatedSprite2D) -> void:
 				fallen.scale = source.scale
 				fallen.flip_h = source.flip_h
 				fallen.offset = source.offset
-				var angle: float = PI * 0.5 if source.flip_h else -PI * 0.5
+				fallen.flip_v = source.flip_v
+				fallen.position = source.position
+				fallen.centered = source.centered
+				var angle: float = _fall_direction * (PI * 0.40 if _mounted else PI * 0.50)
+				var landing: Vector2 = fallen.position + Vector2(_fall_direction * (10.0 if _mounted else 4.0), 3.0 if _mounted else 1.0)
 				add_child(fallen)
 				_has_art = true
 				if DisplayServer.get_name().to_lower() == "headless":
 					fallen.rotation = angle
+					fallen.position = landing
 					fallen.modulate = Color(0.72, 0.72, 0.72, 0.85)
 				else:
 					# Setup runs before the corpse enters the tree.
-					_finish_fall.call_deferred(fallen, angle)
+					_finish_fall.call_deferred(fallen, angle, landing)
 
 
-func _finish_fall(fallen: Sprite2D, angle: float) -> void:
+func _finish_fall(fallen: Sprite2D, angle: float, landing: Vector2) -> void:
 	if not is_instance_valid(fallen) or consumed or not is_inside_tree():
 		return
-	var tween := fallen.create_tween().set_parallel(true)
-	tween.tween_property(fallen, "rotation", angle, 0.24).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	tween.tween_property(fallen, "modulate", Color(0.72, 0.72, 0.72, 0.85), 0.24)
+	# Mounted units have a heavier fall and a short visual slide.
+	# Only the child sprite moves: the consumable corpse stays at the kill point.
+	var duration: float = 0.38 if _mounted else (0.30 if _hero else 0.24)
+	var tween := fallen.create_tween()
+	tween.tween_property(fallen,"rotation",angle*0.16,0.055).set_trans(Tween.TRANS_SINE)
+	tween.parallel().tween_property(fallen,"modulate",Color(0.90,0.88,0.84,1.0),0.055)
+	tween.tween_property(fallen,"rotation",angle*1.04,duration).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tween.parallel().tween_property(fallen,"position",landing,duration).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tween.parallel().tween_property(fallen,"modulate",Color(0.72,0.72,0.72,0.85),duration)
+	tween.tween_property(fallen,"rotation",angle,0.10).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+
 
 func _ready() -> void:
 	z_index = -1
@@ -88,7 +109,18 @@ func tick_lifetime(delta: float) -> void:
 func _draw() -> void:
 	if _has_art:
 		return
-	# Small readable fallen silhouette when the optional sprite pack is absent.
-	draw_rect(Rect2(-14, -5, 24, 10), _tint)
-	draw_rect(Rect2(-14, -5, 24, 10), Color("#37353c"), false, 2)
-	draw_circle(Vector2(14, 0), 6, Color("#a99a86"))
+	# Small readable fallen silhouettes when no unit artwork exists.
+	var shadow := Color(0.12,0.10,0.11,0.24)
+	draw_set_transform(Vector2.ZERO,0.0,Vector2(1.0,0.42))
+	draw_circle(Vector2.ZERO,26.0 if _mounted else 17.0,shadow)
+	draw_set_transform(Vector2.ZERO)
+	if _mounted:
+		draw_colored_polygon(PackedVector2Array([Vector2(-25,-6),Vector2(-15,-12),Vector2(9,-10),Vector2(23,-3),Vector2(24,8),Vector2(-20,9)]),Color("#76604d"))
+		draw_line(Vector2(-14,7),Vector2(-25,14),Color("#57463c"),4.0)
+		draw_line(Vector2(10,7),Vector2(18,14),Color("#57463c"),4.0)
+		draw_rect(Rect2(-9,-8,18,9),_tint.darkened(0.12))
+	draw_rect(Rect2(-14,-5,24,10),_tint)
+	draw_rect(Rect2(-14,-5,24,10),Color("#37353c"),false,2)
+	draw_circle(Vector2(14,0),6,Color("#a99a86"))
+	if _hero:
+		draw_line(Vector2(-10,-7),Vector2(7,-7),Color("#cbb176"),2.0)
