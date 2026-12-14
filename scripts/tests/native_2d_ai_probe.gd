@@ -146,6 +146,18 @@ func _ready() -> void:
 	_expect(wounded.state == Unit.STATE_MOVE and ai._native_is_withdrawing(wounded), "Retreat issues movement and sets exclusion timer")
 	_expect(wounded.move_target.distance_to(home) <= 12.0 and wounded.hp == hp_before, "Retreat heads home without artificial healing")
 	_expect(ai._manage_native_retreats() == 0, "Retreat is not reissued every think tick")
+	# Alternate objectives require independent AI reconnaissance.
+	var remote_at := Vector2(-48, -55)
+	var economic = world.spawn_building_2d(&"farm", GameState.human_team, remote_at, true)
+	var scouting: Array[Node] = [reserve]
+	_expect(not ai._native_recon_sees(remote_at, ai._native_recon_sources()), "Remote economy is outside AI vision")
+	_expect(ai._native_choose_objective(scouting, human_keep) == human_keep, "Unobserved economy cannot redirect a wave")
+	reserve.position = Coords.to_pixels(remote_at + Vector2(5, 0))
+	_expect(ai._native_recon_sees(remote_at, ai._native_recon_sources()), "Nearby soldier scouts economy independently of human fog")
+	_expect(ai._native_choose_objective(scouting, human_keep) == economic, "Observed exposed economy becomes an alternate objective")
+	economic.apply_damage(economic.hp * 2)
+	_expect(ai._native_choose_objective(scouting, human_keep) == human_keep, "Destroyed objective is excluded")
+	_expect(float(AI.native_tactics_for(&"sahanar").economy_weight) > float(AI.native_tactics_for(&"pirust").economy_weight), "Economic target priorities differ by faction")
 	_expect(_count_3d(world) == 0, "No 3D nodes created")
 	if failures == 0:
 		print("[PASS] native 2D strategic AI probe")
