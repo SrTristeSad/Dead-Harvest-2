@@ -63,6 +63,29 @@ func _run() -> void:
 	world._focus_home_keep()
 	_expect(world.camera.global_position.distance_to(own_keep.global_position) < 0.1, "Home focuses keep")
 
+	# Mixed formations preserve single-unit commands and avoid reserved cells.
+	var melee = world.spawn_unit_2d(&"thornblade", team, Vector2(-42, -40))
+	var ranged = world.spawn_unit_2d(&"briar_caster", team, Vector2(-42, -38))
+	var builder = world.spawn_unit_2d(&"grovekeeper", team, Vector2(-42, -36))
+	var troop: Array[Node] = [builder, ranged, melee]
+	var destination := Vector2(-30, -38)
+	var slots: Array[Vector2] = CommandBus.native_formation_destinations(troop, destination)
+	_expect(slots.size() == troop.size(), "Formation has a destination per unit")
+	_expect(slots[2].x > slots[0].x and slots[1].x >= slots[0].x, "Melee front, worker rear")
+	_expect(slots[0] != slots[1] and slots[0] != slots[2] and slots[1] != slots[2], "Formation destinations are distinct")
+	NavSystem.reserve_area_2d("formation-test", destination, Vector2(4, 4))
+	var blocked_slots: Array[Vector2] = CommandBus.native_formation_destinations(troop, destination)
+	for point in blocked_slots:
+		_expect(NavSystem.grid.is_cell_walkable(NavSystem.grid.world_to_cell(point)), "Formation finds a walkable destination")
+	_expect(blocked_slots[0] != blocked_slots[1] and blocked_slots[0] != blocked_slots[2] and blocked_slots[1] != blocked_slots[2], "Obstacle does not merge formation slots")
+	NavSystem.release_area_2d("formation-test")
+	var order: Dictionary = CommandBus.submit_native_2d(&"attack_move", team, troop, null, destination)
+	_expect(int(order.get("applied", 0)) == 3, "Group attack-move dispatches through CommandBus")
+	for unit in troop:
+		_expect(unit.state == UnitBody.STATE_ATTACK_MOVE, "Group unit retains attack-move behavior")
+		unit.stop()
+		unit.queue_free()
+
 	# Stress the broadphase with separated groups, without a graphics benchmark.
 	for i in range(120):
 		var at := Vector2(-55.0 + float(i % 12) * 2.0, -55.0 + float(i / 12) * 2.0)
