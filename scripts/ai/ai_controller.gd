@@ -866,8 +866,12 @@ func _maybe_send_wave() -> void:
 		if not attackers.is_empty():
 			var destination: Vector2 = _native_wave_destination(attackers, native_target)
 			var recovery: Vector2 = _native_recovery_objective(attackers)
-			if recovery.is_finite():
+			if recovery.is_finite() and _native_wave_is_viable(attackers, recovery):
 				destination = recovery
+			else:
+				recovery = Vector2.INF
+			if not _native_wave_is_viable(attackers, destination):
+				return
 			var result: Dictionary = CommandBus.submit_native_2d(&"attack_move", team, attackers, null, destination)
 			if recovery.is_finite() and int(result.get("applied", 0)) > 0:
 				_lost_outposts[recovery]["retry"] = GameState.match_time + 60.0
@@ -1166,6 +1170,65 @@ func _refresh_native_outpost_losses() -> void:
 	for point in _lost_outposts.keys():
 		if GameState.match_time - float(_lost_outposts[point].lost) > OUTPOST_RECOVERY_MEMORY:
 			_lost_outposts.erase(point)
+
+
+# A cheap comparison, not a simulated battle. Health and sustained damage
+# are weighted together; ranged units and finished towers gain modest value.
+const NATIVE_OFFENSIVE_RATIOS := {
+	&"dardanor": 1.05, &"mirgath": 0.85, &"verdant": 1.15,
+	&"ashen": 0.80, &"sahanar": 1.25, &"granmar": 1.10,
+	&"pirust": 1.20, &"houndar": 0.95,
+}
+
+
+func _native_combat_strength(actor: Node) -> float:
+	if not is_instance_valid(actor) or actor.dead:
+		return 0.0
+	var damage: float = 0.0
+	var interval: float = 1.0
+	var reach: float = 0.0
+	if actor.has_method("is_native_rts_unit"):
+		if actor.can_build() or not actor.can_attack():
+			return 0.0
+		damage = float(actor.data.get("damage", 0))
+		interval = actor._effective_attack_cooldown()
+		reach = float(actor.data.get("attack_range", 0.0))
+	elif actor.has_method("is_defense") and actor.is_defense() and not actor.under_construction:
+		damage = float(actor.get_effective_damage())
+		interval = float(actor.data.get("attack_cooldown", 1.0))
+		reach = actor.get_effective_range()
+	if damage <= 0.0:
+		return 0.0
+	return sqrt(maxf(0.0, float(actor.hp)) * damage / maxf(0.2, interval)) * (1.0 + clampf(reach - 2.0, 0.0, 8.0) * 0.035)
+
+
+func _native_offensive_ratio() -> float:
+	var p = GameState.get_player(team)
+	if p == null:
+		return 1.0
+	return float(NATIVE_OFFENSIVE_RATIOS.get(p.faction_id, 1.0))
+
+
+func _native_wave_estimate(attackers: Array[Node], objective: Vector2) -> Dictionary:
+	var friendly: float = 0.0
+	for actor in attackers:
+		friendly += _native_combat_strength(actor)
+	var hostile: float = 0.0
+	var sources: Array[Vector3] = _native_recon_sources()
+	var enemy: int = GameState.enemy_team_of(team)
+	for actor in get_tree().get_nodes_in_group("team_%d" % enemy):
+		if not is_instance_valid(actor) or actor.dead:
+			continue
+		var at: Vector2 = actor.world_position_2d()
+		if at.distance_to(objective) > 22.0 or not _native_recon_sees(at, sources):
+			continue
+		hostile += _native_combat_strength(actor)
+	return {"friendly": friendly, "hostile": hostile, "required_ratio": _native_offensive_ratio()}
+
+
+func _native_wave_is_viable(attackers: Array[Node], objective: Vector2) -> bool:
+	var estimate: Dictionary = _native_wave_estimate(attackers, objective)
+	return float(estimate.friendly) > 0.0 and float(estimate.friendly) >= float(estimate.hostile) * float(estimate.required_ratio)
 
 
 func _native_recovery_objective(attackers: Array[Node]) -> Vector2:
