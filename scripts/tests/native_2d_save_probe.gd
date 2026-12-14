@@ -1,0 +1,144 @@
+extends Node
+const Save := preload("res://scripts/native2d/native_match_save.gd")
+const Coords := preload("res://scripts/native2d/world_coords.gd")
+var failures: int = 0
+
+func _ready() -> void:
+	call_deferred("_run")
+
+
+func _run() -> void:
+	MapSession.select_factions(&"pirust", &"mirgath")
+	var world = load("res://scenes/game_2d.tscn").instantiate()
+	world.enable_ai = false
+	add_child(world)
+	var team: int = GameState.human_team
+	var foe: int = GameState.ai_team
+	var player = GameState.get_player(team)
+	var keep: Node2D = get_tree().get_first_node_in_group("keep_team_%d" % team)
+	var tower = world.spawn_building_2d(&"tower", team, Vector2(8, -20), true)
+	var base_tower: int = tower.max_hp
+	var machine = world.spawn_unit_2d(&"steam_walker", team, Vector2(8, -24))
+	var base_machine: int = machine.max_hp
+	var korrin = world.spawn_unit_2d(&"master_korrin", team, Vector2(10, -24))
+	_expect(machine.max_hp == roundi(base_machine * 1.1), "Foundry's Echo at level one")
+	korrin.gain_xp(300)
+	_expect(machine.max_hp == roundi(base_machine * 1.2), "Foundry's Echo scales at level three")
+	var judge = world.spawn_unit_2d(&"the_brass_judge", team, Vector2(12, -24))
+	_expect(tower.max_hp == roundi(base_tower * 1.5), "Council Seal boosts building HP")
+	var fresh = world.spawn_building_2d(&"tower", team, Vector2(16, -20), true)
+	_expect(fresh.max_hp == tower.max_hp, "New towers inherit Council Seal")
+	judge.apply_damage(judge.hp * 2)
+	_expect(tower.max_hp == base_tower, "Council Seal removed on death")
+	var worker: Node2D
+	var farm: Node2D
+	for actor in player.units:
+		if actor.can_build():
+			worker = actor
+			break
+	for building in player.buildings:
+		if building.is_harvest_source():
+			farm = building
+			break
+	if worker == null or farm == null:
+		_expect(false, "Starting economy actors")
+		get_tree().quit(1)
+		return
+	worker.start_harvest(farm)
+	worker._harvest_cargo = 13
+	worker._harvest_returning = true
+	worker._harvest_accum = 0.25
+	Selection.select_units([worker])
+	Selection.assign_group(2)
+	var attacker = world.spawn_unit_2d(&"pit_reaver", foe, Vector2(12, -26))
+	machine.target = attacker
+	machine.state = Unit.STATE_ATTACK
+	machine.attack_cooldown_left = 0.7
+	machine.hp -= 11
+	machine.add_status_effect(&"bleed", 4.0, 3.0, attacker)
+	var before_hp: int = machine.hp
+	var barracks = world.spawn_building_2d(&"barracks", team, Vector2(-12, 20), false)
+	barracks.build_time_left *= 0.5
+	var left: float = barracks.build_time_left
+	var temporary = world.spawn_temporary_unit_2d(&"husk_bearer", foe, Vector2(-8, 20), 17.0)
+	_expect(temporary != null, "Temporary fixture")
+	world.schedule_husk_rebirth_2d(foe, Vector2(-10, 20), 3.0, 0.5)
+	GameState.add_faction_power_points(team, 9)
+	GameState.faction_power_cooldowns[team]["pirust_forge_glow_lamp"] = 8.0
+	GameState.mark_native_hero_power_once(team, &"master_korrin", &"korrin_calibrate")
+	world.fog.add_reveal(team, Vector2(30, 25), 6.0, 12.0)
+	var camera_pos := Vector2(120, 80)
+	world.camera.position = camera_pos
+	world.camera.zoom = Vector2(0.8, 0.8)
+	GameState.match_time = 153.25
+	var gold: int = player.gold
+	var snapshot: Dictionary = Save.capture(world)
+	_expect(Save.validate(snapshot).ok, "Snapshot validates")
+	var path: String = Save.DIR + "/ci_probe.save"
+	_expect(Save.save_to_path(snapshot, path).ok, "Disk write")
+	var read: Dictionary = Save.read_from_path(path)
+	_expect(read.ok, "Disk round trip")
+	if not read.ok:
+		get_tree().quit(1)
+		return
+	var invalid: Dictionary = snapshot.duplicate(true)
+	invalid.version = 999
+	_expect(not Save.validate(invalid).ok, "Reject incompatible schema")
+	# Destroy old world before restoring; references must point to new actors.
+	remove_child(world)
+	world.free()
+	MapSession.pending_native_2d_snapshot = read.snapshot
+	var restored = load("res://scenes/game_2d.tscn").instantiate()
+	add_child(restored)
+	var restored_player = GameState.get_player(team)
+	_expect(is_equal_approx(GameState.match_time, 153.25) and restored_player.gold == gold, "Clock and gold")
+	var loaded_worker: Node2D
+	var loaded_machine: Node2D
+	var loaded_korrin: Node2D
+	var loaded_barracks: Node2D
+	for actor in restored_player.units:
+		if actor.can_build() and actor.harvest_cargo() == 13:
+			loaded_worker = actor
+		elif actor.unit_id == &"steam_walker":
+			loaded_machine = actor
+		elif actor.unit_id == &"master_korrin":
+			loaded_korrin = actor
+	for building in restored_player.buildings:
+		if building.building_id == &"barracks":
+			loaded_barracks = building
+	_expect(loaded_worker != null and loaded_machine != null and loaded_korrin != null and loaded_barracks != null, "Actors reconstructed")
+	if loaded_worker != null:
+		_expect(loaded_worker.state == Unit.STATE_HARVEST and loaded_worker._harvest_returning and is_instance_valid(loaded_worker._harvest_target) and loaded_worker._harvest_target.active_harvester_count() > 0, "Cargo and gathering links restored")
+		_expect(Selection.groups.get(2, []).has(loaded_worker), "Control group remapped")
+	if loaded_machine != null:
+		_expect(loaded_machine.hp == before_hp and loaded_machine.max_hp == roundi(base_machine * 1.2) and is_equal_approx(loaded_machine.attack_cooldown_left, 0.7), "Exact HP, aura and cooldown")
+		_expect(is_instance_valid(loaded_machine.target) and loaded_machine.target.unit_id == &"pit_reaver", "Attack target relinked")
+		_expect(loaded_machine.has_status_effect(&"bleed") and is_instance_valid(loaded_machine._status_effects[0].source), "Status effect and source restored")
+	if loaded_korrin != null:
+		_expect(loaded_korrin.level == 3 and loaded_korrin.xp == 300, "Hero progress")
+	if loaded_barracks != null:
+		_expect(loaded_barracks.under_construction and is_equal_approx(loaded_barracks.build_time_left, left), "Construction progress")
+	_expect(restored_player.pending_hero_respawns.size() == 1, "Pending hero respawn")
+	_expect(GameState.faction_power_points_for_team(team) == 9 and is_equal_approx(GameState.faction_power_cooldown(team, &"pirust_forge_glow_lamp"), 8.0), "Faction points and cooldown")
+	_expect(GameState.native_hero_power_once_used(team, &"master_korrin", &"korrin_calibrate"), "Once-per-match preserved")
+	_expect(restored.fog.point_explored(Vector2(30, 25)) and restored.fog.point_visible(Vector2(30, 25)), "Explored cells and reveal restored")
+	_expect(restored._pending_husk_rebirths.size() == 1 and is_equal_approx(float(restored._pending_husk_rebirths[0].left), 3.0), "Pending husk timer")
+	_expect(restored.camera.position == camera_pos and restored.camera.zoom == Vector2(0.8, 0.8), "Camera restored")
+	_expect(_count_3d(restored) == 0, "Restored match has no 3D actors")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	if failures == 0:
+		print("[PASS] native 2D save/load and aura probe")
+	get_tree().quit(0 if failures == 0 else 1)
+
+
+func _count_3d(root: Node) -> int:
+	var count: int = 1 if root is Node3D else 0
+	for child in root.get_children():
+		count += _count_3d(child)
+	return count
+
+
+func _expect(ok: bool, message: String) -> void:
+	if not ok:
+		push_error(message)
+		failures += 1

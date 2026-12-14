@@ -75,6 +75,7 @@ func _ready() -> void:
 	if player != null:
 		player.add_building(self)
 	CommandBus.register_node(self, &"building")
+	refresh_effective_max_hp()
 	_make_sprite()
 	if _sprite != null and under_construction:
 		_sprite.modulate = Color(0.6, 0.6, 0.6, 0.75)
@@ -401,8 +402,9 @@ func get_effective_range() -> float:
 
 
 func get_effective_max_hp() -> int:
-	# Council Seal and other hero passives are not yet ported.
 	var mult: float = float(TIER_HP_MULT[tier - 1])
+	if _has_pirust_council_seal_bonus():
+		mult *= 1.5
 	return int(round(float(data.hp) * mult))
 
 
@@ -666,3 +668,20 @@ func set_fog_visible(value: bool) -> void:
 	_in_fog = not value
 	# Hidden buildings keep their static collision/navigation reservation.
 	visible = value and not dead
+
+func _has_pirust_council_seal_bonus() -> bool:
+	if get_faction_id() != &"pirust":
+		return false
+	var p = GameState.get_player(team)
+	if p == null:
+		return false
+	for u in p.units:
+		if not is_instance_valid(u):
+			continue
+		if not ("unit_id" in u) or u.get("unit_id") != &"the_brass_judge":
+			continue
+		if "state" in u and int(u.get("state")) == Unit.STATE_DEAD:
+			continue
+		return true
+	return false
+

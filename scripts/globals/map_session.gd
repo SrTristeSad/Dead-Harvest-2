@@ -14,6 +14,8 @@ var selected_user_map_id: String = ""
 var playtest_map: Dictionary = {}
 var return_to_editor_after_playtest: bool = false
 var pending_match_snapshot: Dictionary = {}
+# Native single-player saves must never enter the legacy 3D loader.
+var pending_native_2d_snapshot: Dictionary = {}
 
 # Canonical factions selected before a match. The old `*_gameplay` names are
 # retained as compatibility mirrors, but now store the same canonical ids as
@@ -43,6 +45,7 @@ func clear() -> void:
 	selected_ai_faction_gameplay = &""
 	selected_ai_difficulty = &"normal"
 	pending_match_snapshot = {}
+	pending_native_2d_snapshot = {}
 	last_match_stats = {}
 
 

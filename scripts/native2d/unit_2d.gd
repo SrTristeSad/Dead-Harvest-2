@@ -159,6 +159,9 @@ func _ready() -> void:
 	CommandBus.register_node(self, &"unit")
 	if not has_meta("mirage_decoy"):
 		_apply_researched_techs()
+	if _is_mechanical_2d():
+		refresh_effective_max_hp()
+	_refresh_related_passives()
 	_make_sprite()
 	if has_meta("mirage_decoy") and is_instance_valid(_sprite):
 		_sprite.modulate = Color(0.85, 0.90, 1.0, 0.6)
@@ -505,6 +508,7 @@ func heal(amount: int) -> void:
 func _die(source: Object) -> void:
 	_cancel_orders()
 	state = STATE_DEAD
+	_refresh_related_passives()
 	collision_layer = 0
 	collision_mask = 0
 	var temporary: bool = has_meta("temporary_summon") or has_meta("mirage_decoy")
@@ -844,6 +848,9 @@ func _apply_hp_multiplier(mult: float) -> void:
 	var old_runtime_max: int = max_hp
 	var old_runtime_hp: int = hp
 	data["hp"] = max(1, int(round(float(data.get("hp", 1)) * mult)))
+	if _is_mechanical_2d():
+		refresh_effective_max_hp()
+		return
 	if old_runtime_max <= 1:
 		return
 	max_hp = max(1, int(round(float(old_runtime_max) * mult)))
@@ -1331,7 +1338,7 @@ func _level_up() -> void:
 	var delta := new_max - max_hp
 	max_hp = new_max
 	hp = min(max_hp, hp + delta)
-	# Master Korrin aura remains in the pending passive-power port.
+	_refresh_related_passives()
 	queue_redraw()
 	hero_leveled.emit(self, level)
 	GameState.notify_hero_leveled(team, unit_id, level)
@@ -1734,6 +1741,7 @@ func expire_temporary_2d() -> void:
 	# Expiry is not a kill: no corpse, death triggers, statistics or XP.
 	_cancel_orders()
 	state = STATE_DEAD
+	_refresh_related_passives()
 	collision_layer = 0
 	collision_mask = 0
 	hide()
@@ -2156,3 +2164,55 @@ func _apply_reaping_tithe_2d(at: Vector2) -> void:
 		var radius: float = 18.0 if actor.has_status_effect(&"reaping_surge") else REAPING_TITHE_RADIUS
 		if actor.world_position_2d().distance_to(at) <= radius:
 			actor.heal(maxi(1, roundi(float(actor.max_hp) * REAPING_TITHE_HEAL_RATIO)))
+
+func _team_master_korrin_level() -> int:
+	var p = GameState.get_player(team)
+	if p == null:
+		return 0
+	var best_level: int = 0
+	for u in p.units:
+		if not is_instance_valid(u):
+			continue
+		if not ("unit_id" in u) or u.get("unit_id") != &"master_korrin":
+			continue
+		if "state" in u and int(u.get("state")) == STATE_DEAD:
+			continue
+		best_level = max(best_level, int(u.get("level")) if "level" in u else 1)
+	return best_level
+
+func _foundrys_echo_multiplier_for_level(korrin_level: int) -> float:
+	if korrin_level >= 3:
+		return 1.20
+	if korrin_level >= 2:
+		return 1.15
+	if korrin_level >= 1:
+		return 1.10
+	return 1.0
+
+
+func _is_mechanical_2d() -> bool:
+	return unit_id in [&"steam_walker", &"brassguard"]
+
+
+func refresh_effective_max_hp() -> void:
+	if dead or not _is_mechanical_2d():
+		return
+	var previous: int = max_hp
+	max_hp = maxi(1, roundi(float(data.get("hp", max_hp)) * _foundrys_echo_multiplier_for_level(_team_master_korrin_level())))
+	if previous > 0 and previous != max_hp:
+		hp = clampi(roundi(float(hp) * float(max_hp) / previous), 1, max_hp)
+	queue_redraw()
+
+
+func _refresh_related_passives() -> void:
+	var p = GameState.get_player(team)
+	if p == null:
+		return
+	if unit_id == &"master_korrin":
+		for actor in p.units:
+			if is_instance_valid(actor) and actor is Node2D and not actor.dead and actor.has_method("_is_mechanical_2d") and actor._is_mechanical_2d():
+				actor.refresh_effective_max_hp()
+	elif unit_id == &"the_brass_judge":
+		for actor in p.buildings:
+			if is_instance_valid(actor) and actor is Node2D and not actor.dead:
+				actor.refresh_effective_max_hp()

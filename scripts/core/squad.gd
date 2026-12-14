@@ -105,3 +105,11 @@ func aggregate_hp() -> Vector2i:
 		hp_sum += int(m.get("hp"))
 		max_sum += int(m.get("max_hp"))
 	return Vector2i(hp_sum, max_sum)
+
+
+static func training_serial() -> int:
+	return _serial
+
+
+static func preserve_training_serial(saved: int) -> void:
+	_serial = maxi(_serial, saved)

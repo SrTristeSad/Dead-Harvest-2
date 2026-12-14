@@ -16,6 +16,10 @@ const NativePowers := preload("res://scripts/native2d/hero_power_support.gd")
 const CorpseBody := preload("res://scripts/native2d/corpse_2d.gd")
 const FogBody := preload("res://scripts/native2d/fog_2d.gd")
 const BlockerBody := preload("res://scripts/native2d/temporary_blocker_2d.gd")
+const NativeSave := preload("res://scripts/native2d/native_match_save.gd")
+var _pending_husk_rebirths: Array[Dictionary] = []
+var _save_slot_picker: OptionButton
+var _save_feedback: Label
 var _power_mode: StringName = &""
 var _faction_power_mode: StringName = &""
 var _faction_buttons: Dictionary = {}
@@ -44,11 +48,20 @@ var _match_result: String = ""
 
 
 func _ready() -> void:
-	# Native matches use the original match clock, with unported power and
-	# respawn tracks gated off in GameState.
 	if MultiplayerState.has_multiplayer_match():
 		push_error("Native 2D migration scene does not support LAN yet.")
 		return
+	var pending: Dictionary = MapSession.pending_native_2d_snapshot
+	MapSession.pending_native_2d_snapshot = {}
+	if not pending.is_empty():
+		var checked: Dictionary = NativeSave.validate(pending)
+		if checked.ok:
+			enable_ai = bool(pending.get("enable_ai", true))
+			enable_fog = bool(pending.get("enable_fog", true))
+			build_world(pending.map, pending)
+			GameState.start_match(float(pending.get("time", 0.0)))
+			return
+		push_error("Native save rejected: " + String(checked.error))
 	var result: Dictionary = MapRegistry.load_map_path(DEFAULT_MAP)
 	if not bool(result.get("ok", false)):
 		push_error("Native map could not load: %s" % str(result.get("errors", [])))
@@ -57,11 +70,14 @@ func _ready() -> void:
 	GameState.start_match()
 
 
-func build_world(map: Dictionary) -> void:
+func build_world(map: Dictionary, snapshot: Dictionary = {}) -> void:
 	map_data = map.duplicate(true)
 	Selection.clear()
 	Selection.groups.clear()
-	Rules.register_players(map)
+	if snapshot.is_empty():
+		Rules.register_players(map)
+	else:
+		NativeSave.restore_players(snapshot)
 	GameState.native_2d_match = true
 	add_to_group("native_rts_world")
 	var size: Array = map.get("size", [140.0, 140.0])
@@ -76,29 +92,39 @@ func build_world(map: Dictionary) -> void:
 	for player in map.get("players", []):
 		if int(player.get("team", 0)) == GameState.human_team:
 			human_start = Coords.from_map_position(player.get("start", []))
-	# Reserve all static footprints before any movement is possible.
-	for obj in map.get("objects", []):
-		if obj.get("type", "") == "building":
-			_spawn_building(obj)
-		elif obj.get("type", "") == "prop":
-			_spawn_prop(obj)
-	for obj in map.get("objects", []):
-		if obj.get("type", "") == "unit":
-			_spawn_units(obj)
+	# Reserve static footprints before any movement is possible.
+	if snapshot.is_empty():
+		for obj in map.get("objects", []):
+			if obj.get("type", "") == "building":
+				_spawn_building(obj)
+			elif obj.get("type", "") == "prop":
+				_spawn_prop(obj)
+		for obj in map.get("objects", []):
+			if obj.get("type", "") == "unit":
+				_spawn_units(obj)
+	else:
+		NativeSave.restore_actors(self, snapshot)
 	camera = CameraBody.new()
 	camera.name = "RTSCamera2D"
 	camera.bounds = Rect2(-Coords.to_pixels(extent) * 0.5, Coords.to_pixels(extent))
 	camera.position = Coords.to_pixels(human_start)
 	add_child(camera)
+	if not snapshot.is_empty():
+		camera.position = snapshot.camera_at
+		camera.zoom = snapshot.camera_zoom
 	if enable_fog:
 		fog = FogBody.new()
 		fog.name = "FogOfWar2D"
 		fog.setup(extent, GameState.human_team)
 		add_child(fog)
+		if not snapshot.is_empty():
+			NativeSave.restore_fog(fog, snapshot)
 		fog.update_visibility()
 	_build_overlay()
 	if enable_ai:
 		_build_ai()
+		if is_instance_valid(ai_controller) and not snapshot.is_empty():
+			NativeSave.restore_ai(ai_controller, snapshot)
 	GameState.match_ended.connect(_on_native_match_ended)
 
 
@@ -318,16 +344,29 @@ func reanimate_corpses_2d(team: int, at: Vector2, radius: float, count: int, lif
 
 
 func schedule_husk_rebirth_2d(team: int, at: Vector2, delay: float, hp_ratio: float) -> void:
-	# Timer owned by the current world's tree; callback checks the match
-	# and never refers to the freed original unit.
-	get_tree().create_timer(delay, false, true).timeout.connect(func() -> void:
-		if not is_inside_tree() or not GameState.native_2d_match or not GameState.match_active:
-			return
-		var husk: Node2D = spawn_unit_2d(&"husk_bearer", team, at)
+	_pending_husk_rebirths.append({"team": team, "at": at, "left": delay, "hp_ratio": hp_ratio})
+
+
+func _physics_process(delta: float) -> void:
+	if not GameState.match_active or not GameState.native_2d_match:
+		return
+	var pending: Array[Dictionary] = []
+	for entry in _pending_husk_rebirths:
+		entry.left = float(entry.left) - delta
+		if float(entry.left) > 0.0:
+			pending.append(entry)
+			continue
+		var found: Variant = _find_summon_position_2d(entry.at)
+		if found == null:
+			entry.left = 0.5
+			pending.append(entry)
+			continue
+		var husk: Node2D = spawn_unit_2d(&"husk_bearer", int(entry.team), found)
 		if is_instance_valid(husk):
 			husk.set_meta("husk_rebirthed", true)
-			husk.hp = maxi(1, roundi(float(husk.max_hp) * hp_ratio))
-	)
+			husk.hp = maxi(1, roundi(float(husk.max_hp) * float(entry.hp_ratio)))
+	_pending_husk_rebirths = pending
+
 
 
 func can_place_2d(id: StringName, team: int, at: Vector2, builder: Node = null, ignore_keep_radius: bool = false) -> bool:
@@ -449,6 +488,7 @@ func _build_overlay() -> void:
 	_overlay.draw.connect(_draw_selection)
 	_build_command_panel(layer)
 	_build_faction_panel(layer)
+	_build_save_panel(layer)
 	Selection.selection_changed.connect(_refresh_commands)
 	_refresh_commands()
 
@@ -1013,3 +1053,53 @@ func _set_faction_mode(id: StringName) -> void:
 	_build_mode = &""
 	_faction_power_mode = id
 	queue_redraw()
+
+
+func _build_save_panel(layer: CanvasLayer) -> void:
+	var panel := PanelContainer.new()
+	layer.add_child(panel)
+	panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+	panel.position = Vector2(16, 52)
+	var col := VBoxContainer.new()
+	panel.add_child(col)
+	var row := HBoxContainer.new()
+	col.add_child(row)
+	_save_slot_picker = OptionButton.new()
+	row.add_child(_save_slot_picker)
+	_refresh_save_slots()
+	var save_button := Button.new()
+	save_button.text = "Salvar"
+	save_button.pressed.connect(_save_current_slot)
+	row.add_child(save_button)
+	var load_button := Button.new()
+	load_button.text = "Carregar"
+	load_button.pressed.connect(_load_current_slot)
+	row.add_child(load_button)
+	_save_feedback = Label.new()
+	col.add_child(_save_feedback)
+
+
+func _refresh_save_slots() -> void:
+	var current: int = maxi(0, _save_slot_picker.selected)
+	_save_slot_picker.clear()
+	for slot in range(1, NativeSave.SLOT_COUNT + 1):
+		_save_slot_picker.add_item("Slot %d%s" % [slot, " • salvo" if NativeSave.slot_exists(slot) else " • vazio"], slot)
+	_save_slot_picker.select(current)
+
+
+func _save_current_slot() -> void:
+	var result: Dictionary = NativeSave.save_slot(self, _save_slot_picker.get_selected_id())
+	_save_feedback.text = "Partida salva" if result.ok else String(result.error)
+	_refresh_save_slots()
+
+
+func _load_current_slot() -> void:
+	var result: Dictionary = NativeSave.read_slot(_save_slot_picker.get_selected_id())
+	if not result.ok:
+		_save_feedback.text = String(result.error)
+		return
+	MapSession.pending_native_2d_snapshot = result.snapshot
+	var error: Error = get_tree().reload_current_scene()
+	if error != OK:
+		MapSession.pending_native_2d_snapshot = {}
+		_save_feedback.text = "Não foi possível recarregar a cena"
