@@ -155,8 +155,38 @@ func _ready() -> void:
 	reserve.position = Coords.to_pixels(remote_at + Vector2(5, 0))
 	_expect(ai._native_recon_sees(remote_at, ai._native_recon_sources()), "Nearby soldier scouts economy independently of human fog")
 	_expect(ai._native_choose_objective(scouting, human_keep) == economic, "Observed exposed economy becomes an alternate objective")
+	ai._refresh_native_recon()
+	_expect(ai._recon_objectives.has(remote_at), "Observed objective stored in memory")
+	_expect(ai._recon_sectors.has(ai._native_recon_cell(remote_at)), "Observed terrain sector recorded")
+	reserve.position = Coords.to_pixels(home + Vector2(0, 6))
+	ai._refresh_native_recon()
+	_expect(ai._recon_objectives.has(remote_at), "Objective remembered outside current vision")
 	economic.apply_damage(economic.hp * 2)
+	ai._refresh_native_recon()
+	_expect(ai._recon_objectives.has(remote_at), "Unseen destruction does not leak into memory")
+	reserve.position = Coords.to_pixels(remote_at + Vector2(5, 0))
+	ai._refresh_native_recon()
+	_expect(not ai._recon_objectives.has(remote_at), "Revisiting empty site removes stale objective")
 	_expect(ai._native_choose_objective(scouting, human_keep) == human_keep, "Destroyed objective is excluded")
+	# Scout only when the minimum offensive roster can still be assembled.
+	for fighter in fighters:
+		fighter.stop()
+		fighter.hp = fighter.max_hp
+		if fighter.has_meta("ai_withdraw_until"):
+			fighter.remove_meta("ai_withdraw_until")
+	reserve.position = Coords.to_pixels(home + Vector2(0, 6))
+	reserve.stop()
+	ai._next_scout_time = 0.0
+	_expect(ai._dispatch_native_scout() == 1, "Surplus soldier receives scouting mission")
+	_expect(ai._native_is_scouting(reserve), "Scout excluded from offensive orders while traveling")
+	_expect(ai._dispatch_native_scout() == 0, "No repeated scout dispatch during cooldown")
+	var save = preload("res://scripts/native2d/native_match_save.gd")
+	var snapshot: Dictionary = save.capture(world)
+	_expect(save.validate(snapshot).ok, "Recon memory validates in match snapshot")
+	var sector_count: int = ai._recon_sectors.size()
+	ai._recon_sectors.clear()
+	save.restore_ai(ai, snapshot)
+	_expect(ai._recon_sectors.size() == sector_count and ai._next_scout_time > GameState.match_time, "Recon sectors and scout cooldown restored")
 	_expect(float(AI.native_tactics_for(&"sahanar").economy_weight) > float(AI.native_tactics_for(&"pirust").economy_weight), "Economic target priorities differ by faction")
 	_expect(_count_3d(world) == 0, "No 3D nodes created")
 	if failures == 0:
