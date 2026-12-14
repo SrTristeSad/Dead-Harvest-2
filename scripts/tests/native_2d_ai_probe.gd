@@ -266,9 +266,28 @@ func _ready() -> void:
 						var barracks_order: Dictionary = worker.pending_build_order_2d()
 						_expect(barracks_order.get("id", &"") == &"barracks", "Military expansion uses existing producer")
 						worker.stop()
+				if is_instance_valid(forward_farm):
+					_expect(worker.start_harvest(forward_farm), "Worker begins protected forward harvest")
+					worker._harvest_cargo = 7
 				tower.apply_damage(tower.hp * 2)
 				if is_instance_valid(forward_farm):
 					_expect(not ai._native_harvest_site_safe(forward_farm), "Lost tower blocks new harvest assignments")
+					var evacuation_gold: int = p.gold
+					_expect(ai._manage_native_worker_evacuation() >= 1, "Lost protection triggers worker evacuation")
+					_expect(ai._native_worker_evacuating(worker) and worker.state == Unit.STATE_MOVE, "Worker receives refuge movement order")
+					_expect(worker.move_target.distance_to(home) <= 12.1, "Refuge is near home")
+					_expect(worker.harvest_cargo() == 7 and p.gold == evacuation_gold, "Evacuation preserves carried gold without depositing it")
+					_expect(forward_farm.active_harvester_count() == 0, "Evacuation releases farm assignment")
+					_expect(ai._manage_native_worker_evacuation() == 0, "Evacuation does not spam repeated orders")
+					_expect(ai._find_idle_builder() != worker, "Evacuating worker is excluded from building")
+					var evacuation_save: Dictionary = save.capture(world)
+					_expect(save.validate(evacuation_save).ok, "Evacuation status validates in save")
+					worker.position = Coords.to_pixels(worker.move_target)
+					worker.stop()
+					GameState.match_time += 13.0
+					ai._manage_native_worker_evacuation()
+					_expect(not ai._native_worker_evacuating(worker), "Safe worker returns to economy after cooldown")
+
 				_expect(ai._native_retreat_anchor(soldier).is_equal_approx(home), "Destroyed tower is not a retreat anchor")
 				ai._manage_native_garrisons()
 				for guard in guards:
