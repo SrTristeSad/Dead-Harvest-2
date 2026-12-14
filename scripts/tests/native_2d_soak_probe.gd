@@ -13,7 +13,7 @@ func _ready() -> void:
 
 func _run() -> void:
 	var original_scale: float = Engine.time_scale
-	for pairing in [[&"dardanor", &"mirgath"], [&"pirust", &"granmar"]]:
+	for pairing in [[&"dardanor", &"mirgath"], [&"pirust", &"granmar"], [&"verdant", &"ashen"], [&"sahanar", &"houndar"]]:
 		await _run_match(pairing[0], pairing[1])
 	Engine.time_scale = original_scale
 	if failures == 0:
@@ -92,7 +92,7 @@ func _run_match(faction_a: StringName, faction_b: StringName) -> void:
 		var snapshot: Dictionary = Save.capture(world)
 		_expect(Save.validate(snapshot).ok, "Active long-running world yields valid single-player snapshot")
 		# Exercise real destruction rather than calling end_match directly.
-		var winner: int = teams[0] if faction_a == &"dardanor" else teams[1]
+		var winner: int = teams[0] if faction_a in [&"dardanor", &"verdant"] else teams[1]
 		var loser: int = GameState.enemy_team_of(winner)
 		var losing_keep: Node = get_tree().get_first_node_in_group("keep_team_%d" % loser)
 		var victor = GameState.get_player(winner)
