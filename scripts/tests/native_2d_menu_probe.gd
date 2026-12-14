@@ -26,6 +26,20 @@ func _run() -> void:
 			if not spec.is_empty():
 				var art: Texture2D = BuildArt.texture_for_spec(spec)
 				_expect(art != null and Rect2(Vector2.ZERO, art.get_size()).encloses(spec.rect), "Building crop is within original texture")
+	# All six production roles must have their own composed image, not
+	# silently fall back to a single house. Repeated queries reuse textures.
+	for team_id in [1, 2]:
+		var silhouettes: Dictionary = {}
+		for role in [&"farm", &"barracks", &"archery", &"stable", &"wind_stables", &"monastery"]:
+			var spec: Dictionary = BuildArt.asset_spec(role, team_id)
+			var texture: Texture2D = BuildArt.texture_for_spec(spec)
+			_expect(spec.has("texture") and texture != null, "Distinct composed structure: %s team %d" % [role, team_id])
+			if texture != null:
+				_expect(Rect2(Vector2.ZERO, texture.get_size()).encloses(spec.rect), "Composed structure crop valid")
+				_expect(texture == BuildArt.texture_for_spec(BuildArt.asset_spec(role, team_id)), "Composed structure cached")
+				var signature: String = texture.get_image().get_data().hex_encode().sha256_text()
+				silhouettes[signature] = true
+		_expect(silhouettes.size() == 6, "Six distinct production sprites per team")
 	_expect(ResourceLoader.exists("res://assets/tiny_swords_cc0/terrain/ground.png") and ResourceLoader.exists("res://assets/tiny_swords_cc0/terrain/tree.png"), "Bundled tilemap and trees present")
 	var colors: Dictionary = {}
 	for faction_id in [&"dardanor", &"mirgath", &"verdant", &"ashen", &"sahanar", &"granmar", &"pirust", &"houndar"]:
