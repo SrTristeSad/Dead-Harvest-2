@@ -69,6 +69,9 @@ var _waypoint: int = 0
 var _nav_revision: int = -1
 var _sprite: AnimatedSprite2D
 var _stuck_time: float = 0.0
+var _acquire_left: float = 0.0
+var _last_draw_state: Array = []
+const ACQUIRE_INTERVAL: float = 0.10
 signal died(unit: Node)
 var target: Node2D
 var attack_cooldown_left: float = 0.0
@@ -229,6 +232,7 @@ func _cancel_orders() -> void:
 	patrol_active = false
 	patrol_returning = false
 	_charge_first_hit_used = false
+	_acquire_left = 0.0
 	_approach_refresh_left = 0.0
 	_approach_target_at = Vector2.INF
 	_approach_goal = Vector2.INF
@@ -360,24 +364,24 @@ func _physics_process(delta: float) -> void:
 	if unit_id == &"vrenn_jarl":
 		_tick_vrenn_ice_aura()
 	if _tick_knockback_2d(delta):
-		queue_redraw()
+		_refresh_visual_if_changed()
 		return
 	if _is_hard_disabled():
 		velocity = Vector2.ZERO
 		_play_animation(&"idle")
-		queue_redraw()
+		_refresh_visual_if_changed()
 		return
 	match state:
 		STATE_IDLE:
 			velocity = Vector2.ZERO
 			if _attack_anim_left <= 0.0:
 				_play_animation(&"idle")
-			_try_auto_acquire_enemy()
+			_scan_for_enemy(delta)
 		STATE_MOVE:
 			if _travel_to(move_target, delta):
 				stop()
 		STATE_ATTACK_MOVE:
-			if not _try_auto_acquire_enemy() and _travel_to(_attack_move_goal, delta):
+			if not _scan_for_enemy(delta) and _travel_to(_attack_move_goal, delta):
 				if patrol_active:
 					_patrol_next_leg()
 				else:
@@ -386,7 +390,7 @@ func _physics_process(delta: float) -> void:
 		STATE_BUILD: _build_tick(delta)
 		STATE_REPAIR: _repair_tick(delta)
 		STATE_HARVEST: _harvest_tick(delta)
-	queue_redraw()
+	_refresh_visual_if_changed()
 
 
 func can_attack() -> bool:
@@ -425,6 +429,20 @@ func attack_target_2d(victim: Node) -> bool:
 	return true
 
 
+func _scan_for_enemy(delta: float) -> bool:
+	# Orders still acquire immediately; idle units and moving volleys no
+	# longer query identical neighborhoods every physics frame.
+	if not can_attack():
+		return false
+	if state == STATE_ATTACK_MOVE and _can_fire_while_attack_moving() and attack_cooldown_left > 0.0:
+		return false
+	_acquire_left -= delta
+	if _acquire_left > 0.0:
+		return false
+	_acquire_left = ACQUIRE_INTERVAL + float(get_instance_id() % 5) * 0.01
+	return _try_auto_acquire_enemy()
+
+
 func _try_auto_acquire_enemy() -> bool:
 	if not can_attack():
 		return false
@@ -433,7 +451,11 @@ func _try_auto_acquire_enemy() -> bool:
 	var moving_fire: bool = state == STATE_ATTACK_MOVE and _can_fire_while_attack_moving()
 	var best: float = float(data.get("attack_range", 0.0)) * (1.0 if moving_fire or holding_position else AUTO_ACQUIRE_RANGE_MULT)
 	var candidates: Array = _nearby_units_2d(best)
-	candidates.append_array(get_tree().get_nodes_in_group("buildings_team_%d" % enemy_team))
+	var world: Node = get_tree().get_first_node_in_group("native_rts_world")
+	if world != null:
+		candidates.append_array(world.nearby_buildings_2d(world_position_2d(), best, enemy_team))
+	else:
+		candidates.append_array(get_tree().get_nodes_in_group("buildings_team_%d" % enemy_team))
 	for actor in candidates:
 		if not is_instance_valid(actor) or not _is_live_actor(actor) or actor.team != enemy_team:
 			continue
@@ -890,6 +912,23 @@ func _visual_unit_color() -> Color:
 	return Color("#ada18b")
 
 
+func _visual_status_color() -> Color:
+	if _status_effects.is_empty():
+		return Color.TRANSPARENT
+	return Color("#7fd6f2") if _is_hard_disabled() else (Color("#ee9d54") if has_status_effect(&"burn") else Color("#da6771") if has_status_effect(&"bleed") else Color("#9ed483"))
+
+
+func _refresh_visual_if_changed() -> bool:
+	# CanvasItem transforms and AnimatedSprite2D frames update separately;
+	# static local drawing commands need rebuilding only when data changes.
+	var current: Array = [hp, max_hp, selected, holding_position, level, _visual_status_color()]
+	if current == _last_draw_state:
+		return false
+	_last_draw_state = current
+	queue_redraw()
+	return true
+
+
 func _draw() -> void:
 	var radius: float = body_radius_2d() * Coords.PIXELS_PER_UNIT
 	var tint: Color = Color("#4e9de3") if team == GameState.human_team else Color("#da6258")
@@ -918,7 +957,7 @@ func _draw() -> void:
 	if is_hero():
 		draw_string(ThemeDB.fallback_font, Vector2(-12, -radius * 4.0 - 6), "Lv%d" % level, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color("#ffdb75"))
 	if not _status_effects.is_empty():
-		var status_color: Color = Color("#7fd6f2") if _is_hard_disabled() else (Color("#ee9d54") if has_status_effect(&"burn") else Color("#da6771") if has_status_effect(&"bleed") else Color("#9ed483"))
+		var status_color: Color = _visual_status_color()
 		draw_circle(Vector2(0, -radius * 3.0 - 12), 4.0, status_color)
 	if selected or hp < max_hp:
 		var bar := Rect2(-20, -radius * 3.0 - 5.0, 40, 5)
