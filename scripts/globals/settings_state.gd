@@ -27,15 +27,16 @@ var edge_scroll: bool = true
 var camera_speed: float = 1.0
 
 
-# Adaptive UI scale: the canvas is authored at 2560x1440; without
-# compensation a small or hidpi window shrinks every control physically.
-# Scale the canvas by the OS screen scale (2.0 on retina), clamped so the
-# visible canvas never drops below MIN_CANVAS_WIDTH design pixels. 1920 is
-# the floor the 2560-authored screens actually compress to (and the width
-# the official multiple-resolutions guide recommends designing at) — the
-# earlier 1664 floor sat below several screens' real minimum and let
-# columns overflow at fullscreen scale.
+# Keep the authored 1920-wide canvas independent of physical window size.
 const MIN_CANVAS_WIDTH := 1920.0
+const PREFERRED_WINDOW := Vector2i(1152, 648)
+const MIN_WINDOW := Vector2i(960, 540)
+
+
+static func fit_window_size(usable_size: Vector2i, preferred: Vector2i) -> Vector2i:
+	var available: Vector2i = Vector2i(maxi(1, usable_size.x - 32), maxi(1, usable_size.y - 48))
+	var ratio: float = minf(1.0, minf(float(available.x) / float(maxi(1, preferred.x)), float(available.y) / float(maxi(1, preferred.y))))
+	return Vector2i(maxi(1, floori(float(preferred.x) * ratio)), maxi(1, floori(float(preferred.y) * ratio)))
 
 
 func _ready() -> void:
@@ -43,6 +44,7 @@ func _ready() -> void:
 	if err != OK:
 		reset_defaults(false)
 	apply_all(true)
+	_fit_window_to_monitor()
 	_apply_adaptive_ui_scale()
 	var win: Window = get_window()
 	if win != null and not win.size_changed.is_connected(_apply_adaptive_ui_scale):
@@ -58,9 +60,7 @@ func _apply_adaptive_ui_scale() -> void:
 	var screen_scale: float = DisplayServer.screen_get_scale()
 	var max_factor: float = maxf(1.0, float(win.size.x) / MIN_CANVAS_WIDTH)
 	win.content_scale_factor = clampf(screen_scale, 1.0, max_factor)
-	# Official guidance: a minimum window size prevents layouts from being
-	# crushed below their compressibility floor.
-	win.min_size = Vector2i(1280, 720)
+
 
 
 func to_dict() -> Dictionary:
@@ -184,6 +184,27 @@ func apply_display() -> void:
 	var mode: int = DisplayServer.WINDOW_MODE_FULLSCREEN if fullscreen else DisplayServer.WINDOW_MODE_WINDOWED
 	if DisplayServer.window_get_mode() != mode:
 		DisplayServer.window_set_mode(mode)
+	if not fullscreen:
+		_fit_window_to_monitor.call_deferred()
+
+
+func _fit_window_to_monitor() -> void:
+	if DisplayServer.get_name().to_lower() == "headless":
+		return
+	var win: Window = get_window()
+	if win == null or win.mode != Window.MODE_WINDOWED:
+		return
+	var usable: Rect2i = DisplayServer.screen_get_usable_rect(win.current_screen)
+	if not usable.has_area():
+		return
+	win.min_size = fit_window_size(usable.size, MIN_WINDOW)
+	var desired: Vector2i = win.size if win.size.x > 0 and win.size.y > 0 else PREFERRED_WINDOW
+	var fitted: Vector2i = fit_window_size(usable.size, desired)
+	if win.size != fitted:
+		win.size = fitted
+	var rect := Rect2i(win.position, win.size)
+	if not usable.encloses(rect):
+		win.position = usable.position + Vector2i((usable.size - fitted) * 0.5)
 
 
 func volume_to_db(value: float) -> float:
