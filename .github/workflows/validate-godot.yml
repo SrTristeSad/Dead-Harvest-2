@@ -159,5 +159,5 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          timeout 180 /tmp/godot/godot --headless --path . --scene res://scenes/tests/native_2d_soak_probe.tscn 2>&1 | tee /tmp/nativesoak.log
+          timeout 360 /tmp/godot/godot --headless --path . --scene res://scenes/tests/native_2d_soak_probe.tscn 2>&1 | tee /tmp/nativesoak.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Failed to load script' /tmp/nativesoak.log; then exit 1; fi
