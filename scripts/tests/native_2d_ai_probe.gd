@@ -353,6 +353,39 @@ func _ready() -> void:
 	hostile_tower.apply_damage(hostile_tower.hp * 3)
 	_expect(ai._native_wave_is_viable(small_force, evaluation_at), "Force can advance after known defenders are removed")
 	_expect(ai._native_combat_strength(worker) == 0.0, "Worker is excluded from combat strength")
+	# Widely separated soldiers must assemble before committing to battle.
+	var assembly_force: Array[Node] = [reserve, fighters[0]]
+	var forward: Vector2 = (human_keep.world_position_2d() - home).normalized()
+	for i in range(assembly_force.size()):
+		var unit: Node = assembly_force[i]
+		unit.stop()
+		ai._native_clear_wave(unit)
+		unit.position = Coords.to_pixels(home + forward * (8.0 + float(i) * 32.0))
+	var destination: Vector2 = human_keep.world_position_2d()
+	var rally: Vector2 = ai._native_wave_rally(assembly_force, destination)
+	_expect(rally.is_finite(), "Scattered soldiers have a safe assembly point")
+	if rally.is_finite():
+		_expect(ai._native_begin_wave(assembly_force, destination) == 2, "Scattered wave receives assembly orders")
+		for unit in assembly_force:
+			_expect(unit.state == Unit.STATE_MOVE and unit.has_meta("ai_wave_rally"), "Army assembles before attacking")
+		var wave_snapshot: Dictionary = save.capture(world)
+		_expect(save.validate(wave_snapshot).ok, "Assembly assignments validate in save")
+		for unit in assembly_force:
+			unit.position = Coords.to_pixels(unit.move_target)
+			unit.stop()
+		_expect(ai._manage_native_waves() >= 2, "Assembled group launches offensive")
+		for unit in assembly_force:
+			_expect(unit.state == Unit.STATE_ATTACK_MOVE and not unit.has_meta("ai_wave_rally"), "Assembled soldiers advance together")
+		var battle_at: Vector2 = ai._native_wave_center(assembly_force)
+		var overwhelming: Array[Node] = []
+		for i in range(16):
+			var foe = world.spawn_unit_2d(&"thornblade", GameState.human_team, battle_at + Vector2(float(i % 4) - 2.0, floorf(float(i) / 4.0) + 3.0))
+			overwhelming.append(foe)
+		_expect(ai._manage_native_waves() >= 2, "Overmatched offensive withdraws collectively")
+		for unit in assembly_force:
+			_expect(ai._native_is_withdrawing(unit) and not unit.has_meta("ai_wave_objective"), "Retreat clears offensive assignment")
+		for foe in overwhelming:
+			foe.apply_damage(foe.hp * 3)
 	_expect(_count_3d(world) == 0, "No 3D nodes created")
 	if failures == 0:
 		print("[PASS] native 2D strategic AI probe")
