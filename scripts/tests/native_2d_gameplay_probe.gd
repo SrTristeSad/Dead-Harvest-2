@@ -114,6 +114,23 @@ func _ready() -> void:
 	_expect(not guard.patrol_returning and guard._attack_move_goal.is_equal_approx(guard.patrol_destination), "Patrol repeats outbound leg")
 	guard.stop()
 	_expect(not guard.patrol_active and not guard.holding_position, "Stop cancels tactical order")
+	# Passive search cooldown must not affect explicit combat orders.
+	var scan_at := Vector2(60, -60)
+	var scanner = world.spawn_unit_2d(&"thornblade", team, scan_at)
+	var scan_target = world.spawn_unit_2d(&"drudge", enemy, scan_at + Vector2(1, 0))
+	scanner._acquire_left = 0.08
+	_expect(not scanner._scan_for_enemy(0.016) and scanner.target == null, "Passive scan waits for its scheduled interval")
+	_expect(scanner._scan_for_enemy(0.10) and scanner.target == scan_target, "Passive scan acquires target after interval")
+	scanner.stop()
+	scanner._acquire_left = 1.0
+	_expect(scanner.attack_target_2d(scan_target), "Explicit attack bypasses passive scan interval")
+	scanner._refresh_visual_if_changed()
+	_expect(not scanner._refresh_visual_if_changed(), "Unchanged visual data avoids redundant redraw")
+	scanner.hp = maxi(1, scanner.hp - 1)
+	_expect(scanner._refresh_visual_if_changed(), "Health change refreshes visual overlay")
+	scanner.selected = true
+	_expect(scanner._refresh_visual_if_changed(), "Selection change refreshes visual overlay")
+	_expect(not scanner._refresh_visual_if_changed(), "Stable selection does not repeatedly redraw")
 	_expect(_count_3d(world) == 0, "Gameplay spawns no 3D nodes")
 	Selection.clear()
 	if failures == 0:
