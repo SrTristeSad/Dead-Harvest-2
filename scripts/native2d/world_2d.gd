@@ -1900,25 +1900,88 @@ func spawn_combat_fx_2d(source: Node2D, victim: Node2D, ranged: bool, tint: Colo
 	tween.tween_callback(root.queue_free)
 
 
-func spawn_power_fx_2d(at: Vector2, radius: float, tint: Color) -> void:
+func spawn_power_fx_2d(at: Vector2, radius: float, tint: Color, kind: String = "") -> void:
 	if DisplayServer.get_name().to_lower() == "headless":
 		return
+	if is_instance_valid(fog) and not fog.point_visible(at):
+		return
+	if not animation_on_screen_2d(Coords.to_pixels(at)):
+		return
+	var layer := get_node_or_null("PowerVisuals") as Node2D
+	if layer == null:
+		layer = Node2D.new()
+		layer.name = "PowerVisuals"
+		layer.z_index = 5
+		add_child(layer)
+	if layer.get_child_count() >= 32:
+		return
+	var root := Node2D.new()
+	root.position = Coords.to_pixels(at)
+	layer.add_child(root)
+	var extent: float = maxf(1.0,minf(radius,30.0))*Coords.PIXELS_PER_UNIT
+	var motif: String = "burst"
+	match kind:
+		"heal", "heal_buff_damage", "repair_burst", "civic_light":
+			motif = "heal"
+		"ice_aura", "root", "damage_root":
+			motif = "spikes"
+		"summon_units", "reanimate", "greenheart_call", "mirage":
+			motif = "summon"
+		"buff_damage", "buff_damage_speed", "overdrive", "move_speed_aura", "self_speed", "calibrate", "rally_train", "first_pack", "global_fire_move":
+			motif = "rally"
+		"sandstorm", "reveal":
+			motif = "swirl"
+		"life_drain", "fear", "ash_voice":
+			motif = "drain"
 	var ring := Line2D.new()
-	ring.name = "HeroPowerRing"
 	ring.width = 3.0
 	ring.closed = true
 	ring.default_color = tint
-	ring.z_index = 5
-	var extent: float = maxf(1.0, minf(radius, 30.0)) * Coords.PIXELS_PER_UNIT
 	for i in range(64):
-		var angle: float = TAU * float(i) / 64.0
-		ring.add_point(Vector2(cos(angle), sin(angle)) * extent)
-	ring.position = Coords.to_pixels(at)
-	add_child(ring)
-	var tween := ring.create_tween().set_parallel(true)
-	tween.tween_property(ring, "modulate:a", 0.0, 0.65)
-	tween.tween_property(ring, "scale", Vector2.ONE * 1.12, 0.65)
-	tween.chain().tween_callback(ring.queue_free)
+		ring.add_point(Vector2.from_angle(TAU*float(i)/64.0)*extent)
+	root.add_child(ring)
+	var inner := Line2D.new()
+	inner.closed = true
+	inner.width = 2.0
+	inner.default_color = Color(tint.lightened(0.35),0.65)
+	var vertices: int = 6 if motif == "summon" else 48
+	for i in range(vertices):
+		inner.add_point(Vector2.from_angle(TAU*float(i)/float(vertices))*extent*0.68)
+	root.add_child(inner)
+	for i in range(8):
+		var angle: float = TAU*float(i)/8.0
+		var mark := Line2D.new()
+		mark.width = 3.0
+		mark.default_color = tint.lightened(0.4)
+		mark.position = Vector2.from_angle(angle)*extent*0.82
+		var size_value: float = clampf(extent*0.12,5.0,16.0)
+		match motif:
+			"heal":
+				mark.points = PackedVector2Array([Vector2(-1,0),Vector2(1,0),Vector2.ZERO,Vector2(0,-1),Vector2(0,1)])
+			"spikes":
+				mark.points = PackedVector2Array([Vector2(-0.6,0.6),Vector2(0,-1.2),Vector2(0.6,0.6)])
+				mark.rotation = angle+PI*0.5
+			"summon":
+				mark.points = PackedVector2Array([Vector2(-0.7,0),Vector2(0,-1),Vector2(0.7,0),Vector2(0,1),Vector2(-0.7,0)])
+			"rally":
+				mark.points = PackedVector2Array([Vector2(-0.7,0.6),Vector2(0,-0.7),Vector2(0.7,0.6)])
+				mark.rotation = angle+PI*0.5
+			"swirl":
+				mark.points = PackedVector2Array([Vector2(-1,0.4),Vector2(0,-0.4),Vector2(1,0)])
+				mark.rotation = angle+PI*0.5
+			_:
+				mark.points = PackedVector2Array([Vector2(0,-0.8),Vector2(0,0.8)])
+				mark.rotation = angle+PI*0.5
+		var scaled := PackedVector2Array()
+		for point in mark.points:
+			scaled.append(point*size_value)
+		mark.points = scaled
+		root.add_child(mark)
+	var tween := root.create_tween().set_parallel(true)
+	tween.tween_property(root,"modulate:a",0.0,0.65)
+	tween.tween_property(root,"scale",Vector2.ONE*(0.72 if motif == "drain" else 1.12),0.65)
+	tween.tween_property(inner,"rotation",PI/3.0 if motif in ["summon","swirl"] else 0.0,0.65)
+	tween.chain().tween_callback(root.queue_free)
 
 
 func can_target_2d(viewer: int, actor: Node) -> bool:
