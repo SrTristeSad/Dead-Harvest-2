@@ -29,6 +29,10 @@ static var _cache: Dictionary = {}
 static func role_for(id: StringName, archetype: StringName, mounted: bool = false) -> String:
 	if mounted or archetype == &"cavalry":
 		return "mounted_archer" if archetype == &"ranged" else "mounted"
+	if id == &"pyre_lobber":
+		return "tnt"
+	if id == &"mira_lampbearer":
+		return "torch"
 	match archetype:
 		&"builder":
 			return "pawn"
@@ -55,7 +59,7 @@ static func _bundled_frames(role: String, team: int) -> SpriteFrames:
 	var old_role: String = role
 	if role in ["lancer", "monk", ""]:
 		old_role = "warrior"
-	if old_role not in ["pawn", "warrior", "archer"]:
+	if old_role not in ["pawn", "warrior", "archer", "torch", "tnt"]:
 		return null
 	var color_name: String = "blue" if team == 1 else "red"
 	var key: String = "cc0/%s/%s" % [role, color_name]
@@ -73,6 +77,11 @@ static func _bundled_frames(role: String, team: int) -> SpriteFrames:
 	elif old_role == "archer":
 		rows["attack"] = [4, 8]
 		rows.merge({"attack_up": [2, 8], "attack_down": [6, 8], "attack_up_right": [3, 8], "attack_down_right": [5, 8]})
+	elif old_role == "torch":
+		rows["idle"] = [0, 7]
+		rows.merge({"attack_down": [3, 6], "attack_up": [4, 6]})
+	elif old_role == "tnt":
+		rows["attack"] = [2, 7]
 	elif old_role == "pawn":
 		rows.merge({"idle_pickaxe": [0, 6], "walk_pickaxe": [1, 6], "attack_pickaxe": [2, 6], "idle_gold": [4, 6], "walk_gold": [5, 6]})
 	var result := SpriteFrames.new()
@@ -95,6 +104,45 @@ static func _bundled_frames(role: String, team: int) -> SpriteFrames:
 			result.add_frame(animation, atlas)
 	_cache[key] = result
 	return result
+
+
+## Presentation proportions only; do not change body radius or combat.
+static func silhouette_scale_2d(archetype: StringName, hp: int, role: String) -> Vector2:
+	if role in ["mounted", "mounted_archer"]:
+		return Vector2.ONE
+	if archetype == &"hero":
+		return Vector2(1.06, 1.16) if hp >= 400 else Vector2(0.96, 1.10)
+	if archetype == &"melee" and hp >= 85:
+		return Vector2(1.12, 1.04)
+	if archetype == &"ranged":
+		return Vector2(0.92, 1.02)
+	return Vector2.ONE
+
+
+static func portrait_for(frames: SpriteFrames) -> Texture2D:
+	if frames == null or not frames.has_animation(&"idle") or frames.get_frame_count(&"idle") == 0:
+		return null
+	var original: Texture2D = frames.get_frame_texture(&"idle", 0)
+	if original == null:
+		return null
+	var pixels: Image
+	if original is AtlasTexture:
+		var atlas: AtlasTexture = original as AtlasTexture
+		pixels = atlas.atlas.get_image()
+		if pixels != null:
+			if pixels.is_compressed():
+				pixels.decompress()
+			pixels = pixels.get_region(Rect2i(atlas.region))
+	else:
+		pixels = original.get_image()
+	if pixels == null:
+		return original
+	if pixels.is_compressed():
+		pixels.decompress()
+	var bounds: Rect2i = pixels.get_used_rect()
+	if not bounds.has_area():
+		return original
+	return ImageTexture.create_from_image(pixels.get_region(bounds))
 
 
 static func frames_for(role: String, team: int) -> SpriteFrames:
