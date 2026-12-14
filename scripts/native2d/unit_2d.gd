@@ -74,6 +74,11 @@ var target: Node2D
 var attack_cooldown_left: float = 0.0
 var _attack_move_goal: Vector2 = Vector2.ZERO
 var _resume_attack_move: bool = false
+var holding_position: bool = false
+var patrol_active: bool = false
+var patrol_origin: Vector2 = Vector2.ZERO
+var patrol_destination: Vector2 = Vector2.ZERO
+var patrol_returning: bool = false
 var _build_pending_id: StringName = &""
 var _build_target_pos: Vector2 = Vector2.ZERO
 var _build_spawned: Node2D
@@ -220,6 +225,9 @@ func get_effective_move_speed() -> float:
 
 
 func _cancel_orders() -> void:
+	holding_position = false
+	patrol_active = false
+	patrol_returning = false
 	_charge_first_hit_used = false
 	_approach_refresh_left = 0.0
 	_approach_target_at = Vector2.INF
@@ -252,6 +260,34 @@ func attack_move_to_2d(world_pos: Vector2) -> void:
 	_attack_move_goal = world_pos
 	_resume_attack_move = true
 	_plan_custom_path(world_pos)
+
+
+func hold_position_2d() -> void:
+	if dead:
+		return
+	stop()
+	holding_position = true
+	queue_redraw()
+
+
+func patrol_to_2d(destination: Vector2) -> void:
+	if dead:
+		return
+	var origin: Vector2 = world_position_2d()
+	if origin.distance_to(destination) < 0.5:
+		hold_position_2d()
+		return
+	attack_move_to_2d(destination)
+	patrol_active = true
+	patrol_origin = origin
+	patrol_destination = destination
+	patrol_returning = false
+
+
+func _patrol_next_leg() -> void:
+	patrol_returning = not patrol_returning
+	_attack_move_goal = patrol_origin if patrol_returning else patrol_destination
+	_plan_custom_path(_attack_move_goal)
 
 
 func stop() -> void:
@@ -342,7 +378,10 @@ func _physics_process(delta: float) -> void:
 				stop()
 		STATE_ATTACK_MOVE:
 			if not _try_auto_acquire_enemy() and _travel_to(_attack_move_goal, delta):
-				stop()
+				if patrol_active:
+					_patrol_next_leg()
+				else:
+					stop()
 		STATE_ATTACK: _attack_tick(delta)
 		STATE_BUILD: _build_tick(delta)
 		STATE_REPAIR: _repair_tick(delta)
@@ -392,7 +431,7 @@ func _try_auto_acquire_enemy() -> bool:
 	var enemy_team: int = GameState.enemy_team_of(team)
 	var nearest: Node2D
 	var moving_fire: bool = state == STATE_ATTACK_MOVE and _can_fire_while_attack_moving()
-	var best: float = float(data.get("attack_range", 0.0)) * (1.0 if moving_fire else AUTO_ACQUIRE_RANGE_MULT)
+	var best: float = float(data.get("attack_range", 0.0)) * (1.0 if moving_fire or holding_position else AUTO_ACQUIRE_RANGE_MULT)
 	var candidates: Array = _nearby_units_2d(best)
 	candidates.append_array(get_tree().get_nodes_in_group("buildings_team_%d" % enemy_team))
 	for actor in candidates:
@@ -411,14 +450,18 @@ func _try_auto_acquire_enemy() -> bool:
 			attack_cooldown_left = _effective_attack_cooldown()
 		return false
 	state = STATE_ATTACK
-	_plan_custom_path(target.world_position_2d())
+	if not holding_position:
+		_plan_custom_path(target.world_position_2d())
 	return true
 
 
 func _attack_tick(delta: float) -> void:
 	if not _is_live_actor(target) or not _can_see_target(target):
 		target = null
-		if _resume_attack_move:
+		if holding_position:
+			state = STATE_IDLE
+			velocity = Vector2.ZERO
+		elif _resume_attack_move:
 			state = STATE_ATTACK_MOVE
 			_plan_custom_path(_attack_move_goal)
 		else:
@@ -427,6 +470,11 @@ func _attack_tick(delta: float) -> void:
 	var at: Vector2 = target.world_position_2d()
 	var reach: float = float(data.attack_range) + _building_edge_radius(target)
 	if world_position_2d().distance_to(at) > reach:
+		if holding_position:
+			target = null
+			state = STATE_IDLE
+			velocity = Vector2.ZERO
+			return
 		_approach_refresh_left -= delta
 		if not _approach_goal.is_finite() or _approach_refresh_left <= 0.0 or _approach_target_at.distance_to(at) > 0.75:
 			_approach_goal = attack_approach_goal_2d(target, reach)
@@ -863,6 +911,8 @@ func _draw() -> void:
 			draw_rect(Rect2(radius * 0.48, -radius * 0.8, radius * 0.5, radius * 0.5), Color("#ac8050"))
 		draw_circle(Vector2(0, -radius), radius, Color("#26272e"), false, 2.0)
 		draw_line(Vector2(0, -radius * 2.0), Vector2(0, -radius * 0.4), Color("#e6ddcb"), 3.0)
+	if holding_position:
+		draw_line(Vector2(-radius * 0.65, radius * 0.7), Vector2(radius * 0.65, radius * 0.7), Color("#e3bf72"), 3.0)
 	if selected:
 		draw_arc(Vector2.ZERO, radius + 4.0, 0, TAU, 32, Color("#aaff8e"), 2.0)
 	if is_hero():
