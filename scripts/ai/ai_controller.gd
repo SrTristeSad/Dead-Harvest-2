@@ -2218,7 +2218,8 @@ func _find_native_site(id: StringName, builder: Node) -> Variant:
 
 
 func _human_native_keep() -> Node2D:
-	for keep in get_tree().get_nodes_in_group("keep_team_%d" % GameState.human_team):
+	# Resolve the actual enemy for either controller, including AI-vs-AI tests.
+	for keep in get_tree().get_nodes_in_group("keep_team_%d" % GameState.enemy_team_of(team)):
 		if is_instance_valid(keep) and keep is Node2D and not keep.dead:
 			return keep
 	return null
