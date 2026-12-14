@@ -386,6 +386,7 @@ func _think() -> void:
 	if native_2d:
 		_refresh_native_recon()
 		_manage_native_retreats()
+		_manage_native_garrisons()
 		_defend_native_base()
 		_dispatch_native_scout()
 		_cast_native_hero_powers()
@@ -815,7 +816,7 @@ func _maybe_send_wave() -> void:
 	for u in p.units:
 		if not _is_ai_unit(u) or u.state == Unit.STATE_DEAD:
 			continue
-		if native_2d and (u.state not in [Unit.STATE_IDLE, Unit.STATE_MOVE] or u.holding_position or u.patrol_active or _native_is_withdrawing(u) or _native_is_scouting(u)):
+		if native_2d and (u.state not in [Unit.STATE_IDLE, Unit.STATE_MOVE] or u.holding_position or u.patrol_active or _native_is_withdrawing(u) or _native_is_scouting(u) or _native_is_guard(u)):
 			continue
 		var udata: Dictionary = FactionDB.unit(u.unit_id)
 		if udata.is_empty():
@@ -844,7 +845,7 @@ func _maybe_send_wave() -> void:
 		for u in p.units:
 			if not _is_ai_unit(u) or u.dead or not u.can_attack() or u.can_build():
 				continue
-			if u.state in [Unit.STATE_IDLE, Unit.STATE_MOVE] and not u.holding_position and not u.patrol_active and not _native_is_withdrawing(u) and not _native_is_scouting(u):
+			if u.state in [Unit.STATE_IDLE, Unit.STATE_MOVE] and not u.holding_position and not u.patrol_active and not _native_is_withdrawing(u) and not _native_is_scouting(u) and not _native_is_guard(u):
 				attackers.append(u)
 		attackers = _native_wave_attackers(attackers, comp, int(native_tactics_for(p.faction_id).reserve))
 		if not attackers.is_empty():
@@ -1067,7 +1068,7 @@ func _dispatch_native_scout() -> int:
 			continue
 		if _native_is_scouting(unit):
 			return 0
-		if unit.state != Unit.STATE_IDLE or unit.holding_position or unit.patrol_active or _native_is_withdrawing(unit) or unit.has_meta("temporary_summon"):
+		if unit.state != Unit.STATE_IDLE or unit.holding_position or unit.patrol_active or _native_is_withdrawing(unit) or unit.has_meta("temporary_summon") or _native_is_guard(unit):
 			continue
 		available.append(unit)
 	# Keep scouting optional: only borrow a surplus fighter from a ready army.
@@ -1209,6 +1210,122 @@ func _try_native_outpost() -> bool:
 	return false
 
 
+func _native_is_guard(unit: Node) -> bool:
+	return unit.has_meta("ai_guard_site")
+
+
+func _native_guard_sites() -> Array[Vector2]:
+	var sites: Array[Vector2] = []
+	for tower in _native_forward_towers():
+		sites.append(tower.world_position_2d())
+	var p = GameState.get_player(team)
+	if p == null or not is_instance_valid(_keep):
+		return sites
+	var home: Vector2 = _keep.world_position_2d()
+	for worker in p.units:
+		if not _is_ai_unit(worker) or worker.dead or not worker.can_build():
+			continue
+		var order: Dictionary = worker.pending_build_order_2d()
+		if not order.is_empty() and StringName(order.id) == &"tower" and Vector2(order.position).distance_to(home) >= OUTPOST_MIN_DISTANCE:
+			var point: Vector2 = order.position
+			if not sites.has(point):
+				sites.append(point)
+	return sites
+
+
+func _native_guard_goal(unit: Node, site: Vector2, used: Array[Vector2]) -> Vector2:
+	var enemy_keep: Node2D = _human_native_keep()
+	var forward: Vector2 = (enemy_keep.world_position_2d() - site).normalized() if enemy_keep != null else Vector2.UP
+	var best: Vector2 = Vector2.INF
+	var score: float = INF
+	for i in range(12):
+		var ideal: Vector2 = site + forward.rotated(TAU * float(i) / 12.0) * 5.5
+		var cell: Vector2i = NavSystem.grid.world_to_cell(ideal)
+		if not NavSystem.grid.is_cell_walkable(cell):
+			continue
+		var point: Vector2 = NavSystem.grid.cell_to_world(cell)
+		var clear: bool = true
+		for other in used:
+			if point.distance_to(other) < 2.0:
+				clear = false
+				break
+		if not clear:
+			continue
+		var distance: float = unit.world_position_2d().distance_to(point)
+		var value: float = distance - forward.dot((point - site).normalized()) * 2.0
+		if value >= score:
+			continue
+		var path: Array[Vector2] = NavSystem.find_path_2d(unit.world_position_2d(), point)
+		if path.is_empty() or not path[-1].is_equal_approx(point):
+			continue
+		best = point
+		score = value
+	return best
+
+
+func _manage_native_garrisons() -> int:
+	if not native_2d or not NavSystem.is_ready_for_queries():
+		return 0
+	var p = GameState.get_player(team)
+	if p == null:
+		return 0
+	var sites: Array[Vector2] = _native_guard_sites()
+	var available: Array[Node] = []
+	var assigned: Dictionary = {}
+	var goals: Dictionary = {}
+	for unit in p.units:
+		if not _is_ai_unit(unit) or unit.dead or unit.can_build() or not unit.can_attack():
+			continue
+		if _native_is_guard(unit):
+			var site: Vector2 = unit.get_meta("ai_guard_site")
+			var goal: Vector2 = unit.get_meta("ai_guard_goal", site)
+			if not sites.has(site) or _native_is_withdrawing(unit):
+				unit.remove_meta("ai_guard_site")
+				unit.remove_meta("ai_guard_goal")
+				if not _native_is_withdrawing(unit):
+					CommandBus.submit_native_2d(&"stop", team, [unit])
+			else:
+				assigned[site] = int(assigned.get(site, 0)) + 1
+				if not goals.has(site):
+					goals[site] = []
+				goals[site].append(goal)
+				if unit.state == Unit.STATE_IDLE and not unit.holding_position:
+					if unit.world_position_2d().distance_to(goal) <= 1.0:
+						CommandBus.submit_native_2d(&"hold_position", team, [unit])
+					else:
+						CommandBus.submit_native_2d(&"move", team, [unit], null, goal)
+				continue
+		if unit.state in [Unit.STATE_IDLE, Unit.STATE_MOVE] and not unit.holding_position and not unit.patrol_active and not _native_is_scouting(unit) and not _native_is_withdrawing(unit) and not unit.is_hero() and not unit.has_meta("temporary_summon") and float(unit.hp) >= float(unit.max_hp) * 0.5:
+			available.append(unit)
+	var count: int = 0
+	for site in sites:
+		var used: Array[Vector2] = []
+		used.assign(goals.get(site, []))
+		while int(assigned.get(site, 0)) < 2:
+			var best: Node
+			var distance: float = 18.0
+			for unit in available:
+				var d: float = unit.world_position_2d().distance_to(site)
+				if d < distance:
+					distance = d
+					best = unit
+			if best == null:
+				break
+			available.erase(best)
+			var goal: Vector2 = _native_guard_goal(best, site, used)
+			if not goal.is_finite():
+				continue
+			var result: Dictionary = CommandBus.submit_native_2d(&"move", team, [best], null, goal)
+			if int(result.get("applied", 0)) == 0:
+				continue
+			best.set_meta("ai_guard_site", site)
+			best.set_meta("ai_guard_goal", goal)
+			used.append(goal)
+			assigned[site] = int(assigned.get(site, 0)) + 1
+			count += 1
+	return count
+
+
 func _native_retreat_anchor(unit: Node) -> Vector2:
 	var home: Vector2 = _keep.world_position_2d()
 	var at: Vector2 = unit.world_position_2d()
@@ -1302,6 +1419,9 @@ func _manage_native_retreats() -> int:
 		if int(result.get("applied", 0)) > 0:
 			var travel_time: float = unit.world_position_2d().distance_to(path[-1]) / maxf(0.5, unit.get_effective_move_speed())
 			unit.set_meta("ai_withdraw_until", GameState.match_time + clampf(travel_time + 8.0, 12.0, 60.0))
+			if _native_is_guard(unit):
+				unit.remove_meta("ai_guard_site")
+				unit.remove_meta("ai_guard_goal")
 			count += 1
 	return count
 
@@ -1343,7 +1463,7 @@ func _defend_native_base() -> int:
 	for u in p.units:
 		if not _is_ai_unit(u) or u.dead or u.can_build() or not u.can_attack():
 			continue
-		if u.state not in [Unit.STATE_IDLE, Unit.STATE_MOVE] or u.holding_position or u.patrol_active or _native_is_withdrawing(u):
+		if u.state not in [Unit.STATE_IDLE, Unit.STATE_MOVE] or u.holding_position or u.patrol_active or _native_is_withdrawing(u) or _native_is_guard(u):
 			continue
 		if u.world_position_2d().distance_to(threat.world_position_2d()) <= 30.0:
 			defenders.append(u)
