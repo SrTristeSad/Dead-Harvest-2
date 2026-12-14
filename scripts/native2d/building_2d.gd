@@ -4,6 +4,8 @@ extends StaticBody2D
 ## Tower tiers and producer upgrades use the upstream rules; research is
 ## enabled only when every effect has a native implementation.
 const Coords := preload("res://scripts/native2d/world_coords.gd")
+var shadow_tint: Color = Color(0.08, 0.13, 0.09, 0.24)
+var shadow_direction: Vector2 = Vector2(0.75, 0.38)
 const Art := preload("res://scripts/visual/tiny_swords_building.gd")
 const FactionArt := preload("res://scripts/data/faction_catalog.gd")
 const NativeTech := preload("res://scripts/native2d/research_support.gd")
@@ -201,8 +203,12 @@ func _draw_fallback_structure(size: Vector2, profile: Dictionary) -> void:
 func _draw() -> void:
 	var size: Vector2 = Coords.to_pixels(get_footprint())
 	var rect := Rect2(-size * 0.5, size)
-	draw_rect(Rect2(rect.position + Vector2(7, 9), rect.size), Color(0.06, 0.08, 0.09, 0.18))
-	draw_rect(rect, Color(0.10, 0.10, 0.10, 0.25))
+	var shadow_offset: Vector2 = shadow_direction * minf(size.x, size.y) * (0.35 if is_keep() or is_defense() else 0.22)
+	var projected: Rect2 = Rect2(rect.position + shadow_offset, rect.size)
+	for spread in [6.0, 3.0]:
+		draw_rect(projected.grow(spread), Color(shadow_tint, shadow_tint.a * 0.18))
+	draw_rect(projected, shadow_tint)
+	draw_rect(rect, Color(0.10, 0.10, 0.10, 0.20))
 	var profile: Dictionary = visual_profile_2d()
 	if _sprite == null:
 		_draw_fallback_structure(size, profile)
