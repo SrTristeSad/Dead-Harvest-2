@@ -326,6 +326,33 @@ func _ready() -> void:
 					_expect(not ai._lost_outposts.has(forward_at), "Reconstructed tower clears recovery record")
 
 	p.gold = funds
+	# The estimator counts observed defenders, not hidden enemies or civilians.
+	var evaluation_at := Vector2(-48, -55)
+	var small_force: Array[Node] = [reserve]
+	reserve.stop()
+	reserve.position = Coords.to_pixels(home + Vector2(0, 6))
+	var observed_enemies: Array[Node] = []
+	for i in range(6):
+		var foe = world.spawn_unit_2d(&"thornblade", GameState.human_team, evaluation_at + Vector2(float(i) - 2.5, 0))
+		observed_enemies.append(foe)
+	var hostile_tower = world.spawn_building_2d(&"tower", GameState.human_team, evaluation_at + Vector2(0, -5), true)
+	var unseen: Dictionary = ai._native_wave_estimate(small_force, evaluation_at)
+	_expect(is_zero_approx(float(unseen.hostile)), "Unknown defenders do not contribute to threat estimate")
+	reserve.position = Coords.to_pixels(evaluation_at + Vector2(0, 3))
+	var seen: Dictionary = ai._native_wave_estimate(small_force, evaluation_at)
+	_expect(float(seen.hostile) > float(seen.friendly), "Scouted defenders outweigh solitary attacker")
+	_expect(not ai._native_wave_is_viable(small_force, evaluation_at), "Overmatched force is not committed")
+	var full_strength: float = ai._native_combat_strength(reserve)
+	var saved_hp: int = reserve.hp
+	reserve.hp = maxi(1, floori(float(reserve.hp) / 4.0))
+	_expect(ai._native_combat_strength(reserve) < full_strength, "Wounds reduce estimated strength")
+	reserve.hp = saved_hp
+	_expect(ai._native_combat_strength(hostile_tower) > 0.0, "Completed tower contributes defensive strength")
+	for foe in observed_enemies:
+		foe.apply_damage(foe.hp * 3)
+	hostile_tower.apply_damage(hostile_tower.hp * 3)
+	_expect(ai._native_wave_is_viable(small_force, evaluation_at), "Force can advance after known defenders are removed")
+	_expect(ai._native_combat_strength(worker) == 0.0, "Worker is excluded from combat strength")
 	_expect(_count_3d(world) == 0, "No 3D nodes created")
 	if failures == 0:
 		print("[PASS] native 2D strategic AI probe")
