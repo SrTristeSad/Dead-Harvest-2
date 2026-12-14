@@ -64,7 +64,7 @@ func _make_art() -> void:
 
 
 func _try_bundled_art(variant: int) -> bool:
-	if prop_id not in [&"tree", &"pine_tree"]:
+	if prop_id != &"tree":
 		return false
 	var path: String = "res://assets/tiny_swords_cc0/terrain/tree.png"
 	if not ResourceLoader.exists(path):
@@ -86,7 +86,10 @@ func _try_bundled_art(variant: int) -> bool:
 	var anim := AnimatedSprite2D.new()
 	anim.sprite_frames = frames
 	anim.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	anim.scale = Vector2.ONE * 4.2 * Coords.PIXELS_PER_UNIT * size_multiplier / 172.0
+	var shape := Vector2(0.86 + float(variant) * 0.09, 0.92 + float(posmod(variant * 3, 4)) * 0.065)
+	anim.scale = shape * 4.2 * Coords.PIXELS_PER_UNIT * size_multiplier / 172.0
+	anim.flip_h = variant % 2 == 1
+	anim.modulate = [Color("#ffffff"), Color("#e5f0c9"), Color("#d2e5b8"), Color("#f0e5c8")][variant]
 	anim.offset.y = -82.0
 	add_child(anim)
 	anim.play(&"default")
@@ -209,11 +212,18 @@ func _draw() -> void:
 				var b: Vector2 = _surface_outline[(i+1)%_surface_outline.size()] * 0.84
 				draw_line(a,b,Color(light,0.48 if not lava else 0.68),maxf(1.0,s*0.05))
 		&"pine_tree":
+			var width_factor: float = 0.86 + float(_surface_variant) * 0.08
+			var height_factor: float = 0.90 + float(posmod(_surface_variant * 3, 4)) * 0.08
 			draw_rect(Rect2(-s * 0.14, -s, s * 0.28, s), Color("#795742"))
-			for i in range(3):
-				var y: float = -s * (0.7 + float(i) * 0.62)
-				var w: float = s * (0.95 - float(i) * 0.16)
-				draw_colored_polygon(PackedVector2Array([Vector2(-w,y), Vector2(0,y-s*1.35), Vector2(w,y)]), Color("#345a50").lightened(float(i)*0.09))
+			for i in range(4):
+				var y: float = -s * (0.55 + float(i) * 0.56) * height_factor
+				var w: float = s * (1.02 - float(i) * 0.18) * width_factor
+				var tip := Vector2(0, y-s*1.24*height_factor)
+				var edge := PackedVector2Array([Vector2(-w,y), Vector2(-w*0.75,y-s*0.25), tip, Vector2(w*0.75,y-s*0.25), Vector2(w,y), Vector2(0,y+s*0.12)])
+				var shade := Color("#345a50").lightened(float(i)*0.07)
+				draw_colored_polygon(edge, shade)
+				draw_colored_polygon(PackedVector2Array([tip, Vector2(-w*0.75,y-s*0.25), Vector2(-w,y), Vector2(0,y+s*0.12)]), shade.lightened(0.12))
+				draw_line(Vector2(-w*0.7,y-s*0.08), Vector2(-w*0.25,y-s*0.38), shade.lightened(0.24), maxf(1.0,s*0.065))
 		&"palm_tree":
 			draw_line(Vector2.ZERO, Vector2(s*0.25,-s*2.3), Color("#94704b"), s*0.24)
 			for i in range(7):
@@ -252,7 +262,12 @@ func _draw() -> void:
 			draw_circle(Vector2(-s*0.22,-s*2.18),s*0.24,Color("#759958"))
 			draw_circle(Vector2(s*0.48,-s*1.82),s*0.17,Color("#759958"))
 		&"bush":
-			draw_circle(Vector2(0,-s*0.2),s*0.5,Color("#65914c"))
+			var shade := Color("#65914c").lightened(float(_surface_variant)*0.035)
+			draw_circle(Vector2(0,-s*0.22),s*0.52,shade.darkened(0.22))
+			draw_circle(Vector2(-s*0.36,-s*0.26),s*0.32,shade)
+			draw_circle(Vector2(s*0.33,-s*0.28),s*0.37,shade)
+			draw_circle(Vector2(0,-s*0.46),s*0.36,shade.lightened(0.12))
+			draw_circle(Vector2(-s*0.12,-s*0.58),s*0.10,shade.lightened(0.30))
 		&"rock":
 			draw_circle(Vector2.ZERO,s*0.6,Color("#8c8983"))
 		_:
