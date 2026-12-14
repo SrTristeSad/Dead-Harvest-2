@@ -1,0 +1,101 @@
+extends Node
+const Coords := preload("res://scripts/native2d/world_coords.gd")
+const UnitBody := preload("res://scripts/native2d/unit_2d.gd")
+var failures: int = 0
+
+func _ready() -> void:
+	call_deferred("_run")
+
+
+func _run() -> void:
+	MapSession.clear()
+	var world = load("res://scenes/game_2d.tscn").instantiate()
+	world.enable_ai = false
+	add_child(world)
+	var team: int = GameState.human_team
+	var enemy: int = GameState.ai_team
+	var player = GameState.get_player(team)
+	var mini: Control = world.minimap
+	mini.size = Vector2(300, 220)
+	var here := Vector2(-32, 24)
+	var projected: Vector2 = mini.world_to_minimap(here)
+	_expect(mini.minimap_to_world(projected).distance_to(here) < 0.001, "Minimap coordinate round trip")
+	var map_rect: Rect2 = mini.map_rect()
+	_expect(is_equal_approx(map_rect.size.x / map_rect.size.y, 1.0), "Letterboxing preserves map aspect ratio")
+	mini.pan_to(projected)
+	_expect(world.camera.global_position.distance_to(Coords.to_pixels(here)) < 0.1, "Minimap camera recenter")
+	var keep: Node2D = get_tree().get_first_node_in_group("keep_team_%d" % enemy)
+	var own_keep: Node2D = get_tree().get_first_node_in_group("keep_team_%d" % team)
+	mini.refresh_marks()
+	_expect(mini.visible_actor_ids().has(own_keep.get_instance_id()) and not mini.visible_actor_ids().has(keep.get_instance_id()), "No enemy minimap intel through fog")
+	world.fog.add_reveal(team, keep.world_position_2d(), 8.0, 2.0)
+	mini.refresh_marks()
+	_expect(mini.visible_actor_ids().has(keep.get_instance_id()), "Reveal shows enemy keep")
+	world.fog.tick_reveals(2.0)
+	mini.refresh_marks()
+	_expect(not mini.visible_actor_ids().has(keep.get_instance_id()), "Explored terrain does not reveal live enemy keep")
+	world.select_idle_worker_2d()
+	_expect(Selection.units.size() == 1 and Selection.units[0].can_build() and Selection.units[0].state == UnitBody.STATE_IDLE, "Idle-worker shortcut selects worker")
+	var worker = Selection.units[0]
+	_expect(world.camera.global_position.distance_to(worker.global_position) < 0.1, "Idle worker shortcut focuses camera")
+	world.issue_minimap_order_2d(Vector2(-30, 25))
+	_expect(worker.state == UnitBody.STATE_MOVE, "Minimap sends movement command")
+	world._start_attack_move()
+	world.issue_minimap_order_2d(Vector2(-28, 24))
+	_expect(worker.state == UnitBody.STATE_ATTACK_MOVE and not world._attack_move_mode, "Minimap attack-move uses original CommandBus")
+	Selection.select_building(own_keep)
+	world.issue_minimap_order_2d(Vector2(-30, 30))
+	_expect(own_keep.has_rally and own_keep.rally_point.is_equal_approx(Vector2(-30, 30)), "Minimap rally")
+	var ids: Array[StringName] = FactionDB.producer_units(player.faction_id, own_keep.building_id)
+	if not ids.is_empty():
+		var id: StringName = ids[0]
+		var old_gold: int = player.gold
+		player.gold = 0
+		_expect(not own_keep.can_enqueue_unit(id) and not world._action_available(&"train", id), "Cannot afford training")
+		player.gold = 10000
+		_expect(own_keep.can_enqueue_unit(id) and world._action_available(&"train", id), "Training affordability refresh")
+		var money: int = player.gold
+		_expect(own_keep.can_enqueue_unit(id) and player.gold == money, "Availability check never spends gold")
+		_expect(own_keep.enqueue_unit(id), "Training queued")
+		world._refresh_match_hud()
+		_expect(world._queue_details.text.contains("Treinando:") and world._queue_details.text.contains("Fila"), "Queue progress shown")
+		player.gold = old_gold
+	world._focus_home_keep()
+	_expect(world.camera.global_position.distance_to(own_keep.global_position) < 0.1, "Home focuses keep")
+
+	# Stress the broadphase with separated groups, without a graphics benchmark.
+	for i in range(120):
+		var at := Vector2(-55.0 + float(i % 12) * 2.0, -55.0 + float(i / 12) * 2.0)
+		world.spawn_unit_2d(&"thornblade", team, at)
+	var query := Vector2(-52, -52)
+	var radius: float = 4.0
+	var nearby: Array = world.nearby_units_2d(query, radius)
+	var naive: Array = []
+	for actor in get_tree().get_nodes_in_group("units"):
+		if is_instance_valid(actor) and not actor.dead and actor.world_position_2d().distance_to(query) <= radius:
+			naive.append(actor)
+	_expect(nearby.size() == naive.size(), "Spatial index returns exact neighborhood")
+	for actor in naive:
+		_expect(nearby.has(actor), "No missing nearby unit")
+	_expect(world.unit_index.last_candidates < world.unit_index.indexed_count, "Broadphase avoids scanning entire army on this fixture")
+	var added = world.spawn_unit_2d(&"thornblade", team, query)
+	_expect(world.nearby_units_2d(query, radius).has(added), "Spawn invalidates cache")
+	added.apply_damage(added.hp * 3)
+	_expect(not world.nearby_units_2d(query, radius).has(added), "Dead actor excluded immediately")
+	_expect(_count_3d(world) == 0, "UI and spatial index add no 3D nodes")
+	if failures == 0:
+		print("[PASS] native 2D minimap, HUD and spatial index probe")
+	get_tree().quit(0 if failures == 0 else 1)
+
+
+func _count_3d(root: Node) -> int:
+	var count: int = 1 if root is Node3D else 0
+	for child in root.get_children():
+		count += _count_3d(child)
+	return count
+
+
+func _expect(ok: bool, message: String) -> void:
+	if not ok:
+		push_error(message)
+		failures += 1

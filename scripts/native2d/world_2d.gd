@@ -17,6 +17,16 @@ const CorpseBody := preload("res://scripts/native2d/corpse_2d.gd")
 const FogBody := preload("res://scripts/native2d/fog_2d.gd")
 const BlockerBody := preload("res://scripts/native2d/temporary_blocker_2d.gd")
 const NativeSave := preload("res://scripts/native2d/native_match_save.gd")
+const MinimapBody := preload("res://scripts/native2d/minimap_2d.gd")
+const SpatialIndex := preload("res://scripts/native2d/unit_spatial_index.gd")
+var minimap: Control
+var unit_index = SpatialIndex.new()
+var _unit_index_frame: int = -1
+var _idle_worker_cursor: int = -1
+var _idle_button: Button
+var _queue_details: Label
+var _hud_refresh_left: float = 0.0
+var _attack_move_mode: bool = false
 var _pending_husk_rebirths: Array[Dictionary] = []
 var _save_slot_picker: OptionButton
 var _save_feedback: Label
@@ -489,7 +499,7 @@ func _build_overlay() -> void:
 	add_child(layer)
 	_status = Label.new()
 	_status.position = Vector2(20, 18)
-	_status.add_theme_font_size_override("font_size", 22)
+	_status.add_theme_font_size_override("font_size", 25)
 	_status.add_theme_color_override("font_outline_color", Color.BLACK)
 	_status.add_theme_constant_override("outline_size", 5)
 	_status.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -501,6 +511,7 @@ func _build_overlay() -> void:
 	_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_overlay.draw.connect(_draw_selection)
 	_build_command_panel(layer)
+	_build_minimap_panel(layer)
 	_build_faction_panel(layer)
 	_build_save_panel(layer)
 	Selection.selection_changed.connect(_refresh_commands)
@@ -520,6 +531,16 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not GameState.match_active:
 		return
 	if event is InputEventMouseButton:
+		if _attack_move_mode and event.pressed:
+			if event.button_index == MOUSE_BUTTON_LEFT:
+				issue_ground_order_2d(Coords.to_world(get_global_mouse_position()), true)
+				_attack_move_mode = false
+				queue_redraw()
+				return
+			if event.button_index == MOUSE_BUTTON_RIGHT:
+				_attack_move_mode = false
+				queue_redraw()
+				return
 		if _faction_power_mode != &"" and event.pressed:
 			if event.button_index == MOUSE_BUTTON_LEFT:
 				CommandBus.submit_native_2d(&"faction_power", GameState.human_team, [], null, Coords.to_world(get_global_mouse_position()), {"power_id": String(_faction_power_mode)})
@@ -563,7 +584,10 @@ func _unhandled_input(event: InputEvent) -> void:
 				Selection.assign_group(idx)
 			else:
 				Selection.recall_group(idx, event.shift_pressed)
+		elif key == KEY_HOME:
+			_focus_home_keep()
 		elif key == KEY_ESCAPE:
+			_attack_move_mode = false
 			_clear_power_mode()
 			_build_mode = &""
 			Selection.clear()
@@ -618,6 +642,7 @@ func _exit_tree() -> void:
 
 func _on_native_match_ended(winner: int) -> void:
 	_match_result = "VITÓRIA" if winner == GameState.human_team else "DERROTA"
+	_attack_move_mode = false
 	_build_mode = &""
 	_clear_power_mode()
 	MapSession.last_match_winner_team = winner
@@ -676,14 +701,19 @@ func _build_command_panel(layer: CanvasLayer) -> void:
 	var panel := PanelContainer.new()
 	layer.add_child(panel)
 	panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	panel.offset_top = -112
+	panel.offset_top = -144
 	var col := VBoxContainer.new()
 	panel.add_child(col)
 	_details = Label.new()
-	_details.add_theme_font_size_override("font_size", 16)
+	_details.add_theme_font_size_override("font_size", 20)
 	col.add_child(_details)
+	_queue_details = Label.new()
+	_queue_details.add_theme_font_size_override("font_size", 17)
+	_queue_details.add_theme_color_override("font_color", Color("#dfc797"))
+	_queue_details.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	col.add_child(_queue_details)
 	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size.y = 70
+	scroll.custom_minimum_size.y = 78
 	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	col.add_child(scroll)
 	_command_panel = HBoxContainer.new()
@@ -711,6 +741,7 @@ func _refresh_commands() -> void:
 			elif hero.get_power_cooldown(power_id) > 0.0:
 				label += "\n%ds" % ceili(hero.get_power_cooldown(power_id))
 			_add_action(label, _set_power_mode.bind(power_id), not hero.can_use_power(power_id))
+		_add_action("Ataque-mover", _start_attack_move)
 		_add_action("Parar", _stop_selected)
 		return
 	for unit in Selection.units:
@@ -718,7 +749,9 @@ func _refresh_commands() -> void:
 			for id in FactionDB.placeable_building_ids():
 				if unit.can_build_structure(id):
 					var spec: Dictionary = FactionDB.building(id)
-					_add_action("%s\n%d ouro" % [spec.get("display_name", id), spec.get("cost", 0)], _set_build_mode.bind(id))
+					_add_action("%s\n%d ouro" % [spec.get("display_name", id), spec.get("cost", 0)], _set_build_mode.bind(id), false, &"build", id)
+			_add_action("Ataque-mover", _start_attack_move)
+			_add_action("Parar", _stop_selected)
 			return
 	if Selection.has_building() and Selection.building.team == team:
 		var building = Selection.building
@@ -727,10 +760,10 @@ func _refresh_commands() -> void:
 			if building.upgrading_producer or building.researching_tech:
 				return
 			if building.can_upgrade_tier():
-				_add_action("Torre nível %d\n%d ouro" % [building.tier + 1, building.next_tier_cost()], _upgrade_selected.bind(&"upgrade_tower"))
+				_add_action("Torre nível %d\n%d ouro" % [building.tier + 1, building.next_tier_cost()], _upgrade_selected.bind(&"upgrade_tower"), false, &"tower")
 			if building.can_upgrade_producer():
 				var upgrade: Dictionary = FactionDB.building(building.next_producer_upgrade_target())
-				_add_action("%s\n%d ouro" % [upgrade.get("display_name", "Evoluir"), building.next_producer_upgrade_cost()], _upgrade_selected.bind(&"upgrade_producer"))
+				_add_action("%s\n%d ouro" % [upgrade.get("display_name", "Evoluir"), building.next_producer_upgrade_cost()], _upgrade_selected.bind(&"upgrade_producer"), false, &"upgrade")
 			for tech_id in building.tech_research_options():
 				if p.has_researched_tech(tech_id):
 					continue
@@ -738,25 +771,30 @@ func _refresh_commands() -> void:
 				if not NativeTech.supported(tech_id):
 					_add_action("%s\nPorte pendente" % research.get("display_name", tech_id), Callable(), true)
 				else:
-					_add_action("%s\n%d ouro" % [research.get("display_name", tech_id), FactionDB.research_cost(tech_id)], _research_selected.bind(tech_id), not building.can_research_tech(tech_id))
+					_add_action("%s\n%d ouro" % [research.get("display_name", tech_id), FactionDB.research_cost(tech_id)], _research_selected.bind(tech_id), false, &"research", tech_id)
 			for id in FactionDB.producer_units(p.faction_id, building.building_id):
 				var spec: Dictionary = FactionDB.unit(id)
-				_add_action("%s\n%d ouro" % [spec.get("display_name", id), FactionDB.unit_train_cost(id)], _train_selected.bind(id))
+				_add_action("%s\n%d ouro" % [spec.get("display_name", id), FactionDB.unit_train_cost(id)], _train_selected.bind(id), false, &"train", id)
 	elif not Selection.units.is_empty():
+		_add_action("Ataque-mover", _start_attack_move)
 		_add_action("Parar", _stop_selected)
 
 
-func _add_action(caption: String, action: Callable, disabled: bool = false) -> void:
+func _add_action(caption: String, action: Callable, disabled: bool = false, kind: StringName = &"", id: StringName = &"") -> void:
 	var button := Button.new()
 	button.text = caption
-	button.custom_minimum_size = Vector2(112, 58)
-	button.disabled = disabled
+	button.custom_minimum_size = Vector2(132, 64)
+	button.add_theme_font_size_override("font_size", 17)
+	button.set_meta("action_kind", kind)
+	button.set_meta("action_id", id)
+	button.disabled = disabled or (kind != &"" and not _action_available(kind, id))
 	if action.is_valid():
 		button.pressed.connect(action)
 	_command_panel.add_child(button)
 
 
 func _set_build_mode(id: StringName) -> void:
+	_attack_move_mode = false
 	_clear_power_mode()
 	_build_mode = id
 	queue_redraw()
@@ -791,55 +829,134 @@ func _stop_selected() -> void:
 	CommandBus.submit_native_2d(&"stop", GameState.human_team, _commandable_units())
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if _status == null:
 		return
-	var p = GameState.get_player(GameState.human_team)
-	if p != null:
-		_status.text = "Ouro: %d    Unidades: %d    Tempo: %ds   %s" % [p.gold, p.units.size(), int(GameState.match_time), _match_result]
-	if _details != null:
-		if Selection.has_building():
-			var b = Selection.building
-			_details.text = "%s   HP %d/%d   Fila: %d" % [b.data.get("display_name", b.building_id), b.hp, b.max_hp, b.queue.size()]
-			if b.is_defense():
-				_details.text += "   Nível %d" % b.tier
-			if b.upgrading_producer:
-				_details.text += "   Evolução: %d%%" % roundi(b.producer_upgrade_progress_ratio() * 100)
-			elif b.researching_tech:
-				_details.text += "   Pesquisa: %d%%" % roundi(b.tech_research_progress_ratio() * 100)
-			var active_research: Array[String] = []
-			if p != null:
-				for other in p.buildings:
-					if is_instance_valid(other) and other.researching_tech:
-						active_research.append(String(other.current_tech_research_target()))
-			var signature: String = "%s/%s/%d/%s/%s/%s/%s" % [b.get_instance_id(), b.building_id, b.tier, b.under_construction, b.upgrading_producer, active_research, p.researched_tech_ids() if p != null else []]
-			if signature != _command_signature:
-				_command_signature = signature
-				_refresh_commands()
-		else:
-			var hero: Node2D = _selected_hero()
-			if hero != null:
-				_details.text = "%s | Nível %d | XP %d/%s | HP %d/%d" % [hero.data.get("display_name", hero.unit_id), hero.level, hero.xp, str(hero.get_xp_to_next()) if hero.get_xp_to_next() >= 0 else "MAX", hero.hp, hero.max_hp]
-				var parts: Array[String] = []
-				for id in FactionDB.powers_for_hero(hero.unit_id):
-					parts.append("%s:%d:%s" % [id, ceili(hero.get_power_cooldown(id)), hero.can_use_power(id)])
-				var signature: String = "%s/%d/%s" % [hero.get_instance_id(), hero.level, parts]
-				if signature != _command_signature:
-					_command_signature = signature
-					_refresh_commands()
-			else:
-				_details.text = "Selecionadas: %d | botão direito: mover / atacar / coletar / reparar" % Selection.units.size()
 	if _power_mode != &"":
 		if not is_instance_valid(_power_caster) or _selected_hero() != _power_caster or not _power_caster.can_use_power(_power_mode):
 			_clear_power_mode()
 		else:
 			queue_redraw()
-	_refresh_faction_panel()
-	if _build_mode != &"" or _faction_power_mode != &"":
+	if _attack_move_mode and (_commandable_units().is_empty() or not GameState.match_active):
+		_attack_move_mode = false
 		queue_redraw()
+	if _build_mode != &"" or _faction_power_mode != &"" or _attack_move_mode:
+		queue_redraw()
+	_hud_refresh_left -= delta
+	if _hud_refresh_left > 0.0:
+		return
+	_hud_refresh_left = 0.15
+	_refresh_match_hud()
+
+
+func _refresh_match_hud() -> void:
+	var p = GameState.get_player(GameState.human_team)
+	if p == null:
+		return
+	var army: int = 0
+	var workers: int = 0
+	var idle: int = 0
+	var cargo: int = 0
+	var temporary: int = 0
+	for actor in p.units:
+		if not is_instance_valid(actor) or actor.dead:
+			continue
+		if actor.has_meta("temporary_summon"):
+			temporary += 1
+		elif actor.can_build():
+			workers += 1
+			cargo += actor.harvest_cargo()
+			if actor.state == UnitBody.STATE_IDLE:
+				idle += 1
+		else:
+			army += 1
+	_status.text = "Ouro %d   |   Exército %d   |   Trabalhadores %d (%d livres)   |   %02d:%02d   %s" % [p.gold, army, workers, idle, int(GameState.match_time) / 60, int(GameState.match_time) % 60, _match_result]
+	if temporary > 0:
+		_status.text += "   |   Invocações %d" % temporary
+	if is_instance_valid(_idle_button):
+		_idle_button.text = "Ociosos: %d" % idle
+		_idle_button.disabled = idle == 0 or not GameState.match_active
+	_queue_details.text = "Ouro em transporte: %d  |  Home: castelo  |  Minimap: esquerdo câmera, direito ordem" % cargo
+	if Selection.has_building():
+		var b = Selection.building
+		_details.text = "%s   |   HP %d/%d" % [b.data.get("display_name", b.building_id), b.hp, b.max_hp]
+		if b.is_defense():
+			_details.text += "   |   Nível %d" % b.tier
+		if b.team == GameState.human_team:
+			if b.under_construction:
+				var percent: int = roundi(100.0 * (1.0 - b.build_time_left / maxf(0.001, float(b.data.get("build_time", 1.0)))))
+				_queue_details.text = "Construção: %d%% — %.1fs" % [clampi(percent, 0, 100), b.build_time_left]
+			elif b.upgrading_producer:
+				_queue_details.text = "Evolução: %d%% — %.1fs" % [roundi(b.producer_upgrade_progress_ratio() * 100), b.producer_upgrade_left]
+			elif b.researching_tech:
+				var spec: Dictionary = FactionDB.tech(b.current_tech_research_target())
+				_queue_details.text = "Pesquisa: %s — %d%% — %.1fs" % [spec.get("display_name", b.current_tech_research_target()), roundi(b.tech_research_progress_ratio() * 100), b.tech_research_left]
+			elif not b.queue.is_empty():
+				var item: Dictionary = FactionDB.unit(b.queue[0])
+				var duration: float = maxf(0.001, float(item.get("train_time", 1.0)))
+				var progress: int = roundi(100.0 * (1.0 - b.current_train_left / duration))
+				var next: Array[String] = []
+				for i in range(1, b.queue.size()):
+					next.append(String(FactionDB.unit(b.queue[i]).get("display_name", b.queue[i])))
+				_queue_details.text = "Treinando: %s %d%% (%.1fs) | Fila %d/8%s" % [item.get("display_name", b.queue[0]), clampi(progress, 0, 100), b.current_train_left, b.queue.size(), " | Depois: " + ", ".join(next) if not next.is_empty() else ""]
+			elif b.is_harvest_source():
+				_queue_details.text = "Coleta: %.1f ouro/s por trabalhador | Vagas %d/%d" % [b.harvest_gold_per_second(), b.active_harvester_count(), b.harvest_worker_capacity()]
+		var active_research: Array[String] = []
+		for other in p.buildings:
+			if is_instance_valid(other) and other.researching_tech:
+				active_research.append(String(other.current_tech_research_target()))
+		var signature: String = "%s/%s/%d/%s/%s/%s/%s" % [b.get_instance_id(), b.building_id, b.tier, b.under_construction, b.upgrading_producer, active_research, p.researched_tech_ids()]
+		if signature != _command_signature:
+			_command_signature = signature
+			_refresh_commands()
+	else:
+		var hero: Node2D = _selected_hero()
+		if hero != null:
+			_details.text = "%s | Nível %d | XP %d/%s | HP %d/%d" % [hero.data.get("display_name", hero.unit_id), hero.level, hero.xp, str(hero.get_xp_to_next()) if hero.get_xp_to_next() >= 0 else "MAX", hero.hp, hero.max_hp]
+			var parts: Array[String] = []
+			for id in FactionDB.powers_for_hero(hero.unit_id):
+				parts.append("%s:%d:%s" % [id, ceili(hero.get_power_cooldown(id)), hero.can_use_power(id)])
+			var signature: String = "%s/%d/%s" % [hero.get_instance_id(), hero.level, parts]
+			if signature != _command_signature:
+				_command_signature = signature
+				_refresh_commands()
+		elif not Selection.units.is_empty():
+			var total_hp: int = 0
+			var max_total: int = 0
+			var count: int = 0
+			var carried: int = 0
+			for actor in Selection.units:
+				if is_instance_valid(actor) and not actor.dead:
+					count += 1
+					total_hp += actor.hp
+					max_total += actor.max_hp
+					if actor.can_build():
+						carried += actor.harvest_cargo()
+			_details.text = "%d selecionados | HP %d/%d | Ouro carregado %d" % [count, total_hp, max_total, carried]
+			if count == 1 and is_instance_valid(Selection.units[0]):
+				var unit = Selection.units[0]
+				var states: Array[String] = ["Ocioso", "Movendo", "Ataque-mover", "Atacando", "Morto", "Construindo", "Reparando", "Coletando"]
+				_details.text = "%s | HP %d/%d | %s | Ouro carregado %d" % [unit.data.get("display_name", unit.unit_id), unit.hp, unit.max_hp, states[clampi(unit.state, 0, 7)], carried]
+		else:
+			_details.text = "Selecione tropas ou construções. Clique direito para dar ordens."
+	if _attack_move_mode:
+		_queue_details.text = "ATAQUE-MOVER: escolha destino com o esquerdo; direito cancela."
+	elif _build_mode != &"":
+		_queue_details.text = "CONSTRUÇÃO: clique no terreno; direito cancela."
+	elif _power_mode != &"" or _faction_power_mode != &"":
+		_queue_details.text = "PODER: escolha o alvo; direito cancela."
+	_refresh_action_availability()
+	_refresh_faction_panel()
+
 
 
 func _draw() -> void:
+	if _attack_move_mode:
+		var at: Vector2 = to_local(get_global_mouse_position())
+		draw_arc(at, 18.0, 0.0, TAU, 24, Color("#f08d6f"), 2.0)
+		draw_line(at - Vector2(28, 0), at + Vector2(28, 0), Color("#f08d6f"), 2.0)
+		draw_line(at - Vector2(0, 28), at + Vector2(0, 28), Color("#f08d6f"), 2.0)
+		return
 	if _faction_power_mode != &"":
 		var radius: float = clampf(float(FactionDB.faction_power(_faction_power_mode).get("radius", 0.0)), 0.6, 30.0) * Coords.PIXELS_PER_UNIT
 		var at: Vector2 = to_local(get_global_mouse_position())
@@ -885,6 +1002,7 @@ func _set_power_mode(id: StringName) -> void:
 	if hero == null or not hero.can_use_power(id):
 		return
 	_build_mode = &""
+	_attack_move_mode = false
 	_faction_power_mode = &""
 	_power_caster = hero
 	_power_mode = id
@@ -1071,6 +1189,7 @@ func _set_faction_mode(id: StringName) -> void:
 	if not GameState.can_use_faction_power(GameState.human_team, id):
 		return
 	_clear_power_mode()
+	_attack_move_mode = false
 	_build_mode = &""
 	_faction_power_mode = id
 	queue_redraw()
@@ -1163,3 +1282,149 @@ func _request_exit_to_menu() -> void:
 			SceneTransition.go("res://scenes/main_menu.tscn")
 		)
 	_exit_confirm.popup_centered()
+
+
+func _build_minimap_panel(layer: CanvasLayer) -> void:
+	var panel := PanelContainer.new()
+	panel.name = "NativeMinimapPanel"
+	layer.add_child(panel)
+	panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	panel.offset_left = 12
+	panel.offset_right = 320
+	panel.offset_top = -464
+	panel.offset_bottom = -152
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 5)
+	panel.add_child(column)
+	var title := Label.new()
+	title.text = String(map_data.get("display_name", "Campo de batalha"))
+	title.add_theme_font_size_override("font_size", 19)
+	column.add_child(title)
+	minimap = MinimapBody.new()
+	minimap.name = "NativeMinimap"
+	var extent: Array = map_data.get("size", [140, 140])
+	var span := Vector2(float(extent[0]), float(extent[1]))
+	minimap.setup(self, Rect2(-span * 0.5, span))
+	minimap.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	column.add_child(minimap)
+	var legend := Label.new()
+	legend.text = "Azul: aliados  |  Vermelho: inimigos"
+	legend.add_theme_font_size_override("font_size", 14)
+	column.add_child(legend)
+	var row := HBoxContainer.new()
+	column.add_child(row)
+	_idle_button = Button.new()
+	_idle_button.text = "Ociosos"
+	_idle_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_idle_button.pressed.connect(select_idle_worker_2d)
+	row.add_child(_idle_button)
+	var home := Button.new()
+	home.text = "Castelo"
+	home.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	home.pressed.connect(_focus_home_keep)
+	row.add_child(home)
+
+
+func center_camera_2d(at: Vector2) -> void:
+	if is_instance_valid(camera) and at.is_finite():
+		camera.global_position = Coords.to_pixels(at).clamp(camera.bounds.position, camera.bounds.end)
+		camera.force_update_scroll()
+
+
+func _focus_home_keep() -> void:
+	var p = GameState.get_player(GameState.human_team)
+	if p == null:
+		return
+	for actor in p.buildings:
+		if is_instance_valid(actor) and not actor.dead and actor.is_keep():
+			center_camera_2d(actor.world_position_2d())
+			return
+
+
+func select_idle_worker_2d() -> void:
+	if not GameState.match_active or _leaving_match:
+		return
+	var p = GameState.get_player(GameState.human_team)
+	if p == null or p.units.is_empty():
+		return
+	for offset in range(1, p.units.size() + 1):
+		var i: int = posmod(_idle_worker_cursor + offset, p.units.size())
+		var actor = p.units[i]
+		if is_instance_valid(actor) and not actor.dead and actor.can_build() and not actor.has_meta("temporary_summon") and actor.state == UnitBody.STATE_IDLE:
+			_idle_worker_cursor = i
+			_attack_move_mode = false
+			_build_mode = &""
+			_clear_power_mode()
+			Selection.select_units([actor])
+			center_camera_2d(actor.world_position_2d())
+			return
+
+
+func _start_attack_move() -> void:
+	if not GameState.match_active or _commandable_units().is_empty():
+		return
+	_build_mode = &""
+	_clear_power_mode()
+	_attack_move_mode = true
+	queue_redraw()
+
+
+func issue_ground_order_2d(at: Vector2, attack_move: bool = false) -> void:
+	if not GameState.match_active or _leaving_match or not contains_world_point_2d(at):
+		return
+	var units: Array = _commandable_units()
+	if not units.is_empty():
+		var kind: StringName = &"attack_move" if attack_move else &"move"
+		CommandBus.submit_native_2d(kind, GameState.human_team, units, null, at)
+	elif not attack_move and Selection.has_building() and Selection.building.team == GameState.human_team:
+		CommandBus.submit_native_2d(&"rally", GameState.human_team, [], Selection.building, at)
+
+
+func issue_minimap_order_2d(at: Vector2) -> void:
+	if _build_mode != &"" or _power_mode != &"" or _faction_power_mode != &"":
+		_build_mode = &""
+		_clear_power_mode()
+		return
+	issue_ground_order_2d(at, _attack_move_mode)
+	_attack_move_mode = false
+	queue_redraw()
+
+
+func _action_available(kind: StringName, id: StringName) -> bool:
+	if not GameState.match_active or _leaving_match:
+		return false
+	var team: int = GameState.human_team
+	if kind == &"build":
+		for actor in Selection.units:
+			if is_instance_valid(actor) and not actor.dead and actor.team == team and actor.can_build_structure(id):
+				return GameState.can_afford(team, int(FactionDB.building(id).get("cost", -1)))
+		return false
+	if not Selection.has_building() or Selection.building.team != team:
+		return false
+	var b = Selection.building
+	match kind:
+		&"train": return b.can_enqueue_unit(id)
+		&"tower": return b.can_upgrade_tier() and GameState.can_afford(team, b.next_tier_cost())
+		&"upgrade": return b.can_upgrade_producer() and GameState.can_afford(team, b.next_producer_upgrade_cost())
+		&"research": return b.can_research_tech(id) and GameState.can_afford(team, FactionDB.research_cost(id))
+	return false
+
+
+func _refresh_action_availability() -> void:
+	for button in _command_panel.get_children():
+		var kind: StringName = button.get_meta("action_kind", &"")
+		if kind != &"":
+			var available: bool = _action_available(kind, button.get_meta("action_id", &""))
+			button.disabled = not available
+
+
+func invalidate_unit_spatial_index() -> void:
+	_unit_index_frame = -1
+
+
+func nearby_units_2d(at: Vector2, radius: float) -> Array:
+	var frame: int = Engine.get_physics_frames()
+	if _unit_index_frame != frame:
+		unit_index.rebuild(get_tree().get_nodes_in_group("units"))
+		_unit_index_frame = frame
+	return unit_index.nearby(at, radius)

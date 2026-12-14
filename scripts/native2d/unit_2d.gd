@@ -157,6 +157,9 @@ func _ready() -> void:
 	if player != null:
 		player.add_unit(self)
 	CommandBus.register_node(self, &"unit")
+	var world: Node = get_tree().get_first_node_in_group("native_rts_world")
+	if world != null:
+		world.invalidate_unit_spatial_index()
 	if not has_meta("mirage_decoy"):
 		_apply_researched_techs()
 	if _is_mechanical_2d():
@@ -383,14 +386,15 @@ func _try_auto_acquire_enemy() -> bool:
 	var nearest: Node2D
 	var moving_fire: bool = state == STATE_ATTACK_MOVE and _can_fire_while_attack_moving()
 	var best: float = float(data.get("attack_range", 0.0)) * (1.0 if moving_fire else AUTO_ACQUIRE_RANGE_MULT)
-	for group in ["team_%d" % enemy_team, "buildings_team_%d" % enemy_team]:
-		for actor in get_tree().get_nodes_in_group(group):
-			if not _is_live_actor(actor) or not _can_see_target(actor):
-				continue
-			var distance: float = maxf(0.0, world_position_2d().distance_to(actor.world_position_2d()) - _building_edge_radius(actor))
-			if distance < best:
-				best = distance
-				nearest = actor
+	var candidates: Array = _nearby_units_2d(best)
+	candidates.append_array(get_tree().get_nodes_in_group("buildings_team_%d" % enemy_team))
+	for actor in candidates:
+		if not is_instance_valid(actor) or not _is_live_actor(actor) or actor.team != enemy_team:
+			continue
+		var distance: float = maxf(0.0, world_position_2d().distance_to(actor.world_position_2d()) - _building_edge_radius(actor))
+		if distance < best and _can_see_target(actor):
+			best = distance
+			nearest = actor
 	if nearest == null:
 		return false
 	target = nearest
@@ -1852,8 +1856,8 @@ func _steer_around_units(desired: Vector2, speed: float, delta: float) -> Vector
 	var correction: Vector2 = Vector2.ZERO
 	var at: Vector2 = world_position_2d()
 	var heading: Vector2 = desired.normalized()
-	for other in get_tree().get_nodes_in_group("units"):
-		if other == self or not _is_live_actor(other):
+	for other in _nearby_units_2d(reach + body_radius_2d() + OAK_RADIUS + 0.2):
+		if other == self or not is_instance_valid(other) or not _is_live_actor(other):
 			continue
 		if pass_range > 0.0 and other.team == team and other.unit_id != &"walking_oak":
 			continue
@@ -2015,6 +2019,7 @@ func _apply_feral_leap_2d(at: Vector2, radius: float) -> bool:
 		return false
 	_cancel_orders()
 	global_position = Coords.to_pixels(landing)
+	world.invalidate_unit_spatial_index()
 	_face_2d(victim_pos)
 	var damage: int = FactionDB.damage_after_bonus(get_archetype(), victim.get_archetype(), int(data.damage), get_faction_id(), victim.get_faction_id())
 	if victim.has_method("has_status_effect") and victim.has_status_effect(&"counter_immunity"):
@@ -2216,3 +2221,10 @@ func _refresh_related_passives() -> void:
 		for actor in p.buildings:
 			if is_instance_valid(actor) and actor is Node2D and not actor.dead:
 				actor.refresh_effective_max_hp()
+
+
+func _nearby_units_2d(radius: float) -> Array:
+	var world: Node = get_tree().get_first_node_in_group("native_rts_world")
+	if world != null:
+		return world.nearby_units_2d(world_position_2d(), radius)
+	return get_tree().get_nodes_in_group("units")

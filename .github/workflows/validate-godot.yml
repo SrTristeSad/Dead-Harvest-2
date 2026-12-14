@@ -143,3 +143,9 @@ jobs:
           set -euo pipefail
           timeout 120 /tmp/godot/godot --headless --path . --scene res://scenes/tests/native_2d_menu_probe.tscn 2>&1 | tee /tmp/nativemenu.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Failed to load script' /tmp/nativemenu.log; then exit 1; fi
+      - name: Run native 2D minimap, HUD and spatial index probe
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 120 /tmp/godot/godot --headless --path . --scene res://scenes/tests/native_2d_interface_probe.tscn 2>&1 | tee /tmp/nativeinterface.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Failed to load script' /tmp/nativeinterface.log; then exit 1; fi

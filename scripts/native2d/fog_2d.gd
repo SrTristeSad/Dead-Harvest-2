@@ -20,6 +20,7 @@ var _sources_range: PackedFloat32Array
 var _reveals: Array[Dictionary] = []
 var _texture: ImageTexture
 var _tick_left: float = 0.0
+var visibility_revision: int = 0
 
 
 func setup(extent: Vector2, viewer: int) -> void:
@@ -166,6 +167,7 @@ func update_visibility() -> void:
 		if is_instance_valid(corpse) and corpse is Node2D and corpse.has_method("available"):
 			corpse.visible = corpse.available() and point_visible(corpse.world_position_2d())
 	Selection.prune_invalid()
+	visibility_revision += 1
 	# Headless CI still evaluates the exact grid; no GPU texture is needed.
 	if DisplayServer.get_name().to_lower() != "headless":
 		_update_texture()
@@ -203,3 +205,7 @@ func _update_texture() -> void:
 func _draw() -> void:
 	if _texture != null:
 		draw_texture_rect(_texture, Rect2(Coords.to_pixels(world_bounds.position), Coords.to_pixels(world_bounds.size)), false)
+
+
+func mask_texture() -> Texture2D:
+	return _texture

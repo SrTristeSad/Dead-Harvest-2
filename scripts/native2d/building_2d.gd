@@ -147,7 +147,7 @@ func _draw() -> void:
 	if is_defense() or bool(data.get("producer_upgrade", false)):
 		var marker: String = ["I", "II", "III"][clampi(tier - 1, 0, 2)] if is_defense() else "★"
 		draw_string(ThemeDB.fallback_font, Vector2(-12, -size.y * 0.5 - 23), marker, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color("#ffdb75"))
-	if selected or under_construction or upgrading_producer or researching_tech or hp < max_hp:
+	if selected or under_construction or upgrading_producer or researching_tech or hp < max_hp or not queue.is_empty():
 		var bar := Rect2(-size.x * 0.4, -size.y * 0.5 - 10, size.x * 0.8, 6)
 		var ratio: float = 1.0 - build_time_left / maxf(0.001, float(data.get("build_time", 1.0))) if under_construction else float(hp) / maxf(1.0, float(max_hp))
 		if upgrading_producer:
@@ -156,6 +156,12 @@ func _draw() -> void:
 			ratio = tech_research_progress_ratio()
 		draw_rect(bar, Color("#34292b"))
 		draw_rect(Rect2(bar.position, Vector2(bar.size.x * clampf(ratio, 0, 1), bar.size.y)), Color("#e4c16a") if under_construction or upgrading_producer or researching_tech else Color("#7bc96c"))
+		if not queue.is_empty() and not under_construction and not upgrading_producer and not researching_tech:
+			var duration: float = maxf(0.001, float(FactionDB.unit(queue[0]).get("train_time", 1.0)))
+			var progress: float = clampf(1.0 - current_train_left / duration, 0.0, 1.0)
+			var train_bar := Rect2(bar.position + Vector2(0, -9), Vector2(bar.size.x, 5))
+			draw_rect(train_bar, Color("#34292b"))
+			draw_rect(Rect2(train_bar.position, Vector2(train_bar.size.x * progress, train_bar.size.y)), Color("#e4c16a"))
 
 
 func _physics_process(delta: float) -> void:
@@ -329,7 +335,7 @@ func _prune_harvesters() -> void:
 		if "state" in worker and bool(worker.get("dead")):
 			_assigned_harvesters.remove_at(i)
 
-func enqueue_unit(uid: StringName) -> bool:
+func can_enqueue_unit(uid: StringName) -> bool:
 	uid = FactionDB.normalize_unit_id(uid)
 	if dead or under_construction or upgrading_producer or researching_tech:
 		return false
@@ -353,7 +359,16 @@ func enqueue_unit(uid: StringName) -> bool:
 	# Cap queue size
 	if queue.size() + batch_count > 8:
 		return false
-	if not GameState.spend(team, train_cost):
+	return GameState.can_afford(team, train_cost)
+
+
+func enqueue_unit(uid: StringName) -> bool:
+	uid = FactionDB.normalize_unit_id(uid)
+	if not can_enqueue_unit(uid):
+		return false
+	var udata: Dictionary = FactionDB.unit(uid)
+	var batch_count: int = FactionDB.unit_train_batch_count(uid)
+	if not GameState.spend(team, FactionDB.unit_train_cost(uid)):
 		return false
 	var was_empty: bool = queue.is_empty()
 	var squad_tag: StringName = SquadScript.next_training_tag(team) if batch_count > 1 else &""
@@ -362,6 +377,7 @@ func enqueue_unit(uid: StringName) -> bool:
 		queue_squad_tags.append(squad_tag)
 	if was_empty:
 		current_train_left = udata.train_time
+	queue_redraw()
 	queue_changed.emit()
 	return true
 
@@ -369,6 +385,7 @@ func _producer_tick(delta: float) -> void:
 	if queue.is_empty():
 		return
 	current_train_left = max(0.0, current_train_left - delta * _effective_train_speed_mult())
+	queue_redraw()
 	if current_train_left <= 0.0:
 		var uid: StringName = queue.pop_front()
 		var squad_tag: StringName = queue_squad_tags.pop_front() if not queue_squad_tags.is_empty() else &""
