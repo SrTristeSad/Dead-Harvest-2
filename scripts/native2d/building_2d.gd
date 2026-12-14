@@ -21,6 +21,7 @@ var dead: bool = false
 var under_construction: bool = false
 var selected: bool = false
 var _in_fog: bool = false
+var _construction_fx_left: float = 0.0
 var _sprite: Sprite2D
 var _owner: String
 const SquadScript := preload("res://scripts/core/squad.gd")
@@ -257,6 +258,12 @@ func _construction_tick(delta: float) -> void:
 	var ratio: float = 1.0 - build_time_left / maxf(0.001, float(data.build_time))
 	hp = int(round(lerp(float(max_hp) / 10.0, float(max_hp), ratio)))
 	build_progress.emit(ratio)
+	_construction_fx_left -= delta
+	if _construction_fx_left <= 0.0:
+		_construction_fx_left = 0.6
+		var world: Node = get_tree().get_first_node_in_group("native_rts_world")
+		if is_instance_valid(world):
+			world.emit_actor_ambient_2d(self, &"build", 3)
 	if build_time_left <= 0.0:
 		under_construction = false
 		hp = max_hp
@@ -327,6 +334,8 @@ func apply_damage(amount: int, source: Node = null) -> void:
 		feedback_world.spawn_combat_value_2d(self, old_hp - hp, false)
 	queue_redraw()
 	if hp == 0:
+		if is_instance_valid(feedback_world):
+			feedback_world.emit_actor_ambient_2d(self, &"rubble", 18)
 		dead = true
 		collision_layer = 0
 		NavSystem.release_area_2d(_owner)
