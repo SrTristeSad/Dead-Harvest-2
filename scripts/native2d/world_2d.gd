@@ -22,6 +22,9 @@ const SpatialIndex := preload("res://scripts/native2d/unit_spatial_index.gd")
 var minimap: Control
 var unit_index = SpatialIndex.new()
 var _unit_index_frame: int = -1
+var building_index = SpatialIndex.new()
+var _building_index_revision: int = -1
+var _building_index_max_radius: float = 0.0
 var _idle_worker_cursor: int = -1
 var _idle_button: Button
 var _queue_details: Label
@@ -1629,6 +1632,30 @@ func _refresh_action_availability() -> void:
 
 func invalidate_unit_spatial_index() -> void:
 	_unit_index_frame = -1
+
+
+func nearby_buildings_2d(at: Vector2, radius: float, owner_team: int) -> Array:
+	# Buildings are static. Their reservations change the nav revision on
+	# creation/destruction, so a single shared broadphase serves all units.
+	var revision: int = NavSystem.get_revision()
+	if _building_index_revision != revision:
+		var buildings: Array = get_tree().get_nodes_in_group("buildings")
+		building_index.rebuild(buildings)
+		_building_index_max_radius = 0.0
+		for building in buildings:
+			if is_instance_valid(building) and building is Node2D and not building.dead:
+				var fp: Vector2 = building.get_footprint()
+				_building_index_max_radius = maxf(_building_index_max_radius, maxf(fp.x, fp.y) * 0.5)
+		_building_index_revision = revision
+	var result: Array = []
+	for building in building_index.nearby(at, radius + _building_index_max_radius):
+		if building.team != owner_team:
+			continue
+		var fp: Vector2 = building.get_footprint()
+		var edge: float = maxf(fp.x, fp.y) * 0.5
+		if at.distance_to(building.world_position_2d()) <= radius + edge:
+			result.append(building)
+	return result
 
 
 func nearby_units_2d(at: Vector2, radius: float) -> Array:
