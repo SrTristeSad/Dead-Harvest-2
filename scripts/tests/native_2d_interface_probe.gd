@@ -105,6 +105,21 @@ func _run() -> void:
 	_expect(world.nearby_units_2d(query, radius).has(added), "Spawn invalidates cache")
 	added.apply_damage(added.hp * 3)
 	_expect(not world.nearby_units_2d(query, radius).has(added), "Dead actor excluded immediately")
+	# Buildings are indexed separately, including their footprint edges.
+	var structure_at := Vector2(55, 50)
+	var tower = world.spawn_building_2d(&"tower", enemy, structure_at, true)
+	var edge: float = maxf(tower.get_footprint().x, tower.get_footprint().y) * 0.5
+	var edge_query: Vector2 = structure_at + Vector2(edge + 1.0, 0)
+	var building_neighbors: Array = world.nearby_buildings_2d(edge_query, 1.1, enemy)
+	_expect(building_neighbors.has(tower), "Building broadphase preserves attack distance measured from footprint")
+	_expect(not world.nearby_buildings_2d(edge_query, 0.5, enemy).has(tower), "Building broadphase rejects out-of-range edge")
+	_expect(not world.nearby_buildings_2d(edge_query, 1.1, team).has(tower), "Building broadphase filters owner")
+	var building_candidates: int = world.building_index.last_candidates
+	tower.apply_damage(tower.hp * 3)
+	_expect(not world.nearby_buildings_2d(edge_query, 1.1, enemy).has(tower), "Destroyed structure excluded immediately")
+	var replacement = world.spawn_building_2d(&"tower", enemy, structure_at, true)
+	_expect(world.nearby_buildings_2d(edge_query, 1.1, enemy).has(replacement), "New structure invalidates building index")
+	print("[BUILDING BROADPHASE] local candidates=", building_candidates)
 	_expect(_count_3d(world) == 0, "UI and spatial index add no 3D nodes")
 	if failures == 0:
 		print("[PASS] native 2D minimap, HUD and spatial index probe")
