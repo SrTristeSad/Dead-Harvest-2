@@ -20,6 +20,9 @@ const NativeSave := preload("res://scripts/native2d/native_match_save.gd")
 const MinimapBody := preload("res://scripts/native2d/minimap_2d.gd")
 const SpatialIndex := preload("res://scripts/native2d/unit_spatial_index.gd")
 const AmbientFX := preload("res://scripts/native2d/ambient_fx_2d.gd")
+const LandscapeStyle := preload("res://scripts/native2d/landscape_style_2d.gd")
+var landscape_profile: Dictionary = LandscapeStyle.profile_for("forest")
+var _landscape_details: Node2D
 var _ambient_fx: Node2D
 var _ambient_weather_left: float = 0.0
 var _ambient_weather_index: int = 0
@@ -209,6 +212,7 @@ func _build_ai() -> void:
 func _build_terrain(map: Dictionary, extent: Vector2) -> void:
 	var catalog: Dictionary = MapCatalog.builtin_map(String(map.get("id", "")))
 	var climate: String = String(catalog.get("climate", "forest"))
+	landscape_profile = LandscapeStyle.profile_for(climate)
 	var palettes := {"forest": 1, "lowland": 2, "marsh": 3, "alpine": 4, "oceanic": 5}
 	var palette: int = int(palettes.get(climate, 0))
 	var path: String = "res://assets/tiny_swords_local/Terrain/Tileset/Tilemap_color%d.png" % palette
@@ -250,6 +254,7 @@ func _build_terrain(map: Dictionary, extent: Vector2) -> void:
 	terrain.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	terrain.position = -Coords.to_pixels(extent) * 0.5 + Vector2(32, 32) - terrain.map_to_local(Vector2i.ZERO)
 	terrain.z_index = -10
+	terrain.self_modulate = landscape_profile.ground
 	add_child(terrain)
 	var count: Vector2i = Vector2i(ceili(extent.x * Coords.PIXELS_PER_UNIT / 64.0),
 		ceili(extent.y * Coords.PIXELS_PER_UNIT / 64.0))
@@ -259,6 +264,11 @@ func _build_terrain(map: Dictionary, extent: Vector2) -> void:
 			terrain.set_cell(Vector2i(x, y), 0, cell_coord)
 
 	_build_ground_patches(map)
+	if DisplayServer.get_name().to_lower() != "headless":
+		_landscape_details = LandscapeStyle.new()
+		_landscape_details.name = "LandscapeDetails"
+		_landscape_details.setup(climate, Coords.to_pixels(extent), int(map.get("seed", 0)))
+		add_child(_landscape_details)
 	if DisplayServer.get_name().to_lower() != "headless":
 		_ambient_fx = AmbientFX.new()
 		_ambient_fx.name = "AmbientFX"
@@ -272,6 +282,7 @@ func _build_ground_patches(map: Dictionary) -> void:
 	var layer := Node2D.new()
 	layer.name = "GroundPatches"
 	layer.z_index = -9
+	layer.modulate = landscape_profile.ground
 	add_child(layer)
 	var ground: Dictionary = map.get("ground", {})
 	for patch in ground.get("patches", []):
@@ -314,6 +325,8 @@ func _spawn_building(obj: Dictionary) -> void:
 func spawn_building_2d(id: StringName, team: int, at: Vector2, instant: bool) -> Node2D:
 	var body = BuildingBody.new()
 	body.setup(id, team, instant)
+	body.shadow_tint = landscape_profile.shadow
+	body.shadow_direction = landscape_profile.direction
 	if body.data.is_empty():
 		body.free()
 		return null
@@ -552,6 +565,8 @@ func placement_block_reason_2d(id: StringName, team: int, at: Vector2, builder: 
 func _spawn_prop(obj: Dictionary) -> void:
 	var body = PropBody.new()
 	body.setup(StringName(obj.get("id", "")), float(obj.get("scale", 1.0)))
+	body.shadow_tint = landscape_profile.shadow
+	body.shadow_direction = landscape_profile.direction
 	body.position = Coords.to_pixels(Coords.from_map_position(obj.get("pos", [])))
 	if body.prop_id in [&"water_pool", &"lava_pool", &"snow_patch", &"ground_patch", &"dune"]:
 		body.z_index = -2
