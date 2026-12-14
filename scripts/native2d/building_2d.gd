@@ -8,6 +8,7 @@ var shadow_tint: Color = Color(0.08, 0.13, 0.09, 0.24)
 var shadow_direction: Vector2 = Vector2(0.75, 0.38)
 const Art := preload("res://scripts/visual/tiny_swords_building.gd")
 const FactionArt := preload("res://scripts/data/faction_catalog.gd")
+const FactionPalette := preload("res://scripts/visual/faction_palette_2d.gd")
 const NativeTech := preload("res://scripts/native2d/research_support.gd")
 const TIER_MAX := 3
 const TIER_DMG_MULT: Array = [1.0, 1.8, 3.0]
@@ -130,6 +131,8 @@ func _make_sprite() -> void:
 	_sprite = Sprite2D.new()
 	_sprite.name = "BuildingSprite"
 	_sprite.texture = atlas
+	if role != &"mine":
+		_sprite.material = FactionPalette.material_for(get_faction_id(), team)
 	_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_sprite.scale = Vector2.ONE * (maxf(get_footprint().x, get_footprint().y) * Coords.PIXELS_PER_UNIT * 1.12 / region.size.x)
 	_sprite.offset.y = -region.size.y * 0.5
