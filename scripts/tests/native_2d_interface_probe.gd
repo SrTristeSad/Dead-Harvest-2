@@ -165,6 +165,42 @@ func _run() -> void:
 	var colors: Array[Color] = herald.visual_faction_colors_2d()
 	var herald_profile: Dictionary = catalog.faction(herald.get_faction_id())
 	_expect(colors[0] == Color(herald_profile.field) and colors[1] == Color(herald_profile.charge), "Fallback infantry uses catalog palette")
+	# Construction preview uses exactly the same placement rules as orders.
+	Selection.select_units([worker])
+	var saved_gold: int = player.gold
+	player.gold = 10000
+	var site := Vector2.INF
+	var home: Vector2 = own_keep.world_position_2d()
+	for y in range(-16, 17, 2):
+		for x in range(-16, 17, 2):
+			var candidate: Vector2 = home + Vector2(x, y)
+			if world.can_place_2d(&"farm", team, candidate, worker):
+				site = candidate
+				break
+		if site.is_finite():
+			break
+	_expect(site.is_finite(), "Find legal site for construction preview")
+	if site.is_finite():
+		_expect(world.build_preview_reason_2d(&"farm", site).is_empty(), "Valid placement preview agrees with authoritative validator")
+		var obstruction = world.spawn_building_2d(&"farm", team, site, true)
+		_expect(not world.can_place_2d(&"farm", team, site, worker) and not world.build_preview_reason_2d(&"farm", site).is_empty(), "Preview rejects occupied site")
+		obstruction.apply_damage(obstruction.hp * 3)
+		_expect(world.can_place_2d(&"farm", team, site, worker) and world.build_preview_reason_2d(&"farm", site).is_empty(), "Destruction immediately frees preview site")
+		player.gold = 0
+		_expect(world.build_preview_reason_2d(&"farm", site).contains("Ouro"), "Preview explains insufficient gold")
+		player.gold = 10000
+	_expect(world.placement_block_reason_2d(&"farm", team, Vector2(9999, 9999), worker).contains("limites"), "Placement explains map boundary")
+	_expect(world.placement_block_reason_2d(&"farm", team, Vector2.INF, worker).contains("inválida"), "Nonfinite positions rejected")
+	world._refresh_commands()
+	var build_button: Button
+	for child in world._command_panel.get_children():
+		if child.get_meta("action_kind", &"") == &"build" and child.get_meta("action_id", &"") == &"farm":
+			build_button = child
+			break
+	_expect(is_instance_valid(build_button), "Construction action exists")
+	if is_instance_valid(build_button):
+		_expect(build_button.icon != null and build_button.tooltip_text.contains("Área:"), "Construction action shows icon and actual footprint")
+	player.gold = saved_gold
 	_expect(_count_3d(world) == 0, "UI and spatial index add no 3D nodes")
 	if failures == 0:
 		print("[PASS] native 2D minimap, HUD and spatial index probe")
