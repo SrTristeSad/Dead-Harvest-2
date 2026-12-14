@@ -85,6 +85,10 @@ var _harvest_returning: bool = false
 var _harvest_cargo: int = 0
 var _harvest_accum: float = 0.0
 var _attack_anim_left: float = 0.0
+var _approach_refresh_left: float = 0.0
+var _approach_target_at: Vector2 = Vector2.INF
+var _approach_goal: Vector2 = Vector2.INF
+
 var _applied_techs: Dictionary = {}
 var _charge_first_hit_used: bool = false
 var _dodge_first_attack_used: bool = false
@@ -217,6 +221,9 @@ func get_effective_move_speed() -> float:
 
 func _cancel_orders() -> void:
 	_charge_first_hit_used = false
+	_approach_refresh_left = 0.0
+	_approach_target_at = Vector2.INF
+	_approach_goal = Vector2.INF
 	_clear_harvest_assignment()
 	_build_pending_id = &""
 	_build_spawned = null
@@ -420,8 +427,14 @@ func _attack_tick(delta: float) -> void:
 	var at: Vector2 = target.world_position_2d()
 	var reach: float = float(data.attack_range) + _building_edge_radius(target)
 	if world_position_2d().distance_to(at) > reach:
-		if _travel_to(at, delta):
-			_plan_custom_path(at)
+		_approach_refresh_left -= delta
+		if not _approach_goal.is_finite() or _approach_refresh_left <= 0.0 or _approach_target_at.distance_to(at) > 0.75:
+			_approach_goal = attack_approach_goal_2d(target, reach)
+			_approach_target_at = at
+			_approach_refresh_left = 0.45
+		if _travel_to(_approach_goal, delta):
+			_approach_refresh_left = 0.0
+			_plan_custom_path(_approach_goal)
 		return
 	velocity = Vector2.ZERO
 	_face_2d(at)
@@ -430,6 +443,40 @@ func _attack_tick(delta: float) -> void:
 		attack_cooldown_left = _effective_attack_cooldown()
 	elif _attack_anim_left <= 0.0:
 		_play_animation(&"idle")
+
+
+func attack_approach_goal_2d(victim: Node2D, reach: float) -> Vector2:
+	# Preserve the existing range rule; positions are movement goals only.
+	var at: Vector2 = victim.world_position_2d()
+	var origin: Vector2 = world_position_2d()
+	if reach <= 0.4 or not NavSystem.is_ready_for_queries():
+		return at
+	var direction: Vector2 = (origin - at).normalized()
+	if direction.is_zero_approx():
+		direction = Vector2.DOWN
+	var radius: float = maxf(0.2, reach - 0.18)
+	var others: Array = _nearby_units_2d(origin.distance_to(at) + reach + 3.0)
+	var best: Vector2 = at
+	var best_score: float = INF
+	for i in range(16):
+		var candidate: Vector2 = at + direction.rotated(TAU * float(i) / 16.0) * radius
+		if not NavSystem.grid.is_cell_walkable(NavSystem.grid.world_to_cell(candidate)):
+			continue
+		var score: float = origin.distance_to(candidate)
+		for ally in others:
+			if ally == self or not _is_live_actor(ally) or ally.team != team or ally.target != victim:
+				continue
+			var separation: float = body_radius_2d() + ally.body_radius_2d() + 0.2
+			var occupied: Vector2 = ally.world_position_2d()
+			if ally._approach_goal.is_finite() and ally._approach_target_at.distance_to(at) <= 0.75 and occupied.distance_to(at) > reach:
+				occupied = ally._approach_goal
+			var distance: float = candidate.distance_to(occupied)
+			if distance < separation:
+				score += (separation - distance) * 12.0
+		if score < best_score:
+			best_score = score
+			best = candidate
+	return best
 
 
 func _perform_attack() -> void:
