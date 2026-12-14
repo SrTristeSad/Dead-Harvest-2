@@ -53,6 +53,21 @@ func _run() -> void:
 	_expect(MapSession.pending_native_2d_snapshot.is_empty() and is_equal_approx(GameState.match_time, 37.5), "Menu resume snapshot consumed")
 	_expect(String(restored.map_data.id) == String(maps[-1].id), "Resume correct selected map")
 	_expect(_count_3d(restored) == 0, "Resume native")
+	# Results must reflect actual recorded data, not static honor mockups.
+	MapSession.last_match_human_team = GameState.human_team
+	MapSession.last_match_winner_team = GameState.human_team
+	MapSession.last_match_time = 37.5
+	MapSession.last_match_stats = {GameState.human_team: {"keeps_razed": 1, "units_killed": 12, "resources_gathered": 500, "hero_kills": 0}}
+	var results = load("res://scenes/results_screen.tscn").instantiate()
+	add_child(results)
+	_expect(results._is_victory, "Results resolve actual winner")
+	_expect(results._match_metadata_text().contains(str(MapSession.selected_native_seed)), "Results display actual native seed")
+	_expect(results._match_metadata_text().contains("HARD"), "Results display selected difficulty")
+	var earned: Array = results._earned_distinctions(results._stats_for_team(GameState.human_team))
+	_expect(earned.size() == 2 and earned[0][0] == "Siegebreaker" and earned[1][0] == "Vanguard", "Only recorded achievements shown")
+	_expect(results._earned_distinctions({}).is_empty(), "Empty statistics do not grant honors")
+	results.free()
+
 	if failures == 0:
 		print("[PASS] native 2D menu, eight maps, results and resume probe")
 	get_tree().quit(0 if failures == 0 else 1)
