@@ -68,6 +68,10 @@ var _path: Array[Vector2] = []
 var _waypoint: int = 0
 var _nav_revision: int = -1
 var _sprite: AnimatedSprite2D
+var _visual_world: Node
+var _animation_suspended: bool = false
+var _requested_animation: StringName = &"idle"
+
 var _stuck_time: float = 0.0
 var _acquire_left: float = 0.0
 var _last_draw_state: Array = []
@@ -170,6 +174,7 @@ func _ready() -> void:
 		player.add_unit(self)
 	CommandBus.register_node(self, &"unit")
 	var world: Node = get_tree().get_first_node_in_group("native_rts_world")
+	_visual_world = world
 	if world != null:
 		world.invalidate_unit_spatial_index()
 	if not has_meta("mirage_decoy"):
@@ -348,6 +353,7 @@ func _physics_process(delta: float) -> void:
 		return
 	if _tick_temporary_lifetime(delta):
 		return
+	_update_animation_visibility()
 	attack_cooldown_left = maxf(0.0, attack_cooldown_left - delta)
 	_attack_anim_left = maxf(0.0, _attack_anim_left - delta)
 	_tick_status_effects(delta)
@@ -883,6 +889,23 @@ func _make_sprite() -> void:
 	_sprite.play(&"idle")
 
 
+func _update_animation_visibility() -> void:
+	if not is_instance_valid(_sprite):
+		return
+	var on_screen: bool = not _in_fog and (not is_instance_valid(_visual_world) or _visual_world.animation_on_screen_2d(global_position))
+	_set_animation_suspended(not on_screen)
+
+
+func _set_animation_suspended(value: bool) -> void:
+	if not is_instance_valid(_sprite) or _animation_suspended == value:
+		return
+	_animation_suspended = value
+	if value:
+		_sprite.pause()
+	elif _sprite.sprite_frames.has_animation(_requested_animation):
+		_sprite.play(_requested_animation)
+
+
 func _play_animation(animation: StringName) -> void:
 	if _sprite == null:
 		return
@@ -894,7 +917,10 @@ func _play_animation(animation: StringName) -> void:
 			chosen = StringName(String(animation) + "_pickaxe")
 	if not _sprite.sprite_frames.has_animation(chosen):
 		chosen = animation
-	if _sprite.sprite_frames.has_animation(chosen) and (_sprite.animation != chosen or not _sprite.is_playing()):
+	if not _sprite.sprite_frames.has_animation(chosen):
+		return
+	_requested_animation = chosen
+	if not _animation_suspended and (_sprite.animation != chosen or not _sprite.is_playing()):
 		_sprite.play(chosen)
 
 
