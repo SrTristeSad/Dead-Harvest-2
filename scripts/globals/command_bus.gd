@@ -213,9 +213,9 @@ func apply_command(command: Dictionary) -> Dictionary:
 
 	match kind:
 		KIND_MOVE:
-			result["applied"] = _apply_move(actors, world_pos, false)
+			result["applied"] = _apply_move(actors, world_pos, false, StringName(data.get("formation", "compact")))
 		KIND_ATTACK_MOVE:
-			result["applied"] = _apply_move(actors, world_pos, true)
+			result["applied"] = _apply_move(actors, world_pos, true, StringName(data.get("formation", "compact")))
 		KIND_ATTACK_TARGET:
 			result["applied"] = _apply_attack_target(actors, target)
 		KIND_REPAIR:
@@ -227,7 +227,7 @@ func apply_command(command: Dictionary) -> Dictionary:
 		KIND_HOLD:
 			result["applied"] = _apply_hold(actors)
 		KIND_PATROL:
-			result["applied"] = _apply_patrol(actors, Vector2(world_pos.x, world_pos.z))
+			result["applied"] = _apply_patrol(actors, Vector2(world_pos.x, world_pos.z), StringName(data.get("formation", "compact")))
 		KIND_RALLY:
 			result["applied"] = _apply_rally(target, world_pos)
 		KIND_TRAIN_UNIT:
@@ -554,14 +554,14 @@ func _resolve_actor_refs(actor_refs: Variant, team: int) -> Array[Node]:
 	return out
 
 
-func _apply_move(actors: Array[Node], world_pos: Vector3, attack_move: bool) -> int:
+func _apply_move(actors: Array[Node], world_pos: Vector3, attack_move: bool, formation: StringName = &"compact") -> int:
 	if actors.size() > 1 and GameState.native_2d_match:
 		var native_units: Array[Node] = []
 		for actor in actors:
 			if actor.has_method("move_to_2d") and actor.has_method("world_position_2d"):
 				native_units.append(actor)
 		if native_units.size() == actors.size():
-			return _apply_native_formation(native_units, Vector2(world_pos.x, world_pos.z), attack_move)
+			return _apply_native_formation(native_units, Vector2(world_pos.x, world_pos.z), attack_move, formation)
 	var applied: int = 0
 	for i in range(actors.size()):
 		var actor: Node = actors[i]
@@ -589,8 +589,8 @@ func _native_formation_role(actor: Node) -> int:
 	return 0
 
 
-func _apply_native_formation(actors: Array[Node], center: Vector2, attack_move: bool) -> int:
-	var destinations: Array[Vector2] = native_formation_destinations(actors, center)
+func _apply_native_formation(actors: Array[Node], center: Vector2, attack_move: bool, formation: StringName = &"compact") -> int:
+	var destinations: Array[Vector2] = native_formation_destinations(actors, center, formation)
 	var marching: Array[Node] = []
 	for i in range(actors.size()):
 		if not destinations[i].is_finite():
@@ -618,7 +618,7 @@ func _coordinate_native_march(actors: Array[Node]) -> void:
 		actor.set_march_group_2d(group)
 
 
-func native_formation_destinations(actors: Array[Node], center: Vector2) -> Array[Vector2]:
+func native_formation_destinations(actors: Array[Node], center: Vector2, formation: StringName = &"compact") -> Array[Vector2]:
 	var result: Array[Vector2] = []
 	if actors.is_empty():
 		return result
@@ -657,6 +657,14 @@ func native_formation_destinations(actors: Array[Node], center: Vector2) -> Arra
 	# Each role owns complete ranks. A worker must never share the front
 	# rank just because a mixed group contains fewer melee units than columns.
 	var columns: int = ceili(sqrt(float(actors.size())))
+	match formation:
+		&"line":
+			# Bound the front width so large armies remain manageable.
+			columns = mini(12, actors.size())
+		&"column":
+			columns = 1
+		_:
+			pass # Compact is also the backward-compatible fallback.
 	var ranks: Array[Array] = []
 	var current: Array[int] = []
 	var previous_role: int = -1
@@ -769,7 +777,7 @@ func _apply_hold(actors: Array[Node]) -> int:
 	return applied
 
 
-func _apply_patrol(actors: Array[Node], destination: Vector2) -> int:
+func _apply_patrol(actors: Array[Node], destination: Vector2, formation: StringName = &"compact") -> int:
 	if not destination.is_finite() or not GameState.native_2d_match:
 		return 0
 	var world: Node = get_tree().get_first_node_in_group("native_rts_world")
@@ -779,7 +787,7 @@ func _apply_patrol(actors: Array[Node], destination: Vector2) -> int:
 	for actor in actors:
 		if actor.has_method("patrol_to_2d") and not actor.dead:
 			units.append(actor)
-	var slots: Array[Vector2] = native_formation_destinations(units, destination)
+	var slots: Array[Vector2] = native_formation_destinations(units, destination, formation)
 	var marching: Array[Node] = []
 	for i in range(units.size()):
 		if not slots[i].is_finite():

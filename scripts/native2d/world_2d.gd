@@ -63,6 +63,8 @@ var _agriculture_accum: float = 0.0
 var _queue_details: Label
 var _hud_refresh_left: float = 0.0
 var _attack_move_mode: bool = false
+var _formation_mode_2d: StringName = &"compact"
+const FORMATION_MODES_2D := [&"compact", &"line", &"column"]
 var _patrol_mode: bool = false
 var _pending_husk_rebirths: Array[Dictionary] = []
 var _save_slot_picker: OptionButton
@@ -1556,6 +1558,7 @@ func _populate_commands() -> void:
 		_add_action("Manter posição (H)", _hold_selected)
 		_add_action("Patrulhar (P)", _start_patrol)
 		_add_action("Parar", _stop_selected)
+		_add_formation_action_2d()
 		return
 	for unit in Selection.units:
 		if is_instance_valid(unit) and unit.team == team and unit.can_build():
@@ -1568,6 +1571,7 @@ func _populate_commands() -> void:
 			_add_action("Manter posição (H)", _hold_selected)
 			_add_action("Patrulhar (P)", _start_patrol)
 			_add_action("Parar", _stop_selected)
+			_add_formation_action_2d()
 			return
 	if Selection.has_building() and Selection.building.team == team:
 		var building = Selection.building
@@ -1598,6 +1602,32 @@ func _populate_commands() -> void:
 		_add_action("Manter posição (H)", _hold_selected)
 		_add_action("Patrulhar (P)", _start_patrol)
 		_add_action("Parar", _stop_selected)
+		_add_formation_action_2d()
+
+
+func _formation_label_2d() -> String:
+	match _formation_mode_2d:
+		&"line": return "Linha"
+		&"column": return "Coluna"
+		_: return "Compacta"
+
+
+func _add_formation_action_2d() -> void:
+	if _commandable_units().size() < 2:
+		return
+	_add_action("Formação\n" + _formation_label_2d(), _cycle_formation_2d, false, &"", &"formation")
+	var button: Button = _command_panel.get_child(_command_panel.get_child_count() - 1)
+	button.tooltip_text = "Alternar entre compacta, linha de batalha e coluna de marcha. Afeta a próxima ordem de movimento, ataque-mover ou patrulha."
+
+
+func _cycle_formation_2d() -> void:
+	if _commandable_units().size() < 2:
+		return
+	var index: int = FORMATION_MODES_2D.find(_formation_mode_2d)
+	_formation_mode_2d = FORMATION_MODES_2D[(index + 1) % FORMATION_MODES_2D.size()]
+	for button in _command_panel.get_children():
+		if button.get_meta("action_id", &"") == &"formation":
+			button.text = "Formação\n" + _formation_label_2d()
 
 
 func _recruit_caption(id: StringName) -> String:
@@ -1906,7 +1936,7 @@ func issue_patrol_order_2d(at: Vector2) -> void:
 	var units: Array = _commandable_units()
 	if units.is_empty():
 		return
-	var result: Dictionary = CommandBus.submit_native_2d(&"patrol", GameState.human_team, units, null, at)
+	var result: Dictionary = CommandBus.submit_native_2d(&"patrol", GameState.human_team, units, null, at, {"formation": String(_formation_mode_2d)})
 	if bool(result.get("ok", false)):
 		_show_ground_order_2d(units, true)
 
@@ -2916,7 +2946,7 @@ func issue_ground_order_2d(at: Vector2, attack_move: bool = false) -> void:
 	var units: Array = _commandable_units()
 	if not units.is_empty():
 		var kind: StringName = &"attack_move" if attack_move else &"move"
-		var result: Dictionary = CommandBus.submit_native_2d(kind, GameState.human_team, units, null, at)
+		var result: Dictionary = CommandBus.submit_native_2d(kind, GameState.human_team, units, null, at, {"formation": String(_formation_mode_2d)})
 		if bool(result.get("ok", false)):
 			_show_ground_order_2d(units, attack_move)
 	elif not attack_move and Selection.has_building() and Selection.building.team == GameState.human_team:

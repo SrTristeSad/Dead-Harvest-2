@@ -178,7 +178,40 @@ func _run() -> void:
 	var ranked_slots: Array[Vector2] = CommandBus.native_formation_destinations(ranks, Vector2(-30, -43))
 	_expect(ranked_slots[1].x > ranked_slots[2].x and ranked_slots[3].x > ranked_slots[0].x, "Front and rear soldiers retain their respective ranks")
 	_expect(ranked_slots[1].y < ranked_slots[3].y and ranked_slots[2].y < ranked_slots[0].y, "Each rank retains lateral order")
+	# Alternative layouts share the same walkable slot allocator.
+	var line_slots: Array[Vector2] = CommandBus.native_formation_destinations(ranks, Vector2(-30, -43), &"line")
+	var column_slots: Array[Vector2] = CommandBus.native_formation_destinations(ranks, Vector2(-30, -43), &"column")
+	for i in range(ranks.size()):
+		_expect(line_slots[i].is_finite() and column_slots[i].is_finite(), "Alternative formations have valid destinations")
+		_expect(line_slots[i].x == line_slots[0].x, "Line spreads soldiers across one rank")
+		_expect(column_slots[i].y == column_slots[0].y, "Column stacks soldiers along the march direction")
+		for j in range(i):
+			_expect(line_slots[i] != line_slots[j] and column_slots[i] != column_slots[j], "Alternative formations have unique slots")
+	_expect(CommandBus.native_formation_destinations(ranks, Vector2(-30, -43), &"invalid") == ranked_slots, "Unknown formation falls back to compact")
+	Selection.select_units(ranks)
+	world._refresh_commands()
+	var formation_button: Button
+	for button in world._command_panel.get_children():
+		if button.get_meta("action_id", &"") == &"formation":
+			formation_button = button
+			break
+	_expect(is_instance_valid(formation_button), "Formation selector available for multiple troops")
+	if is_instance_valid(formation_button):
+		formation_button.pressed.emit()
+		_expect(world._formation_mode_2d == &"line" and formation_button.text.contains("Linha"), "Selector cycles to line")
+		world.issue_ground_order_2d(Vector2(-30, -43), true)
+		for i in range(ranks.size()):
+			_expect(ranks[i].move_target == line_slots[i] and ranks[i].state == UnitBody.STATE_ATTACK_MOVE, "Attack-move uses selected line formation")
+		formation_button.pressed.emit()
+		_expect(world._formation_mode_2d == &"column", "Selector cycles to column")
+		world.issue_patrol_order_2d(Vector2(-30, -43))
+		for i in range(ranks.size()):
+			_expect(ranks[i].patrol_active and ranks[i].patrol_destination == column_slots[i], "Patrol uses selected column formation")
+		formation_button.pressed.emit()
+		_expect(world._formation_mode_2d == &"compact", "Selector returns to compact")
+	Selection.clear()
 	for unit in ranks:
+		unit.stop()
 		unit.queue_free()
 
 	# Stress the broadphase with separated groups, without a graphics benchmark.
