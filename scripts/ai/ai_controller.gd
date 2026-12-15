@@ -2946,6 +2946,31 @@ func _cast_native_faction_power() -> int:
 	return int(result.get("applied", 0))
 
 
+func _native_hero_military_target(actor: Node) -> bool:
+	if not is_instance_valid(actor) or actor.dead:
+		return false
+	if actor.has_method("is_native_rts_unit"):
+		return actor.can_attack() and not actor.can_build()
+	return actor.has_method("is_defense") and actor.is_defense() and not actor.under_construction and actor.get_effective_damage() > 0
+
+
+func _native_hero_power_affects_target(hero: Node, spec: Dictionary, actor: Node) -> bool:
+	if not _native_hero_military_target(actor):
+		return false
+	var kind: String = String(spec.kind)
+	if actor.has_method("is_native_rts_unit"):
+		# Existing splash immunity applies to area damage, but not
+		# Hammerfall's direct damage.
+		if kind == "damage" and hero._ignores_splash_damage(actor):
+			return false
+		return true
+	# Buildings receive damage, not unit-only crowd control. The long
+	# Patent Strike line implementation also hits units exclusively.
+	if kind in ["damage", "damage_root", "hammerfall", "life_drain"]:
+		return true
+	return kind == "strike_line" and float(spec.get("line_width", 0.0)) <= 0.0
+
+
 func _native_hero_power_position(hero: Node, spec: Dictionary, allies: Array[Node], enemies: Array[Node]) -> Vector2:
 	# Use the existing effects and casting distances. Tactical decisions
 	# must not change the damage, cooldowns or hero progression rules.
@@ -2955,7 +2980,12 @@ func _native_hero_power_position(hero: Node, spec: Dictionary, allies: Array[Nod
 	var magnitude: int = hero._power_magnitude(spec)
 	var armed_nearby: int = 0
 	for actor in enemies:
-		if not actor.dead and actor.can_attack() and actor.world_position_2d().distance_to(origin) <= 12.0:
+		if not _native_hero_military_target(actor):
+			continue
+		var threat_radius: float = 12.0
+		if actor.has_method("is_defense"):
+			threat_radius = actor.get_effective_range()
+		if actor.world_position_2d().distance_to(origin) <= threat_radius:
 			armed_nearby += 1
 	var allied_combatants: int = 0
 	var healing: int = 0
@@ -2991,7 +3021,7 @@ func _native_hero_power_position(hero: Node, spec: Dictionary, allies: Array[Nod
 	var distance_limit: float = 12.0 if kind in ["ash_voice", "civic_light"] else maxf(8.0, minf(radius, 18.0))
 	var candidates: Array[Node] = []
 	for actor in enemies:
-		if not actor.dead and actor.can_attack() and actor.world_position_2d().distance_to(origin) <= distance_limit:
+		if _native_hero_power_affects_target(hero, spec, actor) and actor.world_position_2d().distance_to(origin) <= distance_limit:
 			candidates.append(actor)
 	var area: bool = kind in ["damage", "root", "fear", "hammerfall", "damage_root", "ash_voice", "civic_light"]
 	var line_width: float = float(spec.get("line_width", 0.0)) if kind == "strike_line" else 0.0
@@ -3006,7 +3036,7 @@ func _native_hero_power_position(hero: Node, spec: Dictionary, allies: Array[Nod
 		if area or line_width > 0.0:
 			var direction: Vector2 = (point - origin).normalized()
 			for actor in enemies:
-				if actor.dead or not actor.can_attack():
+				if not _native_hero_power_affects_target(hero, spec, actor):
 					continue
 				var offset: Vector2 = actor.world_position_2d() - origin
 				var along: float = offset.dot(direction)
@@ -3014,9 +3044,9 @@ func _native_hero_power_position(hero: Node, spec: Dictionary, allies: Array[Nod
 				if line_width > 0.0:
 					hit = along >= 0.0 and along <= radius and (offset - direction * along).length() <= line_width
 				if hit:
-					score += 2.0 if actor.is_hero() else 1.0
+					score += 2.0 if actor.has_method("is_hero") and actor.is_hero() else 1.0
 		else:
-			score = 2.0 if candidate.is_hero() else 1.0
+			score = 2.0 if candidate.has_method("is_hero") and candidate.is_hero() else 1.0
 		# Prefer a closer center when the military effect is equivalent.
 		score -= origin.distance_to(point) * 0.01
 		if score > best_score:
@@ -3037,9 +3067,11 @@ func _cast_native_hero_powers() -> void:
 	for ally in player.units:
 		if _is_ai_unit(ally) and not ally.dead:
 			allies.append(ally)
-	for actor in get_tree().get_nodes_in_group("team_%d" % GameState.enemy_team_of(team)):
-		if is_instance_valid(actor) and actor is Node2D and not actor.dead and _native_recon_sees(actor.world_position_2d(), sources):
-			enemies.append(actor)
+	var enemy_team: int = GameState.enemy_team_of(team)
+	for group in ["team_%d" % enemy_team, "buildings_team_%d" % enemy_team]:
+		for actor in get_tree().get_nodes_in_group(group):
+			if actor is Node2D and _native_hero_military_target(actor) and _native_recon_sees(actor.world_position_2d(), sources):
+				enemies.append(actor)
 	for hero in allies:
 		if hero.dead or not hero.is_hero():
 			continue

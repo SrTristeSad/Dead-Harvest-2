@@ -729,6 +729,24 @@ func _ready() -> void:
 	for actor in enemy_cluster:
 		_expect(actor.dead, "Cluster receives original Hellfire damage")
 	_expect(isolated_foe.hp == cast_hp and not warlord.can_use_power(&"hellfire"), "Distant opponent unaffected and normal cooldown enforced")
+	# Heroes assist a siege against active enemy towers using only
+	# abilities whose actual implementation can damage buildings.
+	var siege_hero_at := Vector2(48, 48)
+	var siege_hero = world.spawn_unit_2d(&"kazran", team, siege_hero_at)
+	var siege_tower = world.spawn_building_2d(&"tower", GameState.human_team, siege_hero_at + Vector2(6, 0), false)
+	var siege_allies: Array[Node] = [siege_hero]
+	var siege_enemies: Array[Node] = [siege_tower]
+	_expect(not ai._native_hero_power_position(siege_hero, fire, siege_allies, siege_enemies).is_finite(), "Unfinished tower does not waste offensive power")
+	siege_tower._construction_tick(float(siege_tower.data.build_time))
+	_expect(ai._native_hero_power_position(siege_hero, fire, siege_allies, siege_enemies) == siege_tower.world_position_2d(), "Active tower is a valid siege spell target")
+	for power_id in [&"grove_mend", &"pen_whistle", &"tyra_frost_mark", &"brass_patent_strike", &"unspeaker_ash_voice"]:
+		_expect(not ai._native_hero_power_position(siege_hero, FactionDB.power(power_id), siege_allies, siege_enemies).is_finite(), "Unit-only power is not wasted against tower: " + String(power_id))
+	_expect(ai._native_hero_power_position(siege_hero, FactionDB.power(&"smite"), siege_allies, siege_enemies).is_finite(), "Single-target strike can damage tower")
+	var siege_hp: int = siege_tower.hp
+	_expect(int(CommandBus.submit_native_2d(&"hero_power", team, [], siege_hero, siege_tower.world_position_2d(), {"power_id": "hellfire"}).get("applied", 0)) == 1, "Siege spell uses normal command bus")
+	_expect(siege_tower.hp == siege_hp - siege_hero._power_magnitude(fire), "Hero deals original spell damage to tower")
+	siege_tower.apply_damage(siege_tower.hp)
+	_expect(not ai._native_hero_power_position(siege_hero, fire, siege_allies, siege_enemies).is_finite(), "Destroyed tower no longer attracts hero spell")
 	_expect(_count_3d(world) == 0, "No 3D nodes created")
 	if failures == 0:
 		print("[PASS] native 2D strategic AI probe")
