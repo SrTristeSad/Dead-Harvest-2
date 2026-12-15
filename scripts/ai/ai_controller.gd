@@ -1014,6 +1014,7 @@ func _maybe_send_wave() -> void:
 				destination = recovery
 			else:
 				recovery = Vector2.INF
+				destination = _native_coordinated_wave_destination(attackers, destination, native_target)
 			if not _native_wave_is_viable(attackers, destination):
 				return
 			var applied: int = _native_begin_wave(attackers, destination)
@@ -1131,7 +1132,18 @@ func _native_recon_sees(at: Vector2, sources: Array[Vector3]) -> bool:
 	return false
 
 
-func _native_choose_objective(attackers: Array[Node], fallback: Node2D) -> Node2D:
+const WAVE_FRONT_SEPARATION: float = 18.0
+const WAVE_MIN_SECOND_FRONT: int = 3
+
+
+func _native_front_claims(at: Vector2, claimed: Array[Vector2]) -> bool:
+	for point in claimed:
+		if at.distance_to(point) < WAVE_FRONT_SEPARATION:
+			return true
+	return false
+
+
+func _native_choose_objective(attackers: Array[Node], fallback: Node2D, claimed: Array[Vector2] = []) -> Node2D:
 	if attackers.is_empty() or not is_instance_valid(fallback):
 		return fallback
 	var p = GameState.get_player(team)
@@ -1142,9 +1154,14 @@ func _native_choose_objective(attackers: Array[Node], fallback: Node2D) -> Node2
 		center += unit.world_position_2d()
 	center /= float(attackers.size())
 	var enemy: int = GameState.enemy_team_of(team)
-	var best: Node2D = fallback
+	var best: Node2D = null
+	var best_score: float = -INF
 	# Preserve the original known keep as fallback, even before scouting.
-	var best_score: float = 80.0 * float(tactics.keep_weight) - center.distance_to(fallback.world_position_2d()) * 0.45
+	# For an additional front, only independently viable and unclaimed
+	# objectives qualify. Ordinary single-wave selection is unchanged.
+	if not _native_front_claims(fallback.world_position_2d(), claimed) and (claimed.is_empty() or _native_wave_is_viable(attackers, fallback.world_position_2d())):
+		best = fallback
+		best_score = 80.0 * float(tactics.keep_weight) - center.distance_to(fallback.world_position_2d()) * 0.45
 	var buildings: Array = get_tree().get_nodes_in_group("buildings_team_%d" % enemy)
 	var towers: Array[Node] = []
 	for tower in buildings:
@@ -1154,7 +1171,7 @@ func _native_choose_objective(attackers: Array[Node], fallback: Node2D) -> Node2
 		if not is_instance_valid(actor) or not actor is Node2D or actor.dead or actor == fallback:
 			continue
 		var at: Vector2 = actor.world_position_2d()
-		if not _native_recon_sees(at, sources):
+		if not _native_recon_sees(at, sources) or _native_front_claims(at, claimed):
 			continue
 		var value: float = 0.0
 		if actor.is_economy():
@@ -1173,7 +1190,7 @@ func _native_choose_objective(attackers: Array[Node], fallback: Node2D) -> Node2
 			var tower_at: Vector2 = tower.world_position_2d()
 			if tower_at.distance_to(at) <= tower.get_effective_range():
 				score -= 12.0
-		if score > best_score:
+		if score > best_score and (claimed.is_empty() or _native_wave_is_viable(attackers, at)):
 			best = actor
 			best_score = score
 	return best
@@ -1254,6 +1271,39 @@ func _native_wave_destination(attackers: Array[Node], fallback: Node2D) -> Vecto
 			score = candidate
 			best = point
 	return best
+
+
+func _native_coordinated_wave_destination(attackers: Array[Node], primary: Vector2, fallback: Node2D) -> Vector2:
+	# Prefer the established front unless it has enough living strength
+	# of its own. Do not count a marching reinforcement twice or split
+	# a small detachment simply to pursue more objectives.
+	if attackers.size() < WAVE_MIN_SECOND_FRONT:
+		return primary
+	var player = GameState.get_player(team)
+	if player == null:
+		return primary
+	var claimed: Array[Vector2] = []
+	var front: Array[Node] = []
+	var incoming: Dictionary = {}
+	for unit in attackers:
+		incoming[unit] = true
+	for unit in player.units:
+		if not _is_ai_unit(unit) or unit.dead or incoming.has(unit) or not _native_wave_member(unit):
+			continue
+		var point: Vector2 = unit.get_meta("ai_wave_objective")
+		if not claimed.has(point):
+			claimed.append(point)
+		# Only count a deployed wave on the same exact objective; units
+		# still rallying, recovering territory or withdrawing are not
+		# available strength for a separate offensive.
+		if point == primary and not unit.has_meta("ai_wave_rally") and not _lost_outposts.has(point):
+			front.append(unit)
+	if front.size() < WAVE_MIN_SECOND_FRONT or not _native_wave_is_viable(front, primary):
+		return primary
+	var alternate: Node2D = _native_choose_objective(attackers, fallback, claimed)
+	if not is_instance_valid(alternate):
+		return primary
+	return alternate.world_position_2d()
 
 
 func _native_is_scouting(unit: Node) -> bool:

@@ -173,6 +173,35 @@ func _ready() -> void:
 	reserve.position = Coords.to_pixels(remote_at + Vector2(5, 0))
 	_expect(ai._native_recon_sees(remote_at, ai._native_recon_sources()), "Nearby soldier scouts economy independently of human fog")
 	_expect(ai._native_choose_objective(scouting, human_keep) == economic, "Observed exposed economy becomes an alternate objective")
+	# A second wave may open a separate, observed and viable front
+	# without stealing soldiers from the first wave.
+	var second_at := remote_at + Vector2(27, 0)
+	var second_farm = world.spawn_building_2d(&"farm", GameState.human_team, second_at, true)
+	var first_front: Array[Node] = []
+	var second_front: Array[Node] = []
+	for i in range(3):
+		first_front.append(world.spawn_unit_2d(&"pit_reaver", team, remote_at + Vector2(5, float(i) * 2.0)))
+		second_front.append(world.spawn_unit_2d(&"pit_reaver", team, second_at + Vector2(5, float(i) * 2.0)))
+	_expect(ai._native_begin_wave(first_front, remote_at) == 3, "Existing front launches as a separate offensive")
+	_expect(ai._native_coordinated_wave_destination(second_front, remote_at, human_keep) == second_at, "Viable reinforcement chooses a separate observed objective when first front is strong")
+	_expect(ai._native_coordinated_wave_destination(scouting, remote_at, human_keep) == remote_at, "Small reinforcement stays with established front")
+	for actor in first_front:
+		actor.set_meta("ai_wave_rally", remote_at + Vector2(5, 0))
+		actor.set_meta("ai_wave_deadline", GameState.match_time + 20.0)
+	_expect(ai._native_coordinated_wave_destination(second_front, remote_at, human_keep) == remote_at, "Still assembling first front does not justify splitting forces")
+	for actor in first_front:
+		actor.remove_meta("ai_wave_rally")
+		actor.remove_meta("ai_wave_deadline")
+	var defenders_second: Array[Node] = []
+	for i in range(16):
+		defenders_second.append(world.spawn_unit_2d(&"thornblade", GameState.human_team, second_at + Vector2(float(i % 4) - 2.0, 4.0 + floorf(float(i) / 4.0))))
+	var claimed_sites: Array[Vector2] = [remote_at, human_keep.world_position_2d()]
+	_expect(ai._native_choose_objective(second_front, human_keep, claimed_sites) == null, "Overmatched second front and claimed targets are rejected")
+	for actor in defenders_second:
+		actor.apply_damage(actor.hp * 3)
+	second_farm.apply_damage(second_farm.hp * 3)
+	for actor in first_front + second_front:
+		actor.apply_damage(actor.hp * 3)
 	ai._refresh_native_recon()
 	_expect(ai._recon_objectives.has(remote_at), "Observed objective stored in memory")
 	_expect(ai._recon_sectors.has(ai._native_recon_cell(remote_at)), "Observed terrain sector recorded")
