@@ -547,22 +547,38 @@ func _try_auto_acquire_enemy() -> bool:
 	var enemy_team: int = GameState.enemy_team_of(team)
 	var nearest: Node2D
 	var moving_fire: bool = state == STATE_ATTACK_MOVE and _can_fire_while_attack_moving()
-	var best: float = float(data.get("attack_range", 0.0)) * (1.0 if moving_fire or holding_position else AUTO_ACQUIRE_RANGE_MULT)
-	var candidates: Array = _nearby_units_2d(best)
+	var attack_range: float = float(data.get("attack_range", 0.0))
+	var acquire_range: float = attack_range * (1.0 if moving_fire or holding_position else AUTO_ACQUIRE_RANGE_MULT)
+	var best_distance: float = INF
+	var best_priority: int = -1
+	var origin: Vector2 = world_position_2d()
+	var candidates: Array = _nearby_units_2d(acquire_range)
 	var world: Node = get_tree().get_first_node_in_group("native_rts_world")
 	if world != null:
-		candidates.append_array(world.nearby_buildings_2d(world_position_2d(), best, enemy_team))
+		candidates.append_array(world.nearby_buildings_2d(origin, acquire_range, enemy_team))
 	else:
 		candidates.append_array(get_tree().get_nodes_in_group("buildings_team_%d" % enemy_team))
 	for actor in candidates:
 		if not is_instance_valid(actor) or not _is_live_actor(actor) or actor.team != enemy_team:
 			continue
-		var distance: float = maxf(0.0, world_position_2d().distance_to(actor.world_position_2d()) - _building_edge_radius(actor))
-		# Include targets exactly on the range boundary. Keep ties stable
-		# rather than replacing an equally close target on every scan.
-		if distance <= best and (nearest == null or distance < best) and _can_see_target(actor):
-			best = distance
-			nearest = actor
+		var distance: float = maxf(0.0, origin.distance_to(actor.world_position_2d()) - _building_edge_radius(actor))
+		if distance > acquire_range:
+			continue
+		# Fight an armed unit already within reach before attacking a
+		# nearby worker or structure. Never chase a farther threat instead
+		# of engaging a target in reach. Explicit orders bypass this scan.
+		var priority: int = 0
+		if distance <= attack_range:
+			priority = 1
+			if actor.has_method("is_native_rts_unit") and actor.can_attack():
+				priority = 2
+		if priority < best_priority or (priority == best_priority and distance >= best_distance):
+			continue
+		if not _can_see_target(actor):
+			continue
+		best_priority = priority
+		best_distance = distance
+		nearest = actor
 	if nearest == null:
 		return false
 	# Cached approach slots belong to the previous target, not the order.

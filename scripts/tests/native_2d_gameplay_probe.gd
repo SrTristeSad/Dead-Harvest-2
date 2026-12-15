@@ -168,6 +168,25 @@ func _ready() -> void:
 	scanner._attack_tick(0.016)
 	_expect(scanner.patrol_active and scanner.state == scanner.STATE_ATTACK_MOVE and scanner.move_target == march_goal, "Patrol resumes its current leg")
 	scanner.stop()
+	# Automatic combat prioritizes armed enemies already within reach,
+	# without forcing a chase or overriding an explicitly ordered target.
+	scanner.position = Coords.to_pixels(scan_at)
+	scan_target.position = Coords.to_pixels(scan_at + Vector2(0.5, 0))
+	var armed_enemy = world.spawn_unit_2d(&"pit_reaver", enemy, scan_at + Vector2(0, 1.25))
+	world.invalidate_unit_spatial_index()
+	_expect(scanner._try_auto_acquire_enemy() and scanner.target == armed_enemy, "Automatic combat prioritizes an armed enemy in reach over a closer worker")
+	scanner.stop()
+	scanner.hold_position_2d()
+	_expect(scanner._try_auto_acquire_enemy() and scanner.target == armed_enemy, "Stationary defenders prioritize armed enemies in reach")
+	scanner.stop()
+	armed_enemy.position = Coords.to_pixels(scan_at + Vector2(0, 2.0))
+	world.invalidate_unit_spatial_index()
+	_expect(scanner._try_auto_acquire_enemy() and scanner.target == scan_target, "Immediate attack takes precedence over an armed enemy outside reach")
+	scanner.stop()
+	armed_enemy.position = Coords.to_pixels(scan_at + Vector2(0, 1.25))
+	world.invalidate_unit_spatial_index()
+	_expect(scanner.attack_target_2d(scan_target) and scanner.target == scan_target, "Explicit attack overrides automatic threat priority")
+	scanner.stop()
 	# Reserve a complete divider to create an unreachable target in an
 	# isolated grid, then release it and verify automatic recovery.
 	var saved_grid = NavSystem.grid
