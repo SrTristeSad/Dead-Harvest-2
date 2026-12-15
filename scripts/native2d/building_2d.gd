@@ -201,6 +201,12 @@ func get_footprint() -> Vector2:
 	return data.get("footprint", Vector2(2, 2))
 
 
+func blocks_siege_cell_2d(cell: Vector2i) -> bool:
+	# Open gates have released their reservation. Other structures and
+	# friendly obstacles are not automatically selected for breaching.
+	return not dead and data.get("kind", &"") == FactionDB.KIND_BARRIER and NavSystem.grid.is_reserved_by(_owner, cell)
+
+
 func combat_distance_2d(at: Vector2) -> float:
 	# Exact distance to the axis-aligned physical footprint, not its
 	# center or an approximation using the longest side.

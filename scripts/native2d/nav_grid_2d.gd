@@ -209,9 +209,18 @@ func _smooth_path(path: Array[Vector2]) -> Array[Vector2]:
 	return points
 
 
+func is_reserved_by(owner: String, cell: Vector2i) -> bool:
+	return _owners.has(owner) and _owners[owner].has(cell)
+
+
 func has_line_of_sight(from: Vector2, to: Vector2) -> bool:
-	if not is_ready():
-		return false
+	return is_ready() and from.is_finite() and to.is_finite() and first_blocked_cell(from, to) == null
+
+
+func first_blocked_cell(from: Vector2, to: Vector2) -> Variant:
+	# Same traversal and corner protection used by navigation smoothing.
+	if not is_ready() or not from.is_finite() or not to.is_finite():
+		return null
 	var a: Vector2i = world_to_cell(from)
 	var b: Vector2i = world_to_cell(to)
 	var dx: int = absi(b.x - a.x)
@@ -222,20 +231,22 @@ func has_line_of_sight(from: Vector2, to: Vector2) -> bool:
 	var current: Vector2i = a
 	while true:
 		if not is_cell_walkable(current):
-			return false
+			return current
 		if current == b:
-			return true
+			return null
 		var e2: int = err * 2
 		var step_x: bool = e2 > -dy
 		var step_y: bool = e2 < dx
 		# Preserve upstream corner protection when smoothing.
 		if step_x and step_y:
-			if not is_cell_walkable(current + Vector2i(sx, 0)) or not is_cell_walkable(current + Vector2i(0, sy)):
-				return false
+			if not is_cell_walkable(current + Vector2i(sx, 0)):
+				return current + Vector2i(sx, 0)
+			if not is_cell_walkable(current + Vector2i(0, sy)):
+				return current + Vector2i(0, sy)
 		if step_x:
 			err -= dy
 			current.x += sx
 		if step_y:
 			err += dx
 			current.y += sy
-	return false
+	return null

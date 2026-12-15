@@ -590,7 +590,12 @@ func _try_auto_acquire_enemy() -> bool:
 		best_distance = distance
 		nearest = actor
 	if nearest == null:
-		return false
+		nearest = _blocked_march_barrier_2d()
+		if nearest == null:
+			return false
+		# A mounted archer must approach a blocking wall if it cannot
+		# advance or fire at it yet; its original march still survives.
+		moving_fire = false
 	# Cached approach slots belong to the previous target, not the order.
 	if target != nearest:
 		_approach_goal = Vector2.INF
@@ -611,6 +616,38 @@ func _try_auto_acquire_enemy() -> bool:
 	state = STATE_ATTACK
 	# Defer approach planning to the attack tick, even on auto-acquisition.
 	return true
+
+
+func _blocked_march_barrier_2d() -> Node2D:
+	# Breaching is a fallback for an unreachable attack-move destination,
+	# not an automatic siege during normal movement or patrol.
+	if state != STATE_ATTACK_MOVE or not can_attack() or patrol_active or not _path.is_empty():
+		return null
+	if not NavSystem.is_ready_for_queries() or _nav_revision != NavSystem.get_revision():
+		return null
+	if not _attack_move_goal.is_finite():
+		return null
+	var origin: Vector2 = world_position_2d()
+	var limit: float = maxf(MARCH_CHASE_MIN, float(data.attack_range) * MARCH_CHASE_RANGE_MULT)
+	var end: Vector2 = origin.move_toward(_attack_move_goal, limit + 2.0)
+	var blocked: Variant = NavSystem.grid.first_blocked_cell(origin, end)
+	if blocked == null or blocked == NavSystem.grid.world_to_cell(origin):
+		return null
+	var enemy_team: int = GameState.enemy_team_of(team)
+	var world: Node = _visual_world if is_instance_valid(_visual_world) else get_tree().get_first_node_in_group("native_rts_world")
+	var candidates: Array = world.nearby_buildings_2d(origin, limit, enemy_team) if world != null else get_tree().get_nodes_in_group("buildings_team_%d" % enemy_team)
+	var best: Node2D
+	var best_distance: float = INF
+	for actor in candidates:
+		if not _is_live_actor(actor) or actor.team != enemy_team or not actor.has_method("blocks_siege_cell_2d"):
+			continue
+		if not actor.blocks_siege_cell_2d(blocked) or not _can_see_target(actor):
+			continue
+		var distance: float = _combat_distance_to_2d(actor, origin)
+		if distance <= limit and distance < best_distance:
+			best = actor
+			best_distance = distance
+	return best
 
 
 func _finish_engagement_2d(rejoin_delay: float = 0.0) -> void:

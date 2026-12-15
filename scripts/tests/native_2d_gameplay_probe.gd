@@ -247,7 +247,41 @@ func _ready() -> void:
 	isolated.release_area("test-divider")
 	scanner._travel_to(unreachable_goal, 0.016)
 	_expect(not scanner._path.is_empty(), "Topology change immediately retries unreachable route")
+	# A real wall fills the center of an otherwise complete divider.
+	# Only attacking the enemy wall can open a route to the objective.
+	isolated.reserve_area("breach-left", Vector2(-7, 0), Vector2(8, 1))
+	isolated.reserve_area("breach-right", Vector2(7, 0), Vector2(8, 1))
+	var breach_wall = world.spawn_building_2d(&"stone_wall", enemy, Vector2.ZERO, true)
+	var invasion_start := Vector2(0, 5)
+	var invasion_goal := Vector2(0, -5)
+	scanner.stop()
+	scanner.position = Coords.to_pixels(invasion_start)
+	world._building_index_revision = -1
+	world.invalidate_unit_spatial_index()
+	scanner.move_to_2d(invasion_goal)
+	_expect(scanner._path.is_empty() and scanner._blocked_march_barrier_2d() == null, "Ordinary movement never initiates a siege")
+	scanner.patrol_to_2d(invasion_goal)
+	_expect(scanner._blocked_march_barrier_2d() == null, "Patrol does not initiate a distant breach")
+	scanner.attack_move_to_2d(invasion_goal)
+	_expect(scanner._path.is_empty(), "Enemy wall blocks invasion route")
+	_expect(scanner._blocked_march_barrier_2d() == breach_wall, "Blocked attack-move identifies the enemy wall beyond acquisition range")
+	_expect(scanner._try_auto_acquire_enemy() and scanner.target == breach_wall and scanner._resume_attack_move, "Breach order preserves invasion objective")
+	scanner.position = Coords.to_pixels(Vector2(0, 1.75))
+	breach_wall.hp = 1
+	scanner.attack_cooldown_left = 0.0
+	scanner._attack_tick(0.016)
+	_expect(breach_wall.dead and isolated.is_cell_walkable(Vector2i.ZERO), "Destroyed wall opens its reserved navigation cells")
+	scanner._attack_tick(0.016)
+	_expect(scanner.state == scanner.STATE_ATTACK_MOVE and scanner.move_target == invasion_goal and not scanner._path.is_empty(), "Army resumes original attack-move through the breach")
+	_expect(isolated.has_line_of_sight(invasion_start, invasion_goal), "New breach connects both sides of the divider")
+	scanner.stop()
+	var friendly_wall = world.spawn_building_2d(&"stone_wall", team, Vector2.ZERO, true)
+	scanner.position = Coords.to_pixels(invasion_start)
+	scanner.attack_move_to_2d(invasion_goal)
+	_expect(scanner._path.is_empty() and scanner._blocked_march_barrier_2d() == null, "Friendly wall never becomes a breach target")
+	friendly_wall.apply_damage(friendly_wall.hp)
 	NavSystem.grid = saved_grid
+	world._building_index_revision = -1
 	scanner.stop()
 	_expect(_count_3d(world) == 0, "Gameplay spawns no 3D nodes")
 	Selection.clear()
