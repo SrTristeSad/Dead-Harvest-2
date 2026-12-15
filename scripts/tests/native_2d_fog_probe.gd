@@ -65,10 +65,42 @@ func _ready() -> void:
 	fog.update_visibility()
 	_expect(hunter.visible and not hunter.is_camouflaged_from_team(team), "Moving breaks camouflage")
 	_expect(Tech.supported(&"greenheart_vow") and Support.supported(&"orin_far_sight") and Support.supported(&"sela_skybell"), "Research and reveal powers supported")
+	# Compare the indexed circles against exhaustive visibility at a
+	# dense set of points, including bucket and map boundaries.
+	_check_source_index(fog)
+	var reveal_at := Vector2(40, 40)
+	_expect(fog.add_reveal(team, reveal_at, 7.25, 1.0), "Temporary circle enters source index")
+	_check_source_index(fog)
+	_expect(fog.point_visible(reveal_at + Vector2(7.25, 0)), "Exact inclusive source circle edge remains visible")
+	fog.tick_reveals(1.0)
+	_check_source_index(fog)
+	_expect(fog.point_explored(reveal_at), "Expired source preserves exploration")
 	_expect(_count_3d(world) == 0, "Fog creates no 3D nodes")
 	if failures == 0:
 		print("[PASS] native 2D fog and reconnaissance probe")
 	get_tree().quit(0 if failures == 0 else 1)
+
+func _check_source_index(fog: Node) -> void:
+	var total: int = fog._sources_pos.size()
+	var exact: bool = true
+	var reduced: bool = false
+	for y in range(-72, 73, 3):
+		for x in range(-72, 73, 3):
+			var at := Vector2(x, y) + Vector2(0.25, -0.25)
+			var expected: bool = false
+			if fog.world_bounds.has_point(at):
+				for i in range(total):
+					var radius: float = fog._sources_range[i]
+					if fog._sources_pos[i].distance_squared_to(at) <= radius * radius:
+						expected = true
+						break
+			if fog.point_visible(at) != expected:
+				exact = false
+			if not expected and fog.last_source_candidates < total:
+				reduced = true
+	_expect(exact, "Source buckets exactly match exhaustive circle visibility")
+	_expect(reduced, "Hidden points do not scan every source")
+
 
 func _cast(hero: Node, id: StringName, at: Vector2) -> int:
 	return int(CommandBus.submit_native_2d(&"hero_power", hero.team, [], hero, at, {"power_id": String(id)}).get("applied", 0))

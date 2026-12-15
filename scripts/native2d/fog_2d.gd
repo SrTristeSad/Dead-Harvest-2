@@ -6,6 +6,7 @@ const Coords := preload("res://scripts/native2d/world_coords.gd")
 const LegacyFog := preload("res://scripts/scenes/fog_controller.gd")
 const TICK_INTERVAL := LegacyFog.TICK_INTERVAL
 const CELL_SIZE := 1.0
+const SOURCE_BUCKET_SIZE := 12.0
 const UNKNOWN := Color(0.018, 0.024, 0.035, 1.0)
 const EXPLORED := Color(0.035, 0.045, 0.055, 0.58)
 const VISIBLE := Color(0, 0, 0, 0)
@@ -17,6 +18,10 @@ var _explored: PackedByteArray
 var _visible: PackedByteArray
 var _sources_pos: PackedVector2Array
 var _sources_range: PackedFloat32Array
+# Each bucket lists the circles whose bounding boxes intersect it.
+# Rebuilt with the visibility snapshot, not on each point query.
+var _source_buckets: Dictionary = {}
+var last_source_candidates: int = 0
 var _reveals: Array[Dictionary] = []
 var _texture: ImageTexture
 var _tick_left: float = 0.0
@@ -68,11 +73,26 @@ func tick_reveals(delta: float) -> void:
 		update_visibility()
 
 
+func _source_bucket(at: Vector2) -> Vector2i:
+	return Vector2i(((at - world_bounds.position) / SOURCE_BUCKET_SIZE).floor())
+
+
 func _add_source(at: Vector2, radius: float) -> void:
 	if radius <= 0.0:
 		return
+	var source_index: int = _sources_pos.size()
 	_sources_pos.append(at)
 	_sources_range.append(radius)
+	# Use the stored precision for bounds as well as exact tests.
+	var reach: Vector2 = Vector2.ONE * _sources_range[source_index]
+	var low: Vector2i = _source_bucket(at - reach).max(Vector2i.ZERO)
+	var high: Vector2i = _source_bucket(at + reach).min(_source_bucket(world_bounds.end))
+	for y in range(low.y, high.y + 1):
+		for x in range(low.x, high.x + 1):
+			var key := Vector2i(x, y)
+			if not _source_buckets.has(key):
+				_source_buckets[key] = []
+			_source_buckets[key].append(source_index)
 
 
 func unit_vision(actor: Node) -> float:
@@ -103,6 +123,7 @@ func _live(actor: Variant) -> bool:
 func _collect_sources() -> void:
 	_sources_pos.clear()
 	_sources_range.clear()
+	_source_buckets.clear()
 	for actor in get_tree().get_nodes_in_group("team_%d" % human_team):
 		if _live(actor):
 			_add_source(actor.world_position_2d(), unit_vision(actor))
@@ -115,9 +136,11 @@ func _collect_sources() -> void:
 
 
 func point_visible(at: Vector2) -> bool:
+	last_source_candidates = 0
 	if not world_bounds.has_point(at):
 		return false
-	for i in range(_sources_pos.size()):
+	for i in _source_buckets.get(_source_bucket(at), []):
+		last_source_candidates += 1
 		var radius: float = _sources_range[i]
 		if _sources_pos[i].distance_squared_to(at) <= radius * radius:
 			return true
@@ -181,9 +204,13 @@ func _raster_circle(at: Vector2, radius: float) -> void:
 	var r2: float = radius * radius
 	for y in range(low.y, high.y + 1):
 		for x in range(low.x, high.x + 1):
+			var index: int = y * dimensions.x + x
+			# A cell already revealed by another circle cannot become
+			# more visible. Avoid repeated distance math in dense armies.
+			if _visible[index] != 0:
+				continue
 			var point: Vector2 = world_bounds.position + (Vector2(x, y) + Vector2(0.5, 0.5)) * _cell_size
 			if point.distance_squared_to(at) <= r2:
-				var index: int = y * dimensions.x + x
 				_visible[index] = 1
 				_explored[index] = 1
 

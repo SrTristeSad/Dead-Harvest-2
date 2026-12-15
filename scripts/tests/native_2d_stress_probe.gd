@@ -15,7 +15,11 @@ func _ready() -> void:
 func _run() -> void:
 	var army_size: int = DEFAULT_ARMY_SIZE
 	var frame_count: int = FRAMES
+	var fog_mode: bool = false
 	for arg in OS.get_cmdline_user_args():
+		if arg == "--fog":
+			fog_mode = true
+			continue
 		if arg == "--extended":
 			frame_count = 720
 			continue
@@ -29,14 +33,14 @@ func _run() -> void:
 		army_size = int(requested)
 	var pair_goal: int = army_size / 2
 	var scale_mode: bool = army_size != DEFAULT_ARMY_SIZE
-	if frame_count != FRAMES and not scale_mode:
-		push_error("Extended probe requires --army=400 or --army=800")
+	if (frame_count != FRAMES or fog_mode) and not scale_mode:
+		push_error("Extended/fog probe requires --army=400 or --army=800")
 		get_tree().quit(1)
 		return
 	MapSession.clear()
 	var world = load("res://scenes/game_2d.tscn").instantiate()
 	world.enable_ai = false
-	world.enable_fog = false
+	world.enable_fog = fog_mode
 	add_child(world)
 	await get_tree().physics_frame
 	var human: int = GameState.human_team
@@ -84,6 +88,10 @@ func _run() -> void:
 	if units.size() != army_size:
 		get_tree().quit(1)
 		return
+	if fog_mode:
+		_expect(is_instance_valid(world.fog), "Fog is active in scale probe")
+		world.fog.update_visibility()
+		_check_fog_snapshot(world.fog)
 	var start_usec: int = Time.get_ticks_usec()
 	var peak_physics_ms: float = 0.0
 	var steady_samples: Array[float] = []
@@ -128,12 +136,17 @@ func _run() -> void:
 		var p95: int = floori(float(steady_samples.size() - 1) * 0.95)
 		print("[STRESS STEADY] samples=%d median_monitor_ms=%.3f p95_monitor_ms=%.3f max_monitor_ms=%.3f warmup_frames=10" % [steady_samples.size(), steady_samples[mid], steady_samples[p95], steady_samples[-1]])
 	print("[STRESS NAV] ", NavSystem.grid.path_stats())
+	if fog_mode:
+		world.fog.update_visibility()
+		_check_fog_snapshot(world.fog)
 	if scale_mode:
 		# Separate fresh-process workloads from the local regression
 		# fixtures below, which rely on the original sparse 200-unit map.
 		print("[STRESS SCALE] actors=%d pairs=%d frames=%d human_damaged_or_dead=%d enemy_damaged_or_dead=%d wall_ms_per_frame=%.3f peak_static_memory_mib=%.2f" % [units.size(), pairs, frame_count, damaged_by_side[0], damaged_by_side[1], elapsed_ms / float(frame_count), peak_memory / 1048576.0])
 		if failures == 0:
-			if frame_count > FRAMES:
+			if fog_mode:
+				print("[PASS] native 2D fog scale probe: %d units / %d frames" % [army_size, frame_count])
+			elif frame_count > FRAMES:
 				print("[PASS] native 2D extended scale probe: %d units / %d frames" % [army_size, frame_count])
 			else:
 				print("[PASS] native 2D scale probe: %d additional armed units" % army_size)
@@ -318,6 +331,29 @@ func _run() -> void:
 	if failures == 0:
 		print("[PASS] native 2D real army stress probe")
 	get_tree().quit(0 if failures == 0 else 1)
+
+
+func _check_fog_snapshot(fog: Node) -> void:
+	var total: int = fog._sources_pos.size()
+	var candidates: int = 0
+	var samples: int = 0
+	var exact: bool = true
+	for y in range(-65, 66, 5):
+		for x in range(-65, 66, 5):
+			var at := Vector2(x, y) + Vector2(0.25, 0.25)
+			var expected: bool = false
+			for i in range(total):
+				var radius: float = fog._sources_range[i]
+				if fog._sources_pos[i].distance_squared_to(at) <= radius * radius:
+					expected = true
+					break
+			if fog.point_visible(at) != expected:
+				exact = false
+			candidates += fog.last_source_candidates
+			samples += 1
+	_expect(total > 0 and exact, "Large battle preserves exact circle visibility")
+	_expect(candidates < total * samples, "Fog spatial queries reduce source checks")
+	print("[STRESS FOG] sources=%d queries=%d source_checks=%d exhaustive_upper_bound=%d revision=%d" % [total, samples, candidates, total * samples, fog.visibility_revision])
 
 
 func _expect(ok: bool, message: String) -> void:
