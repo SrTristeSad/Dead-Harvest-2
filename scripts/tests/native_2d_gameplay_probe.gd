@@ -381,6 +381,50 @@ func _ready() -> void:
 	NavSystem.grid = saved_grid
 	world._building_index_revision = -1
 	scanner.stop()
+	# Mass battles may free one victim while several attackers still
+	# retain its reference. Test the freed Object, not just the interval
+	# during which a dead actor is still queued for deletion.
+	var released_at := Vector2(-60, -52)
+	var released_victim = world.spawn_unit_2d(&"drudge", enemy, released_at + Vector2(1, 0))
+	var direct = world.spawn_unit_2d(&"thornblade", team, released_at)
+	var advancing = world.spawn_unit_2d(&"thornblade", team, released_at + Vector2(0, 1))
+	var stationary = world.spawn_unit_2d(&"thornblade", team, released_at + Vector2(0, -1))
+	var patrolman = world.spawn_unit_2d(&"thornblade", team, released_at + Vector2(1, -1))
+	var advance_goal := released_at + Vector2(8, 0)
+	var patrol_goal := released_at + Vector2(0, -8)
+	for soldier in [direct, advancing, stationary, patrolman]:
+		soldier.set_physics_process(false)
+	_expect(direct.attack_target_2d(released_victim), "Direct attacker receives shared target")
+	advancing.attack_move_to_2d(advance_goal)
+	stationary.hold_position_2d()
+	patrolman.patrol_to_2d(patrol_goal)
+	# Explicitly assign the same live target to each automatic mode;
+	# preserve their flags as ordinary acquisition does.
+	for soldier in [advancing, stationary, patrolman]:
+		soldier.target = released_victim
+		soldier.state = soldier.STATE_ATTACK
+	released_victim.apply_damage(released_victim.hp * 3)
+	_expect(released_victim.dead, "Victim dies before deletion")
+	released_victim.free()
+	_expect(not is_instance_valid(released_victim), "Victim is actually freed")
+	_expect(not direct._is_live_actor(released_victim) and direct._is_native_dead(released_victim), "Validity guards accept a freed Object safely")
+	for soldier in [direct, advancing, stationary, patrolman]:
+		soldier._attack_tick(0.016)
+		_expect(soldier.target == null, "Attacker releases deleted target")
+	_expect(direct.state == direct.STATE_IDLE, "Direct attacker returns to idle")
+	_expect(advancing.state == advancing.STATE_ATTACK_MOVE and advancing._attack_move_goal == advance_goal, "Attack-move resumes after victim deletion")
+	_expect(stationary.state == stationary.STATE_IDLE and stationary.holding_position, "Defender retains hold after victim deletion")
+	_expect(patrolman.state == patrolman.STATE_ATTACK_MOVE and patrolman.patrol_active and patrolman._attack_move_goal == patrol_goal, "Patrol resumes after victim deletion")
+	# The same validity helper protects a worker's destroyed repair site.
+	var repair_site = world.spawn_building_2d(&"tower", team, released_at + Vector2(8, 3), true)
+	var repairer = world.spawn_unit_2d(&"grovekeeper", team, released_at + Vector2(6, 3))
+	repairer.set_physics_process(false)
+	repairer._repair_target = repair_site
+	repairer.state = repairer.STATE_REPAIR
+	repair_site.apply_damage(repair_site.hp * 3)
+	repair_site.free()
+	repairer._repair_tick(0.016)
+	_expect(repairer.state == repairer.STATE_IDLE and repairer._repair_target == null, "Worker releases deleted repair site")
 	_expect(_count_3d(world) == 0, "Gameplay spawns no 3D nodes")
 	Selection.clear()
 	if failures == 0:

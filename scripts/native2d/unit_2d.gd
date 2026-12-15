@@ -571,7 +571,10 @@ func _attack_move_tick(delta: float) -> void:
 			stop()
 
 
-func _is_live_actor(actor: Node) -> bool:
+func _is_live_actor(actor: Variant) -> bool:
+	# A queued-for-deletion target can already be a freed Object on the
+	# next physics tick. A typed Node parameter rejects that reference
+	# before this validity guard even runs. Validate the Variant first.
 	return is_instance_valid(actor) and actor is Node2D and actor.has_method("world_position_2d") and not bool(actor.get("dead"))
 
 
@@ -2047,7 +2050,7 @@ func _signature_damage_multiplier(hit_target: Node, target_faction: StringName) 
 	return 1.0
 
 
-func _is_native_dead(actor: Node) -> bool:
+func _is_native_dead(actor: Variant) -> bool:
 	return not _is_live_actor(actor)
 
 
