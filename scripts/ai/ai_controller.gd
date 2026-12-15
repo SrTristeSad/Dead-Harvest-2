@@ -1296,7 +1296,7 @@ func _native_coordinated_wave_destination(attackers: Array[Node], primary: Vecto
 		# Only count a deployed wave on the same exact objective; units
 		# still rallying, recovering territory or withdrawing are not
 		# available strength for a separate offensive.
-		if point == primary and not unit.has_meta("ai_wave_rally") and not _lost_outposts.has(point):
+		if point == primary and not unit.has_meta("ai_wave_rally") and not _lost_outposts.has(point) and unit.world_position_2d().distance_to(primary) <= 22.0:
 			front.append(unit)
 	if front.size() < WAVE_MIN_SECOND_FRONT or not _native_wave_is_viable(front, primary):
 		return primary
@@ -1491,6 +1491,7 @@ const WAVE_RALLY_RADIUS: float = 12.0
 const WAVE_RALLY_TIMEOUT: float = 35.0
 const WAVE_RETREAT_RATIO: float = 0.60
 const WAVE_OCCUPATION_SECONDS: float = 30.0
+const WAVE_REINFORCEMENT_RADIUS: float = 12.0
 
 
 func _native_wave_member(unit: Node) -> bool:
@@ -1505,7 +1506,7 @@ func _native_wave_member(unit: Node) -> bool:
 
 
 func _native_clear_wave(unit: Node) -> void:
-	for key in ["ai_wave_objective", "ai_wave_rally", "ai_wave_deadline", "ai_wave_occupation_until"]:
+	for key in ["ai_wave_objective", "ai_wave_rally", "ai_wave_deadline", "ai_wave_occupation_until", "ai_wave_cohort"]:
 		if unit.has_meta(key):
 			unit.remove_meta(key)
 
@@ -1548,6 +1549,40 @@ func _native_wave_rally(units: Array[Node], objective: Vector2) -> Vector2:
 	return Vector2.INF
 
 
+func _native_next_wave_cohort() -> int:
+	# Allocate relative to live assignments, so loading a match never
+	# requires a separate counter and cannot collide with saved cohorts.
+	var next_id: int = 1
+	var player = GameState.get_player(team)
+	if player != null:
+		for actor in player.units:
+			if _is_ai_unit(actor) and not actor.dead:
+				next_id = maxi(next_id, int(actor.get_meta("ai_wave_cohort", 0)) + 1)
+	return next_id
+
+
+func _native_wave_local_force(units: Array[Node], objective: Vector2, center: Vector2) -> Array[Node]:
+	var supported: Array[Node] = units.duplicate()
+	var members: Dictionary = {}
+	for unit in units:
+		members[unit] = true
+	var player = GameState.get_player(team)
+	if player == null:
+		return supported
+	var world: Node = get_tree().get_first_node_in_group("native_rts_world")
+	var candidates: Array = world.nearby_units_2d(center, WAVE_REINFORCEMENT_RADIUS) if is_instance_valid(world) else player.units
+	for actor in candidates:
+		if not _is_ai_unit(actor) or actor.dead or members.has(actor):
+			continue
+		if not _native_wave_member(actor) or actor.has_meta("ai_wave_rally") or actor.get_meta("ai_wave_objective", Vector2.INF) != objective:
+			continue
+		if actor.state not in [Unit.STATE_IDLE, Unit.STATE_ATTACK, Unit.STATE_ATTACK_MOVE] or not actor.can_attack():
+			continue
+		if actor.world_position_2d().distance_to(center) <= WAVE_REINFORCEMENT_RADIUS:
+			supported.append(actor)
+	return supported
+
+
 func _native_begin_wave(units: Array[Node], objective: Vector2) -> int:
 	if units.is_empty() or not is_instance_valid(_keep) or not NavSystem.is_ready_for_queries():
 		return 0
@@ -1563,9 +1598,11 @@ func _native_begin_wave(units: Array[Node], objective: Vector2) -> int:
 	var result: Dictionary = CommandBus.submit_native_2d(&"move" if rally.is_finite() else &"attack_move", team, units, null, rally if rally.is_finite() else objective, {"formation": String(formation)})
 	var applied: int = int(result.get("applied", 0))
 	if applied > 0:
+		var cohort: int = _native_next_wave_cohort()
 		for unit in units:
 			_native_clear_wave(unit)
 			unit.set_meta("ai_wave_objective", objective)
+			unit.set_meta("ai_wave_cohort", cohort)
 			if rally.is_finite():
 				unit.set_meta("ai_wave_rally", rally)
 				unit.set_meta("ai_wave_deadline", GameState.match_time + WAVE_RALLY_TIMEOUT)
@@ -1630,7 +1667,9 @@ func _manage_native_waves() -> int:
 			continue
 		var objective: Vector2 = unit.get_meta("ai_wave_objective")
 		var rally: Vector2 = unit.get_meta("ai_wave_rally", Vector2.INF)
-		var key: Array = [objective, rally]
+		# Old snapshots have no cohort and keep their original grouping.
+		# New waves to the same objective retain independent orders.
+		var key: Array = [objective, rally, int(unit.get_meta("ai_wave_cohort", 0))]
 		if not groups.has(key):
 			groups[key] = []
 		groups[key].append(unit)
@@ -1641,7 +1680,8 @@ func _manage_native_waves() -> int:
 		var objective: Vector2 = key[0]
 		var rally: Vector2 = key[1]
 		var center: Vector2 = _native_wave_center(units)
-		var local: Dictionary = _native_wave_estimate(units, center)
+		var local_force: Array[Node] = units if rally.is_finite() else _native_wave_local_force(units, objective, center)
+		var local: Dictionary = _native_wave_estimate(local_force, center)
 		if float(local.hostile) > 0.0 and float(local.friendly) < float(local.hostile) * WAVE_RETREAT_RATIO * float(local.required_ratio):
 			changed += _native_withdraw_wave(units)
 			continue

@@ -512,12 +512,42 @@ func _ready() -> void:
 	_expect(vanguard.has_meta("ai_wave_objective") and trailing.state == Unit.STATE_ATTACK_MOVE, "Early arrival waits for the remaining march")
 	var cohesion_save: Dictionary = save.capture(world)
 	_expect(save.validate(cohesion_save).ok, "Early arrival assignment remains save-compatible")
+	var reinforcement_at: Vector2 = cohesion_at + Vector2(28, 0)
+	var relief_a = world.spawn_unit_2d(&"pit_reaver", team, reinforcement_at)
+	var relief_b = world.spawn_unit_2d(&"pit_reaver", team, reinforcement_at + Vector2(0, 2))
+	var relief_force: Array[Node] = [relief_a, relief_b]
+	_expect(ai._native_begin_wave(relief_force, cohesion_at) == 2, "A later reinforcement receives its own offensive order")
+	_expect(vanguard.get_meta("ai_wave_cohort") == trailing.get_meta("ai_wave_cohort") and relief_a.get_meta("ai_wave_cohort") == relief_b.get_meta("ai_wave_cohort") and vanguard.get_meta("ai_wave_cohort") != relief_a.get_meta("ai_wave_cohort"), "Same objective does not merge independent waves")
+	world.invalidate_unit_spatial_index()
+	var local: Array[Node] = ai._native_wave_local_force(cohesion_force, cohesion_at, cohesion_at)
+	_expect(not local.has(relief_a) and not local.has(relief_b), "Distant reinforcement cannot inflate local military strength")
+	relief_a.position = Coords.to_pixels(cohesion_at + Vector2(2, 0))
+	relief_b.position = Coords.to_pixels(cohesion_at + Vector2(3, 0))
+	world.invalidate_unit_spatial_index()
+	local = ai._native_wave_local_force(cohesion_force, cohesion_at, cohesion_at)
+	_expect(local.has(relief_a) and local.has(relief_b) and local.count(vanguard) == 1, "Nearby deployed reinforcements contribute once")
+	var reinforcement_save: Dictionary = save.capture(world)
+	_expect(save.validate(reinforcement_save).ok, "Independent offensive cohorts validate in save")
+	var legacy_cohorts: Dictionary = reinforcement_save.duplicate(true)
+	var invalid_cohorts: Dictionary = reinforcement_save.duplicate(true)
+	for row in legacy_cohorts.units:
+		row.meta.erase("ai_wave_cohort")
+	for row in invalid_cohorts.units:
+		if row.meta.has("ai_wave_cohort"):
+			row.meta["ai_wave_cohort"] = 0
+			break
+	_expect(save.validate(legacy_cohorts).ok, "Older snapshots without cohort remain compatible")
+	_expect(not save.validate(invalid_cohorts).ok, "Invalid offensive cohort is rejected")
+	relief_a.position = Coords.to_pixels(reinforcement_at)
+	relief_b.position = Coords.to_pixels(reinforcement_at + Vector2(0, 2))
+	world.invalidate_unit_spatial_index()
 	trailing.position = Coords.to_pixels(trailing._attack_move_goal)
 	trailing.stop()
 	ai._manage_native_waves()
-	_expect(not vanguard.has_meta("ai_wave_objective") and not trailing.has_meta("ai_wave_objective"), "Completed offensive releases all members together")
-	vanguard.apply_damage(vanguard.hp * 3)
-	trailing.apply_damage(trailing.hp * 3)
+	_expect(not vanguard.has_meta("ai_wave_objective") and not trailing.has_meta("ai_wave_objective"), "Completed offensive releases its own members together")
+	_expect(relief_a.has_meta("ai_wave_objective") and relief_b.has_meta("ai_wave_objective") and relief_a.state == Unit.STATE_ATTACK_MOVE, "Independent reinforcements preserve their orders")
+	for actor in cohesion_force + relief_force:
+		actor.apply_damage(actor.hp * 3)
 	# Recovery waves retain military support after arriving, but only
 	# for a bounded period or until the tower is rebuilt.
 	var occupation_at := evaluation_at + Vector2(0, 10)

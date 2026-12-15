@@ -25,7 +25,7 @@ const UNIT_FIELDS := [
 ]
 const TACTICAL_FIELDS := ["holding_position", "patrol_active", "patrol_origin", "patrol_destination", "patrol_returning", "_march_engagement_origin", "_breach_engagement"]
 const UNIT_LINKS := ["target", "_build_spawned", "_repair_target", "_harvest_target", "_harvest_dropoff"]
-const UNIT_META := ["temporary_summon", "temporary_lifetime", "mirage_decoy", "husk_rebirthed", "reanimated_husk", "walking_oak_path_blocker", "ai_withdraw_until", "ai_scout_until", "ai_guard_site", "ai_guard_goal", "ai_evac_until", "ai_wave_objective", "ai_wave_rally", "ai_wave_deadline", "ai_wave_occupation_until"]
+const UNIT_META := ["temporary_summon", "temporary_lifetime", "mirage_decoy", "husk_rebirthed", "reanimated_husk", "walking_oak_path_blocker", "ai_withdraw_until", "ai_scout_until", "ai_guard_site", "ai_guard_goal", "ai_evac_until", "ai_wave_objective", "ai_wave_rally", "ai_wave_deadline", "ai_wave_occupation_until", "ai_wave_cohort"]
 const BUILDING_FIELDS := [
 	"data", "hp", "max_hp", "under_construction", "build_time_left", "current_train_left",
 	"has_rally", "rally_point", "tier", "upgrading_producer", "researching_tech",
@@ -358,6 +358,8 @@ static func validate(snapshot: Dictionary) -> Dictionary:
 				for key in ["ai_wave_objective", "ai_wave_rally"]:
 					if row.meta.has(key) and (not row.meta[key] is Vector2 or not row.meta[key].is_finite() or not bounds.grow(5).has_point(row.meta[key])):
 						return _failure("Posição de ofensiva inválida")
+				if row.meta.has("ai_wave_cohort") and (not row.meta.has("ai_wave_objective") or not row.meta.ai_wave_cohort is int or int(row.meta.ai_wave_cohort) <= 0 or int(row.meta.ai_wave_cohort) > 2147483647):
+					return _failure("Grupo de ofensiva inválido")
 				if row.meta.has("ai_wave_rally") != row.meta.has("ai_wave_deadline") or (row.meta.has("ai_wave_rally") and not row.meta.has("ai_wave_objective")):
 					return _failure("Reagrupamento incompleto")
 				if row.meta.has("ai_wave_deadline") and (not (row.meta.ai_wave_deadline is float or row.meta.ai_wave_deadline is int) or not is_finite(float(row.meta.ai_wave_deadline))):
