@@ -4,6 +4,8 @@ extends RefCounted
 const CELL_SIZE := 8.0
 const MOTION_MARGIN := 2.0
 var _cells: Dictionary = {}
+# Preserve original group traversal order for nearest-target ties.
+var _order: Dictionary = {}
 var last_candidates: int = 0
 var indexed_count: int = 0
 
@@ -14,6 +16,7 @@ func _cell(at: Vector2) -> Vector2i:
 
 func rebuild(actors: Array) -> void:
 	_cells.clear()
+	_order.clear()
 	indexed_count = 0
 	for actor in actors:
 		if not is_instance_valid(actor) or not actor is Node2D or actor.dead:
@@ -22,7 +25,12 @@ func rebuild(actors: Array) -> void:
 		if not _cells.has(cell):
 			_cells[cell] = []
 		_cells[cell].append(actor)
+		_order[actor.get_instance_id()] = indexed_count
 		indexed_count += 1
+
+
+func order_of(actor: Node) -> int:
+	return int(_order.get(actor.get_instance_id(), 2147483647))
 
 
 func nearby(at: Vector2, radius: float) -> Array:

@@ -1711,9 +1711,10 @@ func _nearby_same_unit_count(radius: float) -> int:
 	if radius <= 0.0:
 		return 0
 	var count: int = 0
-	for actor in get_tree().get_nodes_in_group("team_%d" % team):
-		if actor is Node2D and actor.has_method("is_native_rts_unit") and not actor.dead and actor.unit_id == unit_id:
-			if world_position_2d().distance_to(actor.world_position_2d()) <= radius:
+	var at: Vector2 = world_position_2d()
+	for actor in _nearby_units_2d(radius):
+		if is_instance_valid(actor) and actor is Node2D and actor.has_method("is_native_rts_unit") and not actor.dead and actor.team == team and actor.unit_id == unit_id:
+			if at.distance_to(actor.world_position_2d()) <= radius:
 				count += 1
 	return count
 
@@ -1892,13 +1893,14 @@ func _pack_damage_multiplier() -> float:
 	if has_status_effect(&"max_pack_bonus"):
 		return 1.0 + max_bonus
 	var stacks: int = 0
-	for n in get_tree().get_nodes_in_group("team_%d" % team):
+	var at: Vector2 = world_position_2d()
+	for n in _nearby_units_2d(radius):
 		if n == self or not is_instance_valid(n) or not n is Node2D or not n.has_method("is_native_rts_unit"):
 			continue
 		var u: Node2D = n
-		if u.dead or u.get_faction_id() != &"houndar":
+		if u.dead or u.team != team or u.get_faction_id() != &"houndar":
 			continue
-		if u.world_position_2d().distance_to(world_position_2d()) <= radius:
+		if u.world_position_2d().distance_to(at) <= radius:
 			stacks += 1
 			if stacks >= max_stacks:
 				break

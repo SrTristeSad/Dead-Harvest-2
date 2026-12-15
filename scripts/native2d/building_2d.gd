@@ -672,26 +672,40 @@ func set_rally_2d(at: Vector2) -> void:
 	has_rally = true
 
 
+func _tower_target_2d(world: Node) -> Node2D:
+	var reach: float = get_effective_range()
+	var best: float = reach
+	var nearest: Node2D
+	var origin: Vector2 = world_position_2d()
+	var enemy: int = GameState.enemy_team_of(team)
+	var candidates: Array = world.nearby_units_2d(origin, reach) if is_instance_valid(world) else get_tree().get_nodes_in_group("team_%d" % enemy)
+	for unit in candidates:
+		if not is_instance_valid(unit) or not unit is Node2D or unit.dead or unit.team != enemy:
+			continue
+		var distance: float = origin.distance_to(unit.world_position_2d())
+		# Keep the original strict range boundary and group-order tie
+		# behavior, independent of the traversal order of spatial buckets.
+		if distance >= reach or distance > best:
+			continue
+		if is_instance_valid(world) and not world.can_target_2d(team, unit):
+			continue
+		if distance == best and nearest != null:
+			if not is_instance_valid(world) or world.unit_index.order_of(unit) >= world.unit_index.order_of(nearest):
+				continue
+		best = distance
+		nearest = unit
+	return nearest
+
+
 func _tower_tick(delta: float) -> void:
 	_tower_cd_left = maxf(0.0, _tower_cd_left - delta)
 	if _tower_cd_left > 0.0:
 		return
-	var best: float = get_effective_range()
-	var nearest: Node2D
-	for unit in get_tree().get_nodes_in_group("team_%d" % GameState.enemy_team_of(team)):
-		if not is_instance_valid(unit) or not unit is Node2D or unit.dead:
-			continue
-		var world: Node = get_tree().get_first_node_in_group("native_rts_world")
-		if world != null and not world.can_target_2d(team, unit):
-			continue
-		var d: float = world_position_2d().distance_to(unit.world_position_2d())
-		if d < best:
-			best = d
-			nearest = unit
+	var world: Node = get_tree().get_first_node_in_group("native_rts_world")
+	var nearest: Node2D = _tower_target_2d(world)
 	if nearest != null:
-		var visual_world: Node = get_tree().get_first_node_in_group("native_rts_world")
-		if visual_world != null:
-			visual_world.spawn_combat_fx_2d(self, nearest, true, Color("#f2c67e"))
+		if world != null:
+			world.spawn_combat_fx_2d(self, nearest, true, Color("#f2c67e"))
 		nearest.apply_damage(get_effective_damage(), self)
 		_tower_cd_left = float(data.attack_cooldown)
 

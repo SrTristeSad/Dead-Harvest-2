@@ -86,6 +86,57 @@ func _run() -> void:
 		var p95: int = floori(float(steady_samples.size() - 1) * 0.95)
 		print("[STRESS STEADY] samples=%d median_monitor_ms=%.3f p95_monitor_ms=%.3f max_monitor_ms=%.3f warmup_frames=10" % [steady_samples.size(), steady_samples[mid], steady_samples[p95], steady_samples[-1]])
 	print("[STRESS NAV] ", NavSystem.grid.path_stats())
+	# Compare actual tower acquisition to the previous exhaustive scan.
+	# Place equidistant targets on opposite sides of a spatial bucket.
+	var tower_at := Vector2(48, 48)
+	var tower = world.spawn_building_2d(&"tower", enemy, tower_at, true)
+	var first = world.spawn_unit_2d(&"footguard", human, tower_at + Vector2(0, 1))
+	var second = world.spawn_unit_2d(&"footguard", human, tower_at - Vector2(0, 1))
+	var friendly = world.spawn_unit_2d(&"drudge", enemy, tower_at + Vector2(0.5, 0))
+	var boundary = world.spawn_unit_2d(&"footguard", human, tower_at + Vector2(tower.get_effective_range(), 0))
+	world.invalidate_unit_spatial_index()
+	var expected: Node2D
+	var closest: float = tower.get_effective_range()
+	for actor in get_tree().get_nodes_in_group("team_%d" % human):
+		if not is_instance_valid(actor) or actor.dead or not world.can_target_2d(enemy, actor):
+			continue
+		var distance: float = tower_at.distance_to(actor.world_position_2d())
+		if distance < closest:
+			closest = distance
+			expected = actor
+	var actual: Node2D = tower._tower_target_2d(world)
+	var tower_candidates: int = world.unit_index.last_candidates
+	_expect(expected == first and actual == expected, "Indexed tower preserves closest-target and original tie order")
+	_expect(actual != friendly and actual != boundary, "Tower excludes allies and exact range boundary")
+	_expect(tower_candidates < world.unit_index.indexed_count, "Tower considers local candidates rather than whole army")
+	var first_hp: int = first.hp
+	var second_hp: int = second.hp
+	tower._tower_tick(0.016)
+	_expect(first.hp == first_hp - tower.get_effective_damage() and second.hp == second_hp, "Indexed tower applies original damage to selected target")
+	tower._tower_tick(0.016)
+	_expect(first.hp == first_hp - tower.get_effective_damage(), "Tower cooldown remains unchanged")
+	first.apply_damage(first.hp)
+	_expect(tower._tower_target_2d(world) == second, "Dead targets are excluded immediately")
+	second.apply_damage(second.hp)
+	_expect(tower._tower_target_2d(world) != boundary, "Strict range edge remains excluded")
+	# Count living allies of the same type and preserve Houndar's exact
+	# existing pack formula, including self exclusion and enemy filtering.
+	var pack_at := Vector2(48, 30)
+	var pack = world.spawn_unit_2d(&"tooth_and_claw", human, pack_at)
+	var pack_ally = world.spawn_unit_2d(&"tooth_and_claw", human, pack_at + Vector2(2, 0))
+	var pack_edge = world.spawn_unit_2d(&"tooth_and_claw", human, pack_at + Vector2(4, 0))
+	var pack_enemy = world.spawn_unit_2d(&"tooth_and_claw", enemy, pack_at + Vector2(1, 0))
+	var pack_far = world.spawn_unit_2d(&"tooth_and_claw", human, pack_at + Vector2(5, 0))
+	world.invalidate_unit_spatial_index()
+	_expect(pack._nearby_same_unit_count(4.0) == 3, "Same-unit count includes self and exact boundary, excludes enemies")
+	_expect(is_equal_approx(pack._pack_damage_multiplier(), 1.2), "Pack bonus counts two nearby allied Houndar")
+	_expect(world.unit_index.last_candidates < world.unit_index.indexed_count, "Pack bonus queries local candidates")
+	pack_ally.apply_damage(pack_ally.hp)
+	_expect(pack._nearby_same_unit_count(4.0) == 2 and is_equal_approx(pack._pack_damage_multiplier(), 1.1), "Dead pack member no longer contributes")
+	pack_far.position = Coords.to_pixels(pack_at + Vector2(3, 0))
+	world.invalidate_unit_spatial_index()
+	_expect(is_equal_approx(pack._pack_damage_multiplier(), 1.2), "Repositioned ally restores pack bonus")
+	print("[STRESS LOCAL] tower_candidates=%d total_indexed=%d pack_candidates=%d" % [tower_candidates, world.unit_index.indexed_count, world.unit_index.last_candidates])
 	# Verify visual suspension independent of the optional art pack.
 	var sample: Node = world.spawn_unit_2d(&"thornblade", human, Vector2(-55, 55))
 	if not is_instance_valid(sample._sprite):
