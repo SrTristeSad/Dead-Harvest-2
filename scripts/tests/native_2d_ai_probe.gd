@@ -455,6 +455,26 @@ func _ready() -> void:
 			_expect(ai._native_is_withdrawing(unit) and not unit.has_meta("ai_wave_objective"), "Retreat clears offensive assignment")
 		for foe in overwhelming:
 			foe.apply_damage(foe.hp * 3)
+	# A completed movement order must not detach the vanguard while
+	# the rest of its offensive is still marching.
+	var cohesion_at := evaluation_at + Vector2(0, 7)
+	var vanguard = world.spawn_unit_2d(&"pit_reaver", team, cohesion_at + Vector2(-4, 0))
+	var trailing = world.spawn_unit_2d(&"pit_reaver", team, cohesion_at + Vector2(-6, 0))
+	var cohesion_force: Array[Node] = [vanguard, trailing]
+	_expect(ai._native_begin_wave(cohesion_force, cohesion_at) == 2, "Cohesion fixture launches a real offensive")
+	vanguard.position = Coords.to_pixels(vanguard._attack_move_goal)
+	vanguard.stop()
+	_expect(ai._native_wave_member(vanguard), "Early arrival remains assigned to offensive")
+	ai._manage_native_waves()
+	_expect(vanguard.has_meta("ai_wave_objective") and trailing.state == Unit.STATE_ATTACK_MOVE, "Early arrival waits for the remaining march")
+	var cohesion_save: Dictionary = save.capture(world)
+	_expect(save.validate(cohesion_save).ok, "Early arrival assignment remains save-compatible")
+	trailing.position = Coords.to_pixels(trailing._attack_move_goal)
+	trailing.stop()
+	ai._manage_native_waves()
+	_expect(not vanguard.has_meta("ai_wave_objective") and not trailing.has_meta("ai_wave_objective"), "Completed offensive releases all members together")
+	vanguard.apply_damage(vanguard.hp * 3)
+	trailing.apply_damage(trailing.hp * 3)
 	# Stress the sight index with a larger synthetic army and check exact
 	# equivalence to the original exhaustive circle query.
 	var vision_sources: Array[Vector3] = []

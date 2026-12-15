@@ -1443,7 +1443,14 @@ const WAVE_RETREAT_RATIO: float = 0.60
 
 
 func _native_wave_member(unit: Node) -> bool:
-	return unit.has_meta("ai_wave_objective") and not _native_is_withdrawing(unit) and (unit.has_meta("ai_wave_rally") or unit.state in [Unit.STATE_MOVE, Unit.STATE_ATTACK_MOVE, Unit.STATE_ATTACK])
+	if not unit.has_meta("ai_wave_objective") or _native_is_withdrawing(unit):
+		return false
+	if unit.has_meta("ai_wave_rally") or unit.state in [Unit.STATE_MOVE, Unit.STATE_ATTACK_MOVE, Unit.STATE_ATTACK]:
+		return true
+	# Arrival clears the unit's movement state, but not its assigned
+	# attack-move destination. Keep the vanguard in the same offensive
+	# until the remaining soldiers finish or the group retreats.
+	return unit.state == Unit.STATE_IDLE and not unit.holding_position and not unit.patrol_active and unit.world_position_2d().distance_to(unit._attack_move_goal) <= 1.0
 
 
 func _native_clear_wave(unit: Node) -> void:
@@ -1565,6 +1572,17 @@ func _manage_native_waves() -> int:
 			changed += _native_withdraw_wave(units)
 			continue
 		if not rally.is_finite():
+			var active: bool = false
+			for unit in units:
+				if unit.state != Unit.STATE_IDLE:
+					active = true
+					break
+			if not active:
+				# Release the whole completed wave together. Early arrivals
+				# cannot be reassigned to a different wave or garrison.
+				for unit in units:
+					_native_clear_wave(unit)
+				changed += units.size()
 			continue
 		var ready: bool = true
 		var expired: bool = false
