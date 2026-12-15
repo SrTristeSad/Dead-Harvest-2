@@ -381,6 +381,20 @@ func _ready() -> void:
 				_expect(ai._native_rebuild_site(worker) == null, "Enemy occupation blocks reconstruction")
 				occupation.apply_damage(occupation.hp * 3)
 				_expect(ai._native_rebuild_site(worker) == forward_at, "Cleared supported site is eligible for reconstruction")
+				# A nearby hostile tower can deny the site without any enemy
+				# soldiers present. Reconnaissance and completion still matter.
+				var hostile_post = world.spawn_building_2d(&"tower", GameState.human_team, forward_at + Vector2(8, 0), false)
+				var post_vision: Array[Vector3] = ai._native_recon_sources()
+				_expect(ai._native_recon_sees(hostile_post.world_position_2d(), post_vision), "Recovery force observes nearby hostile tower")
+				_expect(not ai._native_site_threatened_2d(forward_at, post_vision, 12.0), "Unfinished tower does not deny territory")
+				hostile_post._construction_tick(float(hostile_post.data.build_time))
+				_expect(ai._native_site_threatened_2d(forward_at, post_vision, 12.0), "Completed tower denies observed territory in weapon range")
+				var no_vision: Array[Vector3] = []
+				_expect(not ai._native_site_threatened_2d(forward_at, no_vision, 12.0), "Unobserved tower does not reveal itself to strategic AI")
+				_expect(ai._native_rebuild_site(worker) == null, "Hostile tower fire prevents reconstruction")
+				hostile_post.apply_damage(hostile_post.hp * 3)
+				_expect(not ai._native_site_threatened_2d(forward_at, post_vision, 12.0), "Destroyed tower releases territorial threat")
+				_expect(ai._native_rebuild_site(worker) == forward_at, "Army can secure rebuilding site after destroying tower")
 				_expect(ai._try_native_outpost(), "AI orders rebuilding of lost tower")
 				var rebuilt_order: Dictionary = worker.pending_build_order_2d()
 				_expect(rebuilt_order.get("position", Vector2.INF) == forward_at, "Rebuild prioritizes original site")

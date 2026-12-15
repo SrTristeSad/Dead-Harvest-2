@@ -1664,6 +1664,28 @@ func _native_recovery_objective(attackers: Array[Node]) -> Vector2:
 	return best
 
 
+func _native_site_threatened_2d(at: Vector2, sources: Array[Vector3], mobile_radius: float) -> bool:
+	# Territorial security is based on observed military threats. A
+	# finished enemy tower can deny a position even with no infantry
+	# nearby. Use its current upgraded range, matching tower attacks.
+	var enemy: int = GameState.enemy_team_of(team)
+	for foe in get_tree().get_nodes_in_group("team_%d" % enemy):
+		if not is_instance_valid(foe) or foe.dead or not foe.can_attack():
+			continue
+		var point: Vector2 = foe.world_position_2d()
+		if point.distance_to(at) < mobile_radius and _native_recon_sees(point, sources):
+			return true
+	for tower in get_tree().get_nodes_in_group("buildings_team_%d" % enemy):
+		if not is_instance_valid(tower) or tower.dead or tower.under_construction or not tower.is_defense():
+			continue
+		if tower.get_effective_damage() <= 0:
+			continue
+		var point: Vector2 = tower.world_position_2d()
+		if point.distance_to(at) < tower.get_effective_range() and _native_recon_sees(point, sources):
+			return true
+	return false
+
+
 func _native_rebuild_site(builder: Node) -> Variant:
 	var world: Node = get_tree().get_first_node_in_group("native_rts_world")
 	var p = GameState.get_player(team)
@@ -1690,12 +1712,7 @@ func _native_rebuild_site(builder: Node) -> Variant:
 				support += 1
 		if support < 3:
 			continue
-		var threatened: bool = false
-		for foe in get_tree().get_nodes_in_group("team_%d" % GameState.enemy_team_of(team)):
-			if is_instance_valid(foe) and not foe.dead and foe.can_attack() and _native_recon_sees(foe.world_position_2d(), sources) and foe.world_position_2d().distance_to(at) < 12.0:
-				threatened = true
-				break
-		if threatened:
+		if _native_site_threatened_2d(at, sources, 12.0):
 			continue
 		var path: Array[Vector2] = NavSystem.find_path_2d(builder.world_position_2d(), at)
 		if not path.is_empty() and path[-1].distance_to(at) <= 0.5:
@@ -1745,12 +1762,7 @@ func _native_outpost_site(builder: Node) -> Variant:
 					support += 1
 			if support < 3:
 				continue
-			var threatened: bool = false
-			for foe in get_tree().get_nodes_in_group("team_%d" % GameState.enemy_team_of(team)):
-				if is_instance_valid(foe) and not foe.dead and foe.can_attack() and _native_recon_sees(foe.world_position_2d(), sources) and foe.world_position_2d().distance_to(at) < 12.0:
-					threatened = true
-					break
-			if threatened:
+			if _native_site_threatened_2d(at, sources, 12.0):
 				continue
 			var path: Array[Vector2] = NavSystem.find_path_2d(builder.world_position_2d(), at)
 			if path.is_empty() or path[-1].distance_to(at) > 0.5:
@@ -1816,10 +1828,7 @@ func _native_outpost_is_protected(tower: Node) -> bool:
 	if guards < 2:
 		return false
 	var sources: Array[Vector3] = _native_recon_sources()
-	for foe in get_tree().get_nodes_in_group("team_%d" % GameState.enemy_team_of(team)):
-		if is_instance_valid(foe) and not foe.dead and foe.can_attack() and _native_recon_sees(foe.world_position_2d(), sources) and foe.world_position_2d().distance_to(at) < 16.0:
-			return false
-	return true
+	return not _native_site_threatened_2d(at, sources, 16.0)
 
 
 func _native_harvest_site_safe(source: Node) -> bool:
@@ -2213,12 +2222,7 @@ func _native_retreat_anchor(unit: Node) -> Vector2:
 		var point: Vector2 = tower.world_position_2d()
 		if at.distance_to(point) >= distance or at.distance_to(point) > 26.0:
 			continue
-		var safe: bool = true
-		for foe in get_tree().get_nodes_in_group("team_%d" % GameState.enemy_team_of(team)):
-			if is_instance_valid(foe) and not foe.dead and foe.can_attack() and _native_recon_sees(foe.world_position_2d(), sources) and foe.world_position_2d().distance_to(point) < 10.0:
-				safe = false
-				break
-		if safe:
+		if not _native_site_threatened_2d(point, sources, 10.0):
 			distance = at.distance_to(point)
 			best = point
 	return best
