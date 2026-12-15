@@ -1961,12 +1961,29 @@ func _apply_roster_on_hit(hit_target: Node, dealt_damage: int, target_killed: bo
 			_apply_status_to_target(hit_target, &"freeze", 1.0, WOLFBACK_FREEZE_DURATION * _tech_effect_mult(&"freeze_duration_mult"))
 
 
+func _area_buildings_2d(owner: int, center: Vector2, radius: float) -> Array:
+	var world: Node = get_tree().get_first_node_in_group("native_rts_world")
+	var indexed: bool = is_instance_valid(world) and radius >= 0.0 and radius <= 48.0
+	var candidates: Array = world.nearby_buildings_2d(center, radius, owner) if indexed else get_tree().get_nodes_in_group("buildings_team_%d" % owner)
+	var found: Array = []
+	for actor in candidates:
+		# Splash uses center distance, not the footprint edge used by
+		# ordinary weapon reach. Keep the original splash geometry.
+		if _is_live_actor(actor) and actor.world_position_2d().distance_to(center) <= radius:
+			found.append(actor)
+	if indexed and found.size() > 1:
+		found.sort_custom(func(a: Node, b: Node) -> bool:
+			return world.building_index.order_of(a) < world.building_index.order_of(b)
+		)
+	return found
+
+
 func _apply_area_damage(center: Vector2, radius: float, amount: int, primary_target: Node = null) -> Array:
 	var hit_nodes: Array = []
 	var enemy_team: int = GameState.enemy_team_of(team)
 	if enemy_team == GameState.TEAM_NEUTRAL:
 		return hit_nodes
-	for n in get_tree().get_nodes_in_group("team_%d" % enemy_team):
+	for n in _units_in_radius(enemy_team, center, radius):
 		if n == primary_target or not is_instance_valid(n) or not (n is Node2D):
 			continue
 		if _is_native_dead(n):
@@ -1975,7 +1992,7 @@ func _apply_area_damage(center: Vector2, radius: float, amount: int, primary_tar
 		if unit_node.world_position_2d().distance_to(center) <= radius and n.has_method("apply_damage") and not _ignores_splash_damage(n):
 			n.apply_damage(amount, self)
 			hit_nodes.append(n)
-	for b in get_tree().get_nodes_in_group("buildings_team_%d" % enemy_team):
+	for b in _area_buildings_2d(enemy_team, center, radius):
 		if b == primary_target or not is_instance_valid(b) or not (b is Node2D):
 			continue
 		if _is_native_dead(b):
@@ -1995,7 +2012,7 @@ func _apply_limited_area_damage(center: Vector2, radius: float, amount: int, pri
 	if enemy_team == GameState.TEAM_NEUTRAL:
 		return hit_nodes
 	var candidates: Array = []
-	for n in get_tree().get_nodes_in_group("team_%d" % enemy_team):
+	for n in _units_in_radius(enemy_team, center, radius):
 		if n == primary_target or not is_instance_valid(n) or not (n is Node2D):
 			continue
 		if _is_native_dead(n):
@@ -2933,7 +2950,15 @@ func _has_banner_discipline() -> bool:
 
 func _apply_reaping_tithe_2d(at: Vector2) -> void:
 	# Original rule heals all nearby Ashen, regardless of the dead unit's team.
-	for actor in get_tree().get_nodes_in_group("units"):
+	# The largest possible radius bounds the broadphase, while each
+	# recipient still uses its own reaping-surge radius.
+	var world: Node = get_tree().get_first_node_in_group("native_rts_world")
+	var candidates: Array = world.nearby_units_2d(at, 18.0) if is_instance_valid(world) else get_tree().get_nodes_in_group("units")
+	if is_instance_valid(world) and candidates.size() > 1:
+		candidates.sort_custom(func(a: Node, b: Node) -> bool:
+			return world.unit_index.order_of(a) < world.unit_index.order_of(b)
+		)
+	for actor in candidates:
 		if not _is_live_actor(actor) or actor.get_faction_id() != &"ashen":
 			continue
 		var radius: float = 18.0 if actor.has_status_effect(&"reaping_surge") else REAPING_TITHE_RADIUS

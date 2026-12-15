@@ -156,6 +156,55 @@ func _run() -> void:
 	var aura_candidates: int = world.unit_index.last_candidates
 	_expect(aura_candidates < world.unit_index.indexed_count, "Local aura avoids full army traversal")
 	print("[STRESS LOCAL] tower_candidates=%d total_indexed=%d pack_candidates=%d aura_candidates=%d" % [tower_candidates, world.unit_index.indexed_count, pack_candidates, aura_candidates])
+	# Compare actual splash effects against the original exhaustive
+	# center-distance rule, including immunity and primary-target exclusion.
+	var splash_at := Vector2(48, 10)
+	var splash_caster = world.spawn_unit_2d(&"axe_caster", human, splash_at + Vector2(-4, 0))
+	var splash_primary = world.spawn_unit_2d(&"drudge", enemy, splash_at)
+	var splash_near = world.spawn_unit_2d(&"drudge", enemy, splash_at + Vector2(1, 0))
+	var splash_edge = world.spawn_unit_2d(&"drudge", enemy, splash_at + Vector2(0, 3))
+	var splash_immune = world.spawn_unit_2d(&"drudge", enemy, splash_at + Vector2(-1, 0))
+	var splash_outside = world.spawn_unit_2d(&"drudge", enemy, splash_at + Vector2(0, -4))
+	var splash_ally = world.spawn_unit_2d(&"drudge", human, splash_at + Vector2(0, 1))
+	var splash_tower = world.spawn_building_2d(&"tower", enemy, splash_at + Vector2(3, 0), true)
+	var outside_tower = world.spawn_building_2d(&"tower", enemy, splash_at + Vector2(-4, 0), true)
+	splash_immune.add_status_effect(&"ignore_splash", 1.0, 10.0)
+	world.invalidate_unit_spatial_index()
+	var splash_expected: Array = []
+	var splash_health: Dictionary = {}
+	for group in ["team_%d" % enemy, "buildings_team_%d" % enemy]:
+		for actor in get_tree().get_nodes_in_group(group):
+			if not is_instance_valid(actor) or actor.dead or actor == splash_primary or actor.world_position_2d().distance_to(splash_at) > 3.0:
+				continue
+			if actor.has_method("is_native_rts_unit") and splash_caster._ignores_splash_damage(actor):
+				continue
+			splash_expected.append(actor)
+			splash_health[actor] = actor.hp
+	var unaffected: Array[Node] = [splash_primary, splash_immune, splash_outside, splash_ally, outside_tower]
+	var unaffected_health: Dictionary = {}
+	for actor in unaffected:
+		unaffected_health[actor] = actor.hp
+	var splash_result: Array = splash_caster._apply_area_damage(splash_at, 3.0, 5, splash_primary)
+	_expect(splash_result == splash_expected and splash_result.has(splash_near) and splash_result.has(splash_edge) and splash_result.has(splash_tower), "Indexed splash matches original membership and effect order")
+	for actor in splash_result:
+		_expect(actor.hp < int(splash_health[actor]), "Area attack damages each eligible target")
+	for actor in unaffected:
+		_expect(actor.hp == int(unaffected_health[actor]), "Splash leaves excluded targets and outside building centers unchanged")
+	var limited: Array = splash_caster._apply_limited_area_damage(splash_at, 3.0, 5, splash_primary, 1)
+	_expect(limited == [splash_near], "Limited cleave preserves nearest eligible target and hit limit")
+	# Reaping Tithe retains both-team behavior and recipient-specific reach.
+	var reap_at := Vector2(-45, 45)
+	var ashen_near = world.spawn_unit_2d(&"husk_bearer", human, reap_at + Vector2(12, 0))
+	var ashen_surge = world.spawn_unit_2d(&"husk_bearer", enemy, reap_at + Vector2(18, 0))
+	var ashen_far = world.spawn_unit_2d(&"husk_bearer", enemy, reap_at + Vector2(13, 0))
+	for actor in [ashen_near, ashen_surge, ashen_far]:
+		actor.hp = actor.max_hp - 20
+	ashen_surge.add_status_effect(&"reaping_surge", 1.0, 10.0)
+	world.invalidate_unit_spatial_index()
+	splash_caster._apply_reaping_tithe_2d(reap_at)
+	_expect(ashen_near.hp == ashen_near.max_hp - 20 + maxi(1, roundi(float(ashen_near.max_hp) * UnitBody.REAPING_TITHE_HEAL_RATIO)), "Ashen ally heals at original boundary")
+	_expect(ashen_surge.hp == ashen_surge.max_hp - 20 + maxi(1, roundi(float(ashen_surge.max_hp) * UnitBody.REAPING_TITHE_HEAL_RATIO)), "Enemy Ashen with surge heals at extended boundary")
+	_expect(ashen_far.hp == ashen_far.max_hp - 20, "Ashen without surge remains outside original radius")
 	# Verify visual suspension independent of the optional art pack.
 	var sample: Node = world.spawn_unit_2d(&"thornblade", human, Vector2(-55, 55))
 	if not is_instance_valid(sample._sprite):
