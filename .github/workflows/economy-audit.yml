@@ -1,0 +1,49 @@
+name: Economy audit
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/tests/native_2d_economy_audit.gd'
+      - 'scenes/tests/native_2d_economy_audit.tscn'
+      - '.github/workflows/economy-audit.yml'
+permissions:
+  contents: read
+env:
+  GODOT_VERSION: 4.6.2
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {a: dardanor, b: mirgath}
+          - {a: pirust, b: granmar}
+          - {a: verdant, b: ashen}
+          - {a: sahanar, b: houndar}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download and import Godot
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 -o /tmp/godot.zip "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          unzip -q /tmp/godot.zip -d /tmp/godot
+          mv "/tmp/godot/Godot_v${GODOT_VERSION}-stable_linux.x86_64" /tmp/godot/godot
+          /tmp/godot/godot --headless --path . --import 2>&1 | tee /tmp/economy-import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Failed to load script' /tmp/economy-import.log; then exit 1; fi
+      - name: Run mirrored economic matches
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p audit-results
+          timeout 660 /tmp/godot/godot --headless --path . --scene res://scenes/tests/native_2d_economy_audit.tscn -- --audit-a=${{ matrix.a }} --audit-b=${{ matrix.b }} --audit-seed=7421 --audit-output="$PWD/audit-results/report.json" 2>&1 | tee audit-results/run.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Failed to load script' audit-results/run.log; then exit 1; fi
+          test -s audit-results/report.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: economy-${{ matrix.a }}-${{ matrix.b }}
+          path: audit-results/

@@ -268,7 +268,10 @@ func _ready() -> void:
 						worker.stop()
 				# A defended resource cluster can support a real warehouse.
 				var logistics_warehouse: Node2D
-				var logistics_at: Vector2 = forward_at + direction * 3.0
+				# Keep synthetic deposits outside the original tower footprint
+				# AND the navigation-grid clearance. Rebuilding must still
+				# work with the resource and warehouse present.
+				var logistics_at: Vector2 = forward_at + direction * 6.5
 				world._spawn_prop({"id": "tree", "pos": [logistics_at.x,0,logistics_at.y], "scale": 1.0})
 				var logistics_tree = world.actors.get_child(world.actors.get_child_count() - 1)
 				logistics_tree.resource_remaining = 60
