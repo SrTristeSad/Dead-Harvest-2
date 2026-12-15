@@ -3067,15 +3067,13 @@ func nearby_buildings_2d(at: Vector2, radius: float, owner_team: int) -> Array:
 		for building in buildings:
 			if is_instance_valid(building) and building is Node2D and not building.dead:
 				var fp: Vector2 = building.get_footprint()
-				_building_index_max_radius = maxf(_building_index_max_radius, maxf(fp.x, fp.y) * 0.5)
+				_building_index_max_radius = maxf(_building_index_max_radius, fp.length() * 0.5)
 		_building_index_revision = revision
 	var result: Array = []
 	for building in building_index.nearby(at, radius + _building_index_max_radius):
 		if building.team != owner_team:
 			continue
-		var fp: Vector2 = building.get_footprint()
-		var edge: float = maxf(fp.x, fp.y) * 0.5
-		if at.distance_to(building.world_position_2d()) <= radius + edge:
+		if building.combat_distance_2d(at) <= radius:
 			result.append(building)
 	return result
 

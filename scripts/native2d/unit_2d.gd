@@ -513,6 +513,12 @@ func _building_edge_radius(node: Node) -> float:
 	return 0.0
 
 
+func _combat_distance_to_2d(victim: Node, at: Vector2) -> float:
+	if victim.has_method("combat_distance_2d"):
+		return victim.combat_distance_2d(at)
+	return at.distance_to(victim.world_position_2d())
+
+
 func attack_target_2d(victim: Node) -> bool:
 	if dead or not _is_live_actor(victim) or int(victim.get("team")) == team or not _can_see_target(victim):
 		return false
@@ -561,7 +567,7 @@ func _try_auto_acquire_enemy() -> bool:
 	for actor in candidates:
 		if not is_instance_valid(actor) or not _is_live_actor(actor) or actor.team != enemy_team:
 			continue
-		var distance: float = maxf(0.0, origin.distance_to(actor.world_position_2d()) - _building_edge_radius(actor))
+		var distance: float = _combat_distance_to_2d(actor, origin)
 		if distance > acquire_range:
 			continue
 		# Fight an armed unit already within reach before attacking a
@@ -631,20 +637,22 @@ func _attack_tick(delta: float) -> void:
 		_finish_engagement_2d()
 		return
 	var at: Vector2 = target.world_position_2d()
-	var edge: float = _building_edge_radius(target)
-	var reach: float = float(data.attack_range) + edge
+	var attack_range: float = float(data.attack_range)
+	# The radius remains a conservative neighborhood bound for approach
+	# planning; actual hits use the exact footprint distance.
+	var reach: float = attack_range + _building_edge_radius(target)
 	# Old snapshots have no engagement origin. Initialize it at the
 	# restored position rather than invalidating the existing order.
 	if _resume_attack_move and _march_engagement_origin == null:
 		_march_engagement_origin = world_position_2d()
-	if world_position_2d().distance_to(at) > reach:
+	if _combat_distance_to_2d(target, world_position_2d()) > attack_range:
 		if holding_position:
 			_finish_engagement_2d()
 			return
 		if _resume_attack_move:
 			var origin: Vector2 = _march_engagement_origin
 			var leash: float = maxf(MARCH_CHASE_MIN, float(data.attack_range) * MARCH_CHASE_RANGE_MULT)
-			if origin.distance_to(at) - edge > leash:
+			if _combat_distance_to_2d(target, origin) > leash:
 				_finish_engagement_2d(MARCH_REJOIN_SCAN_DELAY)
 				return
 		_approach_refresh_left -= delta
@@ -688,13 +696,18 @@ func attack_approach_goal_2d(victim: Node2D, reach: float) -> Vector2:
 			continue
 		var separation: float = own_radius + ally.body_radius_2d() + 0.2
 		var occupied: Vector2 = ally.world_position_2d()
-		if ally._approach_goal.is_finite() and ally._approach_target_at.distance_to(at) <= 0.75 and occupied.distance_to(at) > reach:
+		if ally._approach_goal.is_finite() and ally._approach_target_at.distance_to(at) <= 0.75 and _combat_distance_to_2d(victim, occupied) > float(ally.data.get("attack_range", 0.0)):
 			occupied = ally._approach_goal
 		occupied_slots.append(Vector3(occupied.x, occupied.y, separation))
 	var best: Vector2 = at
 	var best_score: float = INF
-	for i in range(16):
-		var candidate: Vector2 = at + direction.rotated(TAU * float(i) / 16.0) * radius
+	var candidates: Array[Vector2] = []
+	if victim.has_method("combat_approach_candidates_2d"):
+		candidates = victim.combat_approach_candidates_2d(origin, float(data.attack_range))
+	else:
+		for i in range(16):
+			candidates.append(at + direction.rotated(TAU * float(i) / 16.0) * radius)
+	for candidate in candidates:
 		if not NavSystem.grid.is_cell_walkable(NavSystem.grid.world_to_cell(candidate)):
 			continue
 		var score: float = origin.distance_to(candidate)

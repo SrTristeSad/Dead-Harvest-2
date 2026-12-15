@@ -201,6 +201,39 @@ func get_footprint() -> Vector2:
 	return data.get("footprint", Vector2(2, 2))
 
 
+func combat_distance_2d(at: Vector2) -> float:
+	# Exact distance to the axis-aligned physical footprint, not its
+	# center or an approximation using the longest side.
+	var offset: Vector2 = (at - world_position_2d()).abs() - get_footprint() * 0.5
+	return Vector2(maxf(0.0, offset.x), maxf(0.0, offset.y)).length()
+
+
+func combat_approach_candidates_2d(origin: Vector2, attack_range: float) -> Array[Vector2]:
+	var points: Array[Vector2] = []
+	var center: Vector2 = world_position_2d()
+	var half: Vector2 = get_footprint() * 0.5
+	var local: Vector2 = origin - center
+	var gap: float = maxf(0.0, attack_range - 0.18)
+	# Sample each face, including the attacker's closest projection.
+	# Long walls expose more positions on the long face than the end.
+	for normal in [Vector2.RIGHT, Vector2.LEFT, Vector2.DOWN, Vector2.UP]:
+		var side: Vector2 = Vector2(-normal.y, normal.x)
+		var depth: float = half.x if normal.x != 0.0 else half.y
+		var width: float = half.y if normal.x != 0.0 else half.x
+		var face: Vector2 = center + normal * (depth + gap)
+		points.append(face + side * clampf(local.dot(side), -width, width))
+		var steps: int = clampi(ceili(width * 2.0), 1, 12)
+		for i in range(steps + 1):
+			points.append(face + side * lerpf(-width, width, float(i) / float(steps)))
+	# Rounded corner positions allow approaches to square buildings and
+	# diagonally adjacent wall ends without increasing weapon range.
+	for x in [-1.0, 1.0]:
+		for y in [-1.0, 1.0]:
+			var direction := Vector2(x, y)
+			points.append(center + direction * half + direction.normalized() * gap)
+	return points
+
+
 func is_keep() -> bool:
 	return data.get("kind", &"") == FactionDB.KIND_KEEP
 

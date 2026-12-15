@@ -212,6 +212,24 @@ func _ready() -> void:
 	_expect(matchup_cavalry._matchup_damage_2d(enemy_archer) > int(matchup_cavalry.data.damage), "Cavalry retains ranged counter bonus")
 	_expect(scanner._matchup_damage_2d(mechanical) == int(scanner.data.damage), "Pirust mechanical exception remains intact")
 	_expect(mechanical._matchup_damage_2d(matchup_archer) == int(mechanical.data.damage), "Pirust attacks retain flat counter math")
+	# Horizontal walls are thin rectangles: melee cannot hit the broad
+	# face from the old inflated circular radius. Conversely the long
+	# face and corners still provide reachable perimeter positions.
+	var siege_at := Vector2(-50, 45)
+	var wall = world.spawn_building_2d(&"stone_wall", enemy, siege_at, true)
+	var besieger = world.spawn_unit_2d(&"thornblade", team, siege_at + Vector2(0, 2.75))
+	_expect(is_equal_approx(wall.combat_distance_2d(besieger.world_position_2d()), 2.25), "Wall range uses its narrow physical face")
+	_expect(not world.nearby_buildings_2d(besieger.world_position_2d(), float(besieger.data.attack_range), enemy).has(wall), "Building broadphase excludes wall outside true reach")
+	_expect(besieger.attack_target_2d(wall), "Explicit siege order accepted")
+	var wall_hp: int = wall.hp
+	besieger._attack_tick(0.016)
+	_expect(wall.hp == wall_hp, "Melee cannot damage wall outside true reach")
+	_expect(besieger._approach_goal.is_finite() and wall.combat_distance_2d(besieger._approach_goal) <= float(besieger.data.attack_range), "Siege planner selects a position within true wall reach")
+	besieger.position = Coords.to_pixels(siege_at + Vector2(0, 1.75))
+	besieger.attack_cooldown_left = 0.0
+	besieger._attack_tick(0.016)
+	_expect(wall.hp < wall_hp, "Melee can damage wall from its reachable face")
+	besieger.stop()
 	# Reserve a complete divider to create an unreachable target in an
 	# isolated grid, then release it and verify automatic recovery.
 	var saved_grid = NavSystem.grid

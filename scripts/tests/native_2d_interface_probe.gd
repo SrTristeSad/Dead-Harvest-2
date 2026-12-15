@@ -268,6 +268,9 @@ func _run() -> void:
 	var building_neighbors: Array = world.nearby_buildings_2d(edge_query, 1.1, enemy)
 	_expect(building_neighbors.has(tower), "Building broadphase preserves attack distance measured from footprint")
 	_expect(not world.nearby_buildings_2d(edge_query, 0.5, enemy).has(tower), "Building broadphase rejects out-of-range edge")
+	var corner_query: Vector2 = structure_at + tower.get_footprint() * 0.5 + Vector2(0.5, 0.5)
+	_expect(world.nearby_buildings_2d(corner_query, 0.8, enemy).has(tower), "Building broadphase includes reachable rectangular corners")
+	_expect(not world.nearby_buildings_2d(corner_query, 0.6, enemy).has(tower), "Corner distance preserves exact weapon range")
 	_expect(not world.nearby_buildings_2d(edge_query, 1.1, team).has(tower), "Building broadphase filters owner")
 	var building_candidates: int = world.building_index.last_candidates
 	tower.apply_damage(tower.hp * 3)
