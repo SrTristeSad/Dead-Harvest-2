@@ -622,18 +622,18 @@ func _run() -> void:
 	_expect(RealmArt.frame_region(&"quarry",11) == Rect2(576,384,192,192) and RealmArt.frame_region(&"forge",11) == Rect2(576,384,192,192), "Quarry and forge atlas dimensions")
 	# Population reservations cover all queues; completed homes add capacity.
 	var base_cap: int = player.population_capacity_2d()
-	var home = world.spawn_building_2d(&"house", team, Vector2(36,34), false)
-	_expect(player.population_capacity_2d() == base_cap, "Unfinished home does not grant capacity")
-	home._construction_tick(10.0)
-	_expect(player.population_capacity_2d() == base_cap + 8 and not home.is_harvest_source(), "Finished home grants eight slots")
+	var housing_probe = world.spawn_building_2d(&"house", team, Vector2(36,34), false)
+	_expect(player.population_capacity_2d() == base_cap, "Unfinished housing_probe does not grant capacity")
+	housing_probe._construction_tick(10.0)
+	_expect(player.population_capacity_2d() == base_cap + 8 and not housing_probe.is_harvest_source(), "Finished housing_probe grants eight slots")
 	var used: int = player.population_used_2d()
 	var reserved: int = player.population_reserved_2d()
 	var room: int = maxi(0, player.population_capacity_2d() - used - reserved)
 	_expect(not player.has_population_space_2d(room + 1), "Recruiting cannot exceed population including queue reservations")
 	if used + reserved <= player.population_capacity_2d():
 		_expect(player.has_population_space_2d(room), "Exact remaining population slots available")
-	home.apply_damage(home.hp)
-	_expect(player.population_capacity_2d() == base_cap and player.population_used_2d() == used, "Destroyed home reduces cap without killing residents")
+	housing_probe.apply_damage(housing_probe.hp)
+	_expect(player.population_capacity_2d() == base_cap and player.population_used_2d() == used, "Destroyed housing_probe reduces cap without killing residents")
 	var demand: int = player.food_demand_2d()
 	player.bread = maxi(0, demand - 1)
 	player.prepared_meat = 1
@@ -648,10 +648,10 @@ func _run() -> void:
 	var hp_before: int = lumber.hp
 	player.tick_population_food_2d(30.0)
 	_expect(not player.food_supplied_2d and lumber.hp == hp_before and is_equal_approx(lumber.food_work_multiplier_2d(), 1.0), "Food shortage has no damage or baseline penalty")
-	_expect(RealmArt.HOUSE_FILES.size() == 6 and RealmArt.house_variant_2d(Vector2(-2,3)) == RealmArt.house_variant_2d(Vector2(-2,3)), "Six deterministic home variants")
+	_expect(RealmArt.HOUSE_FILES.size() == 6 and RealmArt.house_variant_2d(Vector2(-2,3)) == RealmArt.house_variant_2d(Vector2(-2,3)), "Six deterministic housing_probe variants")
 	for variant_index in range(RealmArt.HOUSE_FILES.size()):
 		if ResourceLoader.exists(RealmArt.EXPANSION + RealmArt.HOUSE_FILES[variant_index]):
-			_expect(RealmArt.building_texture(&"house", variant_index) != null, "Installed home texture loads")
+			_expect(RealmArt.building_texture(&"house", variant_index) != null, "Installed housing_probe texture loads")
 	_expect(_count_3d(world) == 0, "UI and spatial index add no 3D nodes")
 	if failures == 0:
 		print("[PASS] native 2D minimap, HUD and spatial index probe")
