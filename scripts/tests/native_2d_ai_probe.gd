@@ -458,6 +458,64 @@ func _ready() -> void:
 	_expect(p.bread == 0 and p.food_supplied_2d and is_equal_approx(p.food_work_multiplier_2d(), 1.10), "AI consumes real prepared food under the same rules")
 	p.tick_population_food_2d(30.0)
 	_expect(not p.food_supplied_2d, "AI cannot keep bonus without another ration")
+	# Industrial development follows the civilian food chain, pays real
+	# ingredients and never equips a soldier or consumes a second tool.
+	realm_worker.stop()
+	var industry_origin: Vector2 = keep.world_position_2d()
+	for food_id in [&"cattle_pen", &"butcher", &"wheat_field", &"windmill", &"bakery", &"warehouse", &"granary"]:
+		world.spawn_building_2d(food_id, team, industry_origin + Vector2(8, 0).rotated(float(p.buildings.size()) * 0.7), true)
+	GameState.match_time = maxf(GameState.match_time, 240.0)
+	p.wood = 40
+	p.stone = 24
+	_expect(ai._native_realm_next_build_2d(p) == &"sawmill", "AI industrial plan starts with sawmill after food")
+	var industry_mill = world.spawn_building_2d(&"sawmill", team, industry_origin + Vector2(8,5), true)
+	_expect(ai._native_realm_next_build_2d(p) == &"iron_mine", "AI plans iron mine")
+	var industry_mine = world.spawn_building_2d(&"iron_mine", team, industry_origin + Vector2(12,5), true)
+	_expect(ai._native_realm_next_build_2d(p) == &"iron_smelter", "AI plans smelting after mining")
+	var industry_smelter = world.spawn_building_2d(&"iron_smelter", team, industry_origin + Vector2(16,5), true)
+	_expect(ai._native_realm_next_build_2d(p) == &"forge", "AI plans forge after smelting")
+	var industry_forge = world.spawn_building_2d(&"forge", team, industry_origin + Vector2(20,5), true)
+	p.planks = 0
+	p.iron_ore = 0
+	p.iron = 0
+	p.tools = 0
+	var industry_reserved: Dictionary = {"wood": 20, "stone": 0}
+	p.wood = 35
+	_expect(not ai._native_workshop_wanted_2d(industry_mill,p,industry_reserved), "Sawmill preserves pending timber and housing reserve")
+	p.wood = 40
+	_expect(ai._native_workshop_wanted_2d(industry_mill,p,industry_reserved), "Surplus timber can be processed")
+	_expect(not ai._native_workshop_wanted_2d(industry_forge,p,industry_reserved), "Unfunded forge is not staffed")
+	var industry_gold: int = p.gold
+	_expect(realm_worker.start_harvest(industry_mill), "Worker accepts sawmill job")
+	realm_worker.global_position = industry_mill.global_position + Coords.to_pixels(Vector2(1,0))
+	industry_mill.tick_realm_production_2d(10.0)
+	_expect(p.planks == 3 and p.wood == 36, "AI sawmill consumes actual timber")
+	realm_worker.stop()
+	_expect(realm_worker.start_harvest(industry_mine), "Worker accepts mine job")
+	realm_worker.global_position = industry_mine.global_position + Coords.to_pixels(Vector2(1,0))
+	industry_mine.tick_realm_production_2d(16.0)
+	_expect(p.iron_ore == 3, "AI extracts ore in existing mine")
+	realm_worker.stop()
+	_expect(realm_worker.start_harvest(industry_smelter), "Worker accepts smelting job")
+	realm_worker.global_position = industry_smelter.global_position + Coords.to_pixels(Vector2(1,0))
+	industry_smelter.tick_realm_production_2d(15.0)
+	_expect(p.iron_ore == 0 and p.iron == 2, "AI smelter consumes ore")
+	realm_worker.stop()
+	_expect(realm_worker.start_harvest(industry_forge), "Worker accepts forge job")
+	realm_worker.global_position = industry_forge.global_position + Coords.to_pixels(Vector2(1,0))
+	industry_forge.tick_realm_production_2d(14.0)
+	_expect(p.iron == 0 and p.planks == 2 and p.tools == 2 and p.gold == industry_gold, "AI forge consumes iron and planks without free stock")
+	_expect(ai._equip_native_material_workers_2d() == 0 and p.tools == 2, "Tools are reserved for natural collectors")
+	realm_worker.stop()
+	var industry_tree_at: Vector2 = industry_origin + Vector2(5,-4)
+	world._spawn_prop({"id": "tree", "pos": [industry_tree_at.x,0,industry_tree_at.y], "scale": 1.0})
+	var industry_tree = world.actors.get_child(world.actors.get_child_count() - 1)
+	realm_worker.global_position = industry_tree.global_position
+	_expect(realm_worker.start_harvest(industry_tree), "Worker returns to natural collection")
+	_expect(ai._equip_native_material_workers_2d() == 1 and p.tools == 1 and realm_worker.tool_equipped_2d, "AI equips real tool on natural collector")
+	_expect(ai._equip_native_material_workers_2d() == 0 and p.tools == 1, "Equipped worker does not spend another tool")
+	p.planks = 12
+	_expect(not ai._native_workshop_wanted_2d(industry_mill,p,industry_reserved), "Sawmill stops at stock target")
 	_expect(_count_3d(world) == 0, "No 3D nodes created")
 	if failures == 0:
 		print("[PASS] native 2D strategic AI probe")

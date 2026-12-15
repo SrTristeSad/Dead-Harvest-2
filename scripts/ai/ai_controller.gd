@@ -18,7 +18,12 @@ var _wave_timer: float = 0.0
 var _income_handicap_timer: float = 0.0
 const REALM_ECONOMY_START_2D := 90.0
 const REALM_MATERIAL_TARGETS_2D := {&"wood": 36, &"stone": 24}
-const REALM_DEVELOPMENT_IDS_2D := [&"house", &"cattle_pen", &"butcher", &"wheat_field", &"windmill", &"bakery", &"warehouse", &"granary"]
+const REALM_INDUSTRY_START_2D := 180.0
+const REALM_INDUSTRY_IDS_2D := [&"sawmill", &"iron_mine", &"iron_smelter", &"forge"]
+const REALM_DEVELOPMENT_IDS_2D := [&"house", &"cattle_pen", &"butcher", &"wheat_field", &"windmill", &"bakery", &"warehouse", &"granary", &"sawmill", &"iron_mine", &"iron_smelter", &"forge", &"quarry"]
+const REALM_INDUSTRY_STOCK_2D := {&"sawmill": 12, &"iron_mine": 12, &"iron_smelter": 10, &"forge": 4}
+const REALM_HOUSE_WOOD_RESERVE_2D := 12
+const RealmBuilding2D := preload("res://scripts/native2d/building_2d.gd")
 var _recon_sectors: Dictionary = {}
 var _recon_objectives: Dictionary = {}
 var _known_outposts: Array[Vector2] = []
@@ -403,6 +408,7 @@ func _think() -> void:
 	# 6) Staff the new economy without replacing the original gold income.
 	if native_2d:
 		_dispatch_native_realm_workers_2d()
+		_equip_native_material_workers_2d()
 	_dispatch_harvesters()
 
 	# 7) Once core production exists, unlock the faction signature producer.
@@ -707,6 +713,15 @@ func _find_idle_builder() -> Node:
 			continue
 		if worker.state in [Unit.STATE_BUILD, Unit.STATE_DEAD]:
 			continue
+		if native_2d and _native_realm_enabled_2d(p):
+			# Core expansion must not continually cancel the new industry.
+			# Loaded workers deliver first; active civilian jobs stay assigned.
+			if worker.harvest_cargo() > 0:
+				continue
+			if worker.state == Unit.STATE_HARVEST and is_instance_valid(worker._harvest_target):
+				var job: Node = worker._harvest_target
+				if job.has_method("resource_kind_2d") or (job.has_method("has_realm_recipe_2d") and job.has_realm_recipe_2d()):
+					continue
 		if not native_2d or worker.state == Unit.STATE_IDLE:
 			return worker
 		if worker.state == Unit.STATE_MOVE and (fallback == null or fallback.state == Unit.STATE_HARVEST):
@@ -2141,6 +2156,8 @@ func _native_worker_target(player: Object) -> int:
 	# Preserve the early-game roster, then recruit extra civilian workers
 	# for timber, stone, food processing and construction.
 	var extra: int = 4 if _native_realm_enabled_2d(player) else 0
+	if extra > 0 and player.count_finished_buildings_of(&"sawmill") > 0:
+		extra += 2
 	return clampi(slots + 1 + extra, 2, 8 + extra)
 
 
@@ -2219,7 +2236,37 @@ func _native_realm_next_build_2d(player: Object) -> StringName:
 		return &"warehouse"
 	if _native_realm_count_2d(player, &"granary") == 0 and maxi(player.grain, player.meat) >= player.food_capacity_2d() - 12:
 		return &"granary"
+	if GameState.match_time >= REALM_INDUSTRY_START_2D:
+		for id in REALM_INDUSTRY_IDS_2D:
+			if _native_realm_count_2d(player, id) == 0:
+				return id
+		# A quarry is an optional local upgrade, never a prerequisite for
+		# the forge. Maps without visible deposits still develop normally.
+		if _native_realm_count_2d(player, &"quarry") == 0 and _native_has_safe_quarry_deposit_2d():
+			return &"quarry"
 	return &""
+
+
+func _native_has_safe_quarry_deposit_2d() -> bool:
+	var vision: Array[Vector3] = _native_recon_sources()
+	for prop in get_tree().get_nodes_in_group("natural_resources_2d"):
+		if is_instance_valid(prop) and prop.is_harvest_source() and prop.resource_kind_2d() == &"stone" and _native_harvest_site_safe(prop) and _native_recon_sees(prop.world_position_2d(), vision):
+			return true
+	return false
+
+
+func _native_reserved_materials_2d(player: Object) -> Dictionary:
+	var reserved := {"wood": 0, "stone": 0}
+	for pending_worker in player.units:
+		if not _is_ai_unit(pending_worker) or pending_worker.dead:
+			continue
+		var order: Dictionary = pending_worker.pending_build_order_2d()
+		if order.is_empty():
+			continue
+		var costs: Dictionary = FactionDB.building(StringName(order.id)).get("materials", {})
+		for key in ["wood", "stone"]:
+			reserved[key] = int(reserved[key]) + int(costs.get(key, 0))
+	return reserved
 
 
 func _try_native_realm_development_2d(housing_only: bool) -> bool:
@@ -2248,19 +2295,9 @@ func _try_native_realm_development_2d(housing_only: bool) -> bool:
 		return false
 	# Costs are paid on arrival. Keep materials committed to pending
 	# civilian orders available, including a house ordered this cycle.
-	var reserved_wood: int = 0
-	var reserved_stone: int = 0
-	for pending_worker in player.units:
-		if not _is_ai_unit(pending_worker):
-			continue
-		var order: Dictionary = pending_worker.pending_build_order_2d()
-		if order.is_empty():
-			continue
-		var costs: Dictionary = FactionDB.building(StringName(order.id)).get("materials", {})
-		reserved_wood += int(costs.get("wood", 0))
-		reserved_stone += int(costs.get("stone", 0))
+	var reserved: Dictionary = _native_reserved_materials_2d(player)
 	var materials: Dictionary = spec.get("materials", {})
-	if player.wood < reserved_wood + int(materials.get("wood", 0)) or player.stone < reserved_stone + int(materials.get("stone", 0)):
+	if player.wood < int(reserved.wood) + int(materials.get("wood", 0)) or player.stone < int(reserved.stone) + int(materials.get("stone", 0)):
 		return false
 	var builder: Node = _native_realm_builder_2d(player)
 	if builder == null:
@@ -2304,11 +2341,65 @@ func _native_material_source_2d(worker: Node, resource: StringName, sources: Arr
 	return best
 
 
+func _native_material_target_2d(player: Object, resource: StringName, reserved: Dictionary) -> int:
+	return int(REALM_MATERIAL_TARGETS_2D.get(resource, 0)) + int(reserved.get(String(resource), 0))
+
+
+func _native_workshop_wanted_2d(site: Node, player: Object, reserved: Dictionary) -> bool:
+	if not _is_ai_building(site) or site.dead or site.under_construction or not site.has_realm_recipe_2d():
+		return false
+	if not site.realm_material_ready_2d() or not site.realm_output_space_2d() or not _native_harvest_site_safe(site):
+		return false
+	var recipe: Dictionary = site.realm_recipe_2d()
+	var id: StringName = site.building_id
+	var output: StringName = StringName(recipe.output)
+	var stock: int = int(player.get(String(output)))
+	if id == &"sawmill":
+		# Do not turn the timber promised to buildings into planks.
+		if player.wood < int(reserved.wood) + REALM_HOUSE_WOOD_RESERVE_2D + int(recipe.amount):
+			return false
+	if id == &"quarry":
+		var rock: Node2D = site.quarry_source_2d()
+		if rock == null or not _native_harvest_site_safe(rock) or not _native_recon_sees(rock.world_position_2d(), _native_recon_sources()):
+			return false
+		return stock < _native_material_target_2d(player, &"stone", reserved)
+	if REALM_INDUSTRY_STOCK_2D.has(id):
+		return stock < int(REALM_INDUSTRY_STOCK_2D[id])
+	# Keep a buffer of ingredients and several meals, not a permanently
+	# staffed factory filling storage nobody needs.
+	if output in [&"bread", &"prepared_meat"]:
+		return stock < maxi(12, player.food_demand_2d() * 3)
+	if output == &"flour":
+		return stock < 12
+	return true
+
+
+func _equip_native_material_workers_2d() -> int:
+	var player = GameState.get_player(team)
+	if not native_2d or player == null or player.tools <= 0 or not GameState.match_active:
+		return 0
+	var applied: int = 0
+	for worker in player.units:
+		if applied >= 2 or player.tools <= 0:
+			break
+		if not _is_ai_unit(worker) or worker.dead or not worker.can_build() or _native_worker_evacuating(worker) or not worker.can_equip_tool_2d():
+			continue
+		if worker.state != Unit.STATE_HARVEST or not is_instance_valid(worker._harvest_target):
+			continue
+		var source: Node = worker._harvest_target
+		if not source.has_method("resource_kind_2d") or not source.is_harvest_source():
+			continue
+		var result: Dictionary = CommandBus.submit_native_2d(&"equip_tool", team, [worker])
+		applied += int(result.get("applied", 0))
+	return applied
+
+
 func _dispatch_native_realm_workers_2d() -> int:
 	var player = GameState.get_player(team)
 	if player == null or not _native_realm_enabled_2d(player) or _native_base_threat() != null:
 		return 0
 	var working: Dictionary = {}
+	var reserved: Dictionary = _native_reserved_materials_2d(player)
 	var builders: int = 0
 	for worker in player.units:
 		if not _is_ai_unit(worker) or worker.dead or not worker.can_build():
@@ -2318,12 +2409,16 @@ func _dispatch_native_realm_workers_2d() -> int:
 			continue
 		var source: Node = worker._harvest_target
 		if not source.has_method("resource_kind_2d"):
+			if _is_ai_building(source) and source.has_realm_recipe_2d() and worker.harvest_cargo() == 0 and not _native_workshop_wanted_2d(source, player, reserved):
+				CommandBus.submit_native_2d(&"stop", team, [worker])
+			elif _is_ai_building(source) and source.building_id == &"quarry":
+				working[&"stone"] = int(working.get(&"stone", 0)) + 1
 			continue
 		var resource: StringName = source.resource_kind_2d()
 		# Stop after the last delivery when the stock is sufficient, not
 		# in the middle of a loaded journey.
-		if int(player.get(String(resource))) >= int(REALM_MATERIAL_TARGETS_2D.get(resource, 999999)) and worker.harvest_cargo() == 0:
-			worker.stop()
+		if int(player.get(String(resource))) >= _native_material_target_2d(player, resource, reserved) and worker.harvest_cargo() == 0:
+			CommandBus.submit_native_2d(&"stop", team, [worker])
 			continue
 		working[resource] = int(working.get(resource, 0)) + 1
 	if builders < 2:
@@ -2334,11 +2429,21 @@ func _dispatch_native_realm_workers_2d() -> int:
 	var vision: Array[Vector3] = _native_recon_sources()
 	var needed: Array[StringName] = [&"wood", &"stone"]
 	# Gather the most depleted stock first, at most one worker per resource.
-	if float(player.stone) / 24.0 < float(player.wood) / 36.0:
+	if float(player.stone) / maxf(1.0, float(_native_material_target_2d(player, &"stone", reserved))) < float(player.wood) / maxf(1.0, float(_native_material_target_2d(player, &"wood", reserved))):
 		needed.reverse()
 	for resource in needed:
-		if int(working.get(resource, 0)) > 0 or int(player.get(String(resource))) >= int(REALM_MATERIAL_TARGETS_2D[resource]):
+		if int(working.get(resource, 0)) > 0 or int(player.get(String(resource))) >= _native_material_target_2d(player, resource, reserved):
 			continue
+		# Prefer a built and usable quarry over an additional manual stone job.
+		if resource == &"stone":
+			var quarry_assigned: bool = false
+			for site in player.buildings:
+				if not _is_ai_building(site) or site.building_id != &"quarry" or not _native_workshop_wanted_2d(site, player, reserved) or not site.can_accept_harvester(builder) or not is_finite(builder.harvest_route_length_2d(site)):
+					continue
+				var result: Dictionary = CommandBus.submit_native_2d(&"harvest", team, [builder], site)
+				quarry_assigned = int(result.get("applied", 0)) > 0
+				if quarry_assigned:
+					return 1
 		var prop: Node2D = _native_material_source_2d(builder, resource, vision)
 		if prop != null:
 			var result: Dictionary = CommandBus.submit_native_2d(&"harvest", team, [builder], prop)
@@ -2349,9 +2454,9 @@ func _dispatch_native_realm_workers_2d() -> int:
 	var best: Node2D
 	var best_score: float = INF
 	for site in player.buildings:
-		if not _is_ai_building(site) or not site.has_realm_recipe_2d() or not site.can_accept_harvester(builder) or not _native_harvest_site_safe(site):
+		if not _native_workshop_wanted_2d(site, player, reserved) or not site.can_accept_harvester(builder):
 			continue
-		if not site.realm_material_ready_2d() or not site.realm_output_space_2d():
+		if site.building_id == &"quarry" and int(working.get(&"stone", 0)) > 0:
 			continue
 		var distance: float = builder.harvest_route_length_2d(site)
 		if site.building_id in [&"butcher", &"bakery", &"windmill"]:
@@ -2438,6 +2543,10 @@ func _find_native_site(id: StringName, builder: Node) -> Variant:
 			var at: Vector2 = origin + Vector2(cos(rad), sin(rad)) * float(r)
 			if not world.can_place_2d(id, team, at, builder):
 				continue
+			if id == &"quarry":
+				var deposit: Node2D = RealmBuilding2D.nearest_quarry_rock_2d(get_tree(), at)
+				if deposit == null or not _native_harvest_site_safe(deposit) or not _native_recon_sees(deposit.world_position_2d(), _native_recon_sources()):
+					continue
 			var expanded := Rect2(at - fp * 0.5, fp).grow(1.0)
 			var clear: bool = true
 			for other in get_tree().get_nodes_in_group("buildings"):
