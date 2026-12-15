@@ -7,6 +7,7 @@ const Coords := preload("res://scripts/native2d/world_coords.gd")
 var shadow_tint: Color = Color(0.08, 0.13, 0.09, 0.24)
 var shadow_direction: Vector2 = Vector2(0.75, 0.38)
 const Art := preload("res://scripts/visual/tiny_swords_building.gd")
+const RealmArt := preload("res://scripts/visual/realm_art_2d.gd")
 const FactionArt := preload("res://scripts/data/faction_catalog.gd")
 const FactionPalette := preload("res://scripts/visual/faction_palette_2d.gd")
 const NativeTech := preload("res://scripts/native2d/research_support.gd")
@@ -116,6 +117,11 @@ func set_selected(value: bool) -> void:
 
 
 func _make_sprite() -> void:
+	var supplied: Sprite2D = RealmArt.make_building(building_id, Coords.to_pixels(get_footprint()))
+	if supplied != null:
+		_sprite = supplied
+		add_child(_sprite)
+		return
 	var role: StringName = Art.role_for(building_id, FactionDB.base_producer_for(building_id))
 	var spec: Dictionary = Art.asset_spec(role, team)
 	if spec.is_empty():
