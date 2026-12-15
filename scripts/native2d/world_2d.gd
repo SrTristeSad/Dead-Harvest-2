@@ -91,6 +91,15 @@ var _drag_start: Vector2 = Vector2.ZERO
 var _dragging: bool = false
 var _overlay: Control
 var _status: Label
+var _resource_panel: PanelContainer
+var _resource_values_2d: Dictionary = {}
+var _save_panel_2d: PanelContainer
+const ECONOMY_GROUPS_2D := [
+	{"name": "TESOURO E MATERIAIS", "color": "#e7c488", "width": 104, "entries": [["gold", "Ouro"], ["wood", "Madeira"], ["stone", "Pedra"], ["planks", "Tábuas"]]},
+	{"name": "ALIMENTOS", "color": "#b4cd91", "width": 126, "entries": [["grain", "Grãos"], ["meat", "Carne crua"], ["flour", "Farinha"], ["bread", "Pães"], ["prepared_meat", "Carne prep."]]},
+	{"name": "INDÚSTRIA", "color": "#a9c7d7", "width": 114, "entries": [["iron_ore", "Minério"], ["iron", "Ferro"], ["tools", "Ferram."]]},
+]
+const CONSTRUCTION_CATEGORIES_2D := [&"build", &"build_materials", &"build_civic", &"build_defense", &"build_military"]
 var _notice_label: Label
 var _match_notices: Array[Dictionary] = []
 const NOTICE_LIMIT: int = 4
@@ -99,6 +108,7 @@ var _floating_values: Dictionary = {}
 const FLOATING_VALUE_LIMIT: int = 64
 
 var _command_panel: HBoxContainer
+var _command_scroll_2d: ScrollContainer
 var _command_tabs: HBoxContainer
 var _active_command_category: StringName = &""
 var _command_context: String = ""
@@ -933,6 +943,8 @@ func _build_overlay() -> void:
 	var layer := CanvasLayer.new()
 	add_child(layer)
 	var resource_panel := PanelContainer.new()
+	_resource_panel = resource_panel
+	resource_panel.name = "NativeEconomyPanel"
 	resource_panel.position = Vector2(12, 10)
 	resource_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var resource_frame := StyleBoxFlat.new()
@@ -946,14 +958,22 @@ func _build_overlay() -> void:
 	resource_frame.content_margin_bottom = 8.0
 	resource_panel.add_theme_stylebox_override("panel", resource_frame)
 	layer.add_child(resource_panel)
+	var economy_column := VBoxContainer.new()
+	economy_column.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	economy_column.add_theme_constant_override("separation", 5)
+	resource_panel.add_child(economy_column)
+	_build_economy_groups_2d(economy_column)
+	var economy_divider := HSeparator.new()
+	economy_divider.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	economy_column.add_child(economy_divider)
 	_status = Label.new()
-	_status.add_theme_font_size_override("font_size", 24)
+	_status.add_theme_font_size_override("font_size", 17)
 	_status.add_theme_color_override("font_color", Color("#f1e2bd"))
 	_status.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_status.text = "Ouro · Exército · Trabalhadores"
-	resource_panel.add_child(_status)
+	_status.text = "População · Trabalhadores · Alimentação"
+	economy_column.add_child(_status)
 	_notice_label = Label.new()
-	_notice_label.position = Vector2(20, 190)
+	_notice_label.position = Vector2(20, 150)
 	_notice_label.add_theme_font_size_override("font_size", 17)
 	_notice_label.add_theme_color_override("font_outline_color", Color.BLACK)
 	_notice_label.add_theme_constant_override("outline_size", 4)
@@ -972,6 +992,8 @@ func _build_overlay() -> void:
 	_build_minimap_panel(layer)
 	_build_faction_panel(layer)
 	_build_save_panel(layer)
+	resource_panel.resized.connect(_layout_economy_hud_2d)
+	_layout_economy_hud_2d()
 	tutorial = TutorialBody.new()
 	layer.add_child(tutorial)
 	Selection.selection_changed.connect(_refresh_commands)
@@ -979,6 +1001,71 @@ func _build_overlay() -> void:
 	CommandBus.command_applied.connect(_native_command_sound)
 	CommandBus.command_rejected.connect(_native_rejected_sound)
 	_refresh_commands()
+
+
+func _build_economy_groups_2d(parent: VBoxContainer) -> void:
+	var groups := HBoxContainer.new()
+	groups.name = "ResourceGroups"
+	groups.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	groups.add_theme_constant_override("separation", 9)
+	parent.add_child(groups)
+	for group in ECONOMY_GROUPS_2D:
+		var section := VBoxContainer.new()
+		section.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		section.add_theme_constant_override("separation", 3)
+		groups.add_child(section)
+		var heading := Label.new()
+		heading.text = String(group.name)
+		heading.add_theme_font_size_override("font_size", 14)
+		heading.add_theme_color_override("font_color", Color(String(group.color)))
+		heading.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		section.add_child(heading)
+		var grid := GridContainer.new()
+		grid.columns = 2
+		grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		grid.add_theme_constant_override("h_separation", 5)
+		grid.add_theme_constant_override("v_separation", 2)
+		section.add_child(grid)
+		for entry in group.entries:
+			var key: String = String(entry[0])
+			var cell := Label.new()
+			cell.name = key
+			cell.set_meta("resource_name", String(entry[1]))
+			cell.custom_minimum_size.x = float(group.width)
+			cell.add_theme_font_size_override("font_size", 16)
+			cell.clip_text = true
+			cell.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+			cell.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			cell.text = "%s  0" % String(entry[1])
+			grid.add_child(cell)
+			_resource_values_2d[key] = cell
+
+
+func _layout_economy_hud_2d() -> void:
+	if not is_instance_valid(_resource_panel) or not is_instance_valid(_notice_label):
+		return
+	var bottom: float = _resource_panel.position.y + _resource_panel.size.y
+	_notice_label.position = Vector2(20, bottom + 8.0)
+	# Reserve the notice area so save controls never move when a new alert arrives.
+	if is_instance_valid(_save_panel_2d):
+		_save_panel_2d.position = Vector2(16, maxf(180.0, bottom + 100.0))
+
+
+func _refresh_resource_values_2d(player: Object) -> void:
+	var capacity: int = player.food_capacity_2d()
+	for key in _resource_values_2d:
+		var cell: Label = _resource_values_2d[key]
+		var amount: int = int(player.get(key))
+		var next_text: String = "%s  %d" % [cell.get_meta("resource_name"), amount]
+		if cell.text != next_text:
+			cell.text = next_text
+		var color := Color("#f1e2bd")
+		if StringName(key) in player.FOOD_RESOURCES_2D and amount >= capacity:
+			color = Color("#e7b56f")
+		elif amount == 0:
+			color = Color("#b4aca0")
+		if cell.get_theme_color("font_color") != color:
+			cell.add_theme_color_override("font_color", color)
 
 
 func _push_match_notice(key: String, message: String, urgent: bool = false) -> void:
@@ -1318,6 +1405,7 @@ func _build_command_panel(layer: CanvasLayer) -> void:
 	panel.add_child(col)
 	_details = Label.new()
 	_details.add_theme_font_size_override("font_size", 20)
+	_details.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	col.add_child(_details)
 	_queue_details = Label.new()
 	_queue_details.add_theme_font_size_override("font_size", 17)
@@ -1335,6 +1423,7 @@ func _build_command_panel(layer: CanvasLayer) -> void:
 	_command_tabs.add_theme_constant_override("separation", 8)
 	col.add_child(_command_tabs)
 	var scroll := ScrollContainer.new()
+	_command_scroll_2d = scroll
 	scroll.custom_minimum_size.y = 78
 	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	col.add_child(scroll)
@@ -1424,6 +1513,8 @@ func _refresh_commands() -> void:
 					break
 	if context != _command_context:
 		_active_command_category = &""
+		if is_instance_valid(_command_scroll_2d):
+			_command_scroll_2d.scroll_horizontal = 0
 		_command_context = context
 	_populate_commands()
 	_rebuild_command_tabs()
@@ -1568,6 +1659,25 @@ func _add_recruit_action(id: StringName, building: Node) -> void:
 	button.tooltip_text = _recruit_tooltip(id, building)
 
 
+static func construction_category_2d(id: StringName) -> StringName:
+	match id:
+		&"farm", &"wheat_field", &"cattle_pen", &"windmill", &"bakery", &"butcher":
+			return &"build"
+		&"mine", &"sawmill", &"iron_mine", &"iron_smelter", &"quarry", &"forge":
+			return &"build_materials"
+		&"granary", &"warehouse", &"house":
+			return &"build_civic"
+		&"palisade", &"palisade_vertical", &"stone_wall", &"stone_wall_vertical", &"realm_gate", &"tower":
+			return &"build_defense"
+		_:
+			return &"build_military"
+
+
+static func building_name_2d(id: StringName) -> String:
+	var translated := {&"farm": "Fazenda", &"mine": "Mina de ouro", &"barracks": "Quartel", &"archery": "Campo de arqueiros", &"stable": "Estábulo", &"tower": "Torre", &"keep": "Castelo"}
+	return String(translated.get(id, FactionDB.building(id).get("display_name", id)))
+
+
 static func command_category_2d(kind: StringName) -> StringName:
 	match kind:
 		&"build": return &"build"
@@ -1581,8 +1691,10 @@ func _rebuild_command_tabs() -> void:
 		_command_tabs.remove_child(child)
 		child.queue_free()
 	var categories: Array[StringName] = []
-	var labels: Dictionary = {&"build": "Construir", &"train": "Recrutar", &"research": "Melhorias", &"powers": "Poderes", &"orders": "Ordens"}
-	for category in [&"build", &"train", &"research", &"powers", &"orders"]:
+	var labels: Dictionary = {&"build": "Alimentos", &"build_materials": "Materiais", &"build_civic": "Infraestrutura", &"build_defense": "Defesas", &"build_military": "Militar", &"train": "Recrutar", &"research": "Melhorias", &"powers": "Poderes", &"orders": "Ordens"}
+	var order: Array = CONSTRUCTION_CATEGORIES_2D.duplicate()
+	order.append_array([&"train", &"research", &"powers", &"orders"])
+	for category in order:
 		for child in _command_panel.get_children():
 			if child.get_meta("command_category", &"orders") == category:
 				categories.append(category)
@@ -1602,6 +1714,8 @@ func _rebuild_command_tabs() -> void:
 
 
 func _select_command_category(category: StringName) -> void:
+	if category != _active_command_category and is_instance_valid(_command_scroll_2d):
+		_command_scroll_2d.scroll_horizontal = 0
 	_active_command_category = category
 	for tab in _command_tabs.get_children():
 		tab.set_pressed_no_signal(tab.get_meta("command_category") == category)
@@ -1667,14 +1781,14 @@ func _build_icon(id: StringName, team: int) -> Texture2D:
 
 
 func _add_build_action(id: StringName, spec: Dictionary) -> void:
-	_add_action("%s\n%s · %.0fs" % [spec.get("display_name", id), GameState.building_cost_text_2d(id), float(spec.get("build_time", 0.0))], _set_build_mode.bind(id), false, &"build", id)
+	_add_action("%s\n%s · %.0fs" % [building_name_2d(id), GameState.building_cost_text_2d(id), float(spec.get("build_time", 0.0))], _set_build_mode.bind(id), false, &"build", id, construction_category_2d(id))
 	var button: Button = _command_panel.get_child(_command_panel.get_child_count() - 1)
 	button.custom_minimum_size.x = 190
 	button.icon = _build_icon(id, GameState.human_team)
 	button.expand_icon = true
 	button.add_theme_constant_override("icon_max_width", 44)
 	var fp: Vector2 = spec.footprint
-	button.tooltip_text = "%s\nVida: %d | Área: %.0f × %.0f\nCusto: %s | Tempo: %.0fs" % [spec.get("display_name", id), int(spec.get("hp", 0)), fp.x, fp.y, GameState.building_cost_text_2d(id), float(spec.get("build_time", 0.0))]
+	button.tooltip_text = "%s\nVida: %d | Área: %.0f × %.0f\nCusto: %s | Tempo: %.0fs" % [building_name_2d(id), int(spec.get("hp", 0)), fp.x, fp.y, GameState.building_cost_text_2d(id), float(spec.get("build_time", 0.0))]
 	if id == &"house":
 		button.tooltip_text += "\n+8 vagas para a população"
 	elif id == &"granary":
@@ -1684,6 +1798,16 @@ func _add_build_action(id: StringName, spec: Dictionary) -> void:
 	if BuildingBody.REALM_RECIPES.has(id):
 		var recipe: Dictionary = BuildingBody.REALM_RECIPES[id]
 		button.tooltip_text += "\n%s / %.0fs · 1 trabalhador" % [recipe.label, float(recipe.seconds)]
+	button.set_meta("base_build_tooltip", button.tooltip_text)
+	_refresh_build_tooltip_2d(button, id)
+
+
+func _refresh_build_tooltip_2d(button: Button, id: StringName) -> void:
+	var reason: String = GameState.building_cost_block_reason_2d(GameState.human_team, id)
+	var message: String = String(button.get_meta("base_build_tooltip", ""))
+	message += "\n" + ("Materiais disponíveis" if reason.is_empty() else reason)
+	if button.tooltip_text != message:
+		button.tooltip_text = message
 
 
 func build_preview_reason_2d(id: StringName, at: Vector2) -> String:
@@ -1828,17 +1952,22 @@ func _refresh_match_hud() -> void:
 				idle += 1
 		else:
 			army += 1
-	_status.text = "Ouro %d  |  Grãos %d  |  Carne crua %d  |  Farinha %d\nPães %d  |  Carne preparada %d  |  Madeira %d  |  Pedra %d  |  Tábuas %d\nMinério %d  |  Ferro %d  |  Ferramentas %d\nExército %d  |  Trabalhadores %d (%d livres)  |  %02d:%02d  %s" % [p.gold, p.grain, p.meat, p.flour, p.bread, p.prepared_meat, p.wood, p.stone, p.planks, p.iron_ore, p.iron, p.tools, army, workers, idle, int(GameState.match_time) / 60, int(GameState.match_time) % 60, _match_result]
-	_status.text += "\nPopulação %d/%d (+%d na fila)  |  Refeições %d/30s  |  %s" % [p.population_used_2d(), p.population_capacity_2d(), p.population_reserved_2d(), p.food_demand_2d(), ("Alimentados +10%" if p.food_supplied_2d else ("Sem refeições" if p.food_cycle_started_2d else "Primeira refeição pendente"))]
+	_refresh_resource_values_2d(p)
+	@warning_ignore("integer_division")
+	var minutes: int = int(GameState.match_time) / 60
+	_status.text = "Pop. %d/%d (+%d)  |  Tropas %d  |  Trabalhadores %d (%d livres)  |  %02d:%02d" % [p.population_used_2d(), p.population_capacity_2d(), p.population_reserved_2d(), army, workers, idle, minutes, int(GameState.match_time) % 60]
 	if temporary > 0:
-		_status.text += "   |   Invocações %d" % temporary
+		_status.text += "  |  Invoc. %d" % temporary
+	_status.text += "\nAlimentos: %d/30s · Estoque máx. %d por tipo · %s" % [p.food_demand_2d(), p.food_capacity_2d(), ("Alimentados +10%" if p.food_supplied_2d else ("Sem refeições" if p.food_cycle_started_2d else "1ª refeição pendente"))]
+	if not _match_result.is_empty():
+		_status.text += "\n" + _match_result
 	if is_instance_valid(_idle_button):
 		_idle_button.text = "Ociosos: %d" % idle
 		_idle_button.disabled = idle == 0 or not GameState.match_active
 	_queue_details.text = "Recursos em transporte: %d  ·  Botão direito: dar ordem" % cargo
 	if Selection.has_building():
 		var b = Selection.building
-		_details.text = "%s   |   HP %d/%d" % [b.data.get("display_name", b.building_id), b.hp, b.max_hp]
+		_details.text = "%s   |   HP %d/%d" % [building_name_2d(b.building_id), b.hp, b.max_hp]
 		if b.is_defense():
 			_details.text += "   |   Nível %d" % b.tier
 		if b.team == GameState.human_team:
@@ -2553,6 +2682,7 @@ func _set_faction_mode(id: StringName) -> void:
 
 func _build_save_panel(layer: CanvasLayer) -> void:
 	var panel := PanelContainer.new()
+	_save_panel_2d = panel
 	layer.add_child(panel)
 	panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
 	panel.position = Vector2(16, 220)
@@ -2853,6 +2983,8 @@ func _refresh_action_availability() -> void:
 			button.disabled = not available
 			if kind == &"train" and Selection.has_building():
 				button.tooltip_text = _recruit_tooltip(button.get_meta("action_id", &""), Selection.building)
+			elif kind == &"build":
+				_refresh_build_tooltip_2d(button, button.get_meta("action_id", &""))
 
 
 func animation_on_screen_2d(at: Vector2) -> bool:

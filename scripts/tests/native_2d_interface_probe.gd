@@ -741,6 +741,42 @@ func _run() -> void:
 	for piece in RealmArt.WALL_REGIONS_2D:
 		if ResourceLoader.exists(RealmArt.EXPANSION + "muralhas/%s.png" % piece):
 			_expect(RealmArt.wall_piece_texture_2d(piece) != null, "Installed wall piece loads")
+	# Grouped economy HUD reads live stocks without altering the simulation.
+	player.wood = 19
+	player.stone = 7
+	player.tools = 3
+	player.bread = player.food_capacity_2d()
+	world._refresh_match_hud()
+	_expect(world._resource_values_2d.size() == 12, "All twelve material and food stocks have dedicated HUD cells")
+	_expect(world._resource_values_2d["wood"].text == "Madeira  19" and world._resource_values_2d["tools"].text == "Ferram.  3", "Economic cells show live stock")
+	_expect(world._resource_values_2d["bread"].get_theme_color("font_color") == Color("#e7b56f"), "Full food storage highlighted")
+	_expect(world._status.text.contains("Pop.") and world._status.text.contains("Estoque máx."), "Population and food capacity remain visible")
+	Selection.select_units([worker])
+	world._refresh_commands()
+	var menu_ids: Dictionary = {}
+	var menu_categories: Dictionary = {}
+	for action in world._command_panel.get_children():
+		if action.get_meta("action_kind", &"") != &"build":
+			continue
+		var build_id: StringName = action.get_meta("action_id")
+		menu_ids[build_id] = action
+		var build_tab: StringName = action.get_meta("command_category")
+		menu_categories[build_tab] = true
+		_expect(build_tab == world.construction_category_2d(build_id), "Each construction placed in its own category")
+	_expect(menu_categories.size() == 5, "Five construction groups available")
+	for build_id in FactionDB.placeable_building_ids():
+		if worker.can_build_structure(build_id):
+			_expect(menu_ids.has(build_id), "No construction lost during menu regrouping")
+	world._select_command_category(&"build_defense")
+	for action in world._command_panel.get_children():
+		_expect(action.visible == (action.get_meta("command_category") == &"build_defense"), "Defense category only shows defense commands")
+	world._refresh_commands()
+	_expect(world._active_command_category == &"build_defense", "Selected construction tab survives refresh")
+	player.wood = 0
+	world._refresh_action_availability()
+	for action in world._command_panel.get_children():
+		if action.get_meta("action_id", &"") == &"palisade":
+			_expect(action.disabled and action.tooltip_text.contains("Madeira insuficiente"), "Disabled building explains missing materials")
 	_expect(_count_3d(world) == 0, "UI and spatial index add no 3D nodes")
 	if failures == 0:
 		print("[PASS] native 2D minimap, HUD and spatial index probe")

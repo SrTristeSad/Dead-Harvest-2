@@ -5,7 +5,7 @@ const LESSONS := [
 	{"id": &"select", "title": "Selecione um trabalhador", "hint": "Clique em um trabalhador ou no botão Ociosos junto ao minimapa."},
 	{"id": &"move", "title": "Dê uma ordem de movimento", "hint": "Com uma unidade selecionada, clique com o botão direito em terreno livre."},
 	{"id": &"harvest", "title": "Ordene a coleta de ouro", "hint": "Selecione um trabalhador e clique com o botão direito na mina."},
-	{"id": &"build", "title": "Conclua uma construção", "hint": "Selecione um trabalhador, abra Construir, escolha uma estrutura e clique no terreno. Aguarde a conclusão."},
+	{"id": &"build", "title": "Conclua uma construção", "hint": "Selecione um trabalhador, abra a categoria de construção desejada, escolha uma estrutura e clique no terreno. Aguarde a conclusão."},
 	{"id": &"train", "title": "Recrute uma unidade", "hint": "Selecione o castelo ou um produtor, abra Recrutar e escolha uma unidade que você possa pagar. Aguarde o treinamento."},
 	{"id": &"attack", "title": "Dê uma ordem ofensiva", "hint": "Selecione tropas, abra Ordens e use Ataque-mover, ou clique com o botão direito em um inimigo visível."},
 ]
