@@ -1,0 +1,104 @@
+extends RefCounted
+## Native 2D author-supplied building art. The atlas is NOT a collision shape.
+## Missing optional assets must never prevent a match from loading.
+const ROOT := "res://assets/banners_realm/"
+const CELL := Vector2i(192, 192)
+const ANCHOR := Vector2(96, 184)
+const FPS := 8.0
+const BUILDINGS := {
+	&"farm": {"file": "construcoes/fazenda.png", "columns": 1, "rows": 1, "frames": 1},
+	&"cattle_pen": {"file": "construcoes/curral_animado.png", "columns": 10, "rows": 8, "frames": 80},
+	&"sawmill": {"file": "construcoes/serraria_animado.png", "columns": 4, "rows": 2, "frames": 8},
+	&"iron_mine": {"file": "construcoes/mina_ferro_animado.png", "columns": 4, "rows": 2, "frames": 8},
+	&"iron_smelter": {"file": "construcoes/fundicao_ferro_animado.png", "columns": 4, "rows": 2, "frames": 8},
+	&"windmill": {"file": "construcoes/moinho_animado.png", "columns": 4, "rows": 3, "frames": 12},
+}
+const WHEAT_FILE := "plantacoes/trigo_estagios.png"
+const WHEAT_CELL := Vector2i(64, 64)
+const WHEAT_ANCHOR := Vector2(32, 62)
+static var _textures: Dictionary = {}
+
+
+static func building_spec(id: StringName) -> Dictionary:
+	return BUILDINGS.get(id, {}).duplicate(true)
+
+
+static func _load_texture(relative_path: String, expected: Vector2i) -> Texture2D:
+	var path: String = ROOT + relative_path
+	if _textures.has(path):
+		return _textures[path] as Texture2D
+	if not ResourceLoader.exists(path):
+		return null
+	var texture: Texture2D = load(path) as Texture2D
+	if texture == null or Vector2i(texture.get_size()) != expected:
+		return null
+	_textures[path] = texture
+	return texture
+
+
+static func frame_region(id: StringName, frame: int) -> Rect2:
+	var spec: Dictionary = building_spec(id)
+	if spec.is_empty():
+		return Rect2()
+	var count: int = int(spec.frames)
+	var columns: int = int(spec.columns)
+	var index: int = clampi(frame, 0, count - 1)
+	@warning_ignore("integer_division")
+	var row: int = index / columns
+	return Rect2(Vector2(index % columns, row) * Vector2(CELL), Vector2(CELL))
+
+
+static func building_texture(id: StringName, frame: int = 0) -> AtlasTexture:
+	var spec: Dictionary = building_spec(id)
+	if spec.is_empty():
+		return null
+	var texture: Texture2D = _load_texture(String(spec.file), CELL * Vector2i(int(spec.columns), int(spec.rows)))
+	if texture == null:
+		return null
+	var atlas := AtlasTexture.new()
+	atlas.atlas = texture
+	atlas.region = frame_region(id, frame)
+	atlas.filter_clip = true
+	return atlas
+
+
+static func wheat_texture(stage: int) -> AtlasTexture:
+	# Wheat is four growth states, never an automatically looping animation.
+	var texture: Texture2D = _load_texture(WHEAT_FILE, Vector2i(256, 64))
+	if texture == null:
+		return null
+	var atlas := AtlasTexture.new()
+	atlas.atlas = texture
+	atlas.region = Rect2(Vector2(clampi(stage, 0, 3) * 64, 0), Vector2(WHEAT_CELL))
+	atlas.filter_clip = true
+	return atlas
+
+
+static func make_building(id: StringName, pixel_footprint: Vector2) -> Sprite2D:
+	var atlas: AtlasTexture = building_texture(id)
+	if atlas == null:
+		return null
+	var sprite := Sprite2D.new()
+	sprite.name = "BuildingSprite"
+	sprite.texture = atlas
+	sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	sprite.centered = false
+	sprite.offset = -ANCHOR
+	sprite.scale = Vector2.ONE * (maxf(pixel_footprint.x, pixel_footprint.y) * 1.12 / float(CELL.x))
+	sprite.position.y = pixel_footprint.y * 0.28
+	# No faction shader: the provided workers and animals are baked into art.
+	sprite.set_meta("realm_art", id)
+	return sprite
+
+
+static func update_frame(sprite: Sprite2D, id: StringName, elapsed: float, producing: bool) -> void:
+	if not is_instance_valid(sprite) or not sprite.texture is AtlasTexture:
+		return
+	var spec: Dictionary = building_spec(id)
+	if spec.is_empty():
+		return
+	var frame: int = posmod(floori(maxf(0.0, elapsed) * FPS), int(spec.frames)) if producing else 0
+	var atlas: AtlasTexture = sprite.texture as AtlasTexture
+	var region: Rect2 = frame_region(id, frame)
+	if atlas.region != region:
+		atlas.region = region
