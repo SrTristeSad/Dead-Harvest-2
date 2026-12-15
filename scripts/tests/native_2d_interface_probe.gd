@@ -514,6 +514,34 @@ func _run() -> void:
 	_expect(wall.collision_layer == 1 and not NavSystem.grid.is_cell_walkable(NavSystem.grid.world_to_cell(wall_at)), "Wall reserves physical obstacle")
 	wall.apply_damage(wall.hp)
 	_expect(wall.dead and wall.collision_layer == 0, "Destroyed wall releases collision")
+	# Food processing preserves separate raw and prepared stocks.
+	player.flour = 4
+	player.meat = 2
+	player.bread = 0
+	player.prepared_meat = 0
+	var bakery = world.spawn_building_2d(&"bakery", team, Vector2(8,28), true)
+	var butcher = world.spawn_building_2d(&"butcher", team, Vector2(14,28), true)
+	lumber.stop()
+	_expect(lumber.start_harvest(bakery), "Bakery accepts assigned worker")
+	lumber.global_position = bakery.global_position + Coords.to_pixels(Vector2(1,0))
+	bakery.tick_realm_production_2d(5.0)
+	_expect(player.flour == 4 and player.bread == 0, "Incomplete baking batch does not consume flour")
+	lumber.stop()
+	bakery.tick_realm_production_2d(20.0)
+	_expect(is_equal_approx(bakery.agriculture_progress, 5.0), "Unstaffed bakery pauses")
+	_expect(lumber.start_harvest(bakery), "Baking resumes")
+	bakery.tick_realm_production_2d(30.0)
+	_expect(player.flour == 0 and player.bread == 6 and is_zero_approx(bakery.agriculture_progress), "Bakery exhausts flour without generating free bread")
+	lumber.stop()
+	_expect(lumber.start_harvest(butcher), "Butcher accepts assigned worker")
+	lumber.global_position = butcher.global_position + Coords.to_pixels(Vector2(1,0))
+	butcher.tick_realm_production_2d(24.0)
+	_expect(player.meat == 0 and player.prepared_meat == 2 and player.bread == 6, "Butcher consumes raw meat only")
+	_expect(RealmArt.frame_region(&"bakery", 11) == Rect2(576,384,192,192) and RealmArt.frame_region(&"butcher", 11) == Rect2(576,384,192,192), "Expansion food atlases have twelve frames")
+	for food_id in [&"bakery", &"butcher"]:
+		var art_spec: Dictionary = RealmArt.building_spec(food_id)
+		if ResourceLoader.exists(String(art_spec.root) + String(art_spec.file)):
+			_expect(RealmArt.building_texture(food_id) != null, "Installed food production texture loads")
 	_expect(_count_3d(world) == 0, "UI and spatial index add no 3D nodes")
 	if failures == 0:
 		print("[PASS] native 2D minimap, HUD and spatial index probe")

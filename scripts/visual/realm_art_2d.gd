@@ -7,6 +7,8 @@ const CELL := Vector2i(192, 192)
 const ANCHOR := Vector2(96, 184)
 const FPS := 8.0
 const BUILDINGS := {
+	&"bakery": {"file": "construcoes/padaria_animado.png", "root": EXPANSION, "columns": 4, "rows": 3, "frames": 12},
+	&"butcher": {"file": "construcoes/acougue_animado.png", "root": EXPANSION, "columns": 4, "rows": 3, "frames": 12},
 	&"farm": {"file": "construcoes/fazenda.png", "columns": 1, "rows": 1, "frames": 1},
 	&"cattle_pen": {"file": "construcoes/curral_animado.png", "columns": 10, "rows": 8, "frames": 80},
 	&"sawmill": {"file": "construcoes/serraria_animado.png", "columns": 4, "rows": 2, "frames": 8},
@@ -24,8 +26,8 @@ static func building_spec(id: StringName) -> Dictionary:
 	return BUILDINGS.get(id, {}).duplicate(true)
 
 
-static func _load_texture(relative_path: String, expected: Vector2i) -> Texture2D:
-	var path: String = ROOT + relative_path
+static func _load_texture(relative_path: String, expected: Vector2i, root: String = ROOT) -> Texture2D:
+	var path: String = root + relative_path
 	if _textures.has(path):
 		return _textures[path] as Texture2D
 	if not ResourceLoader.exists(path):
@@ -95,7 +97,7 @@ static func building_texture(id: StringName, frame: int = 0) -> AtlasTexture:
 	var spec: Dictionary = building_spec(id)
 	if spec.is_empty():
 		return null
-	var texture: Texture2D = _load_texture(String(spec.file), CELL * Vector2i(int(spec.columns), int(spec.rows)))
+	var texture: Texture2D = _load_texture(String(spec.file), CELL * Vector2i(int(spec.columns), int(spec.rows)), String(spec.get("root", ROOT)))
 	if texture == null:
 		return null
 	var atlas := AtlasTexture.new()

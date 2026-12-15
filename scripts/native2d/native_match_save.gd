@@ -194,7 +194,7 @@ static func capture(world: Node) -> Dictionary:
 	var players: Array = []
 	for key in GameState.players:
 		var player = GameState.get_player(int(key))
-		players.append({"team": player.team, "kind": player.kind, "faction": player.faction_id, "gold": player.gold, "grain": player.grain, "meat": player.meat, "flour": player.flour, "iron_ore": player.iron_ore, "iron": player.iron, "wood": player.wood, "stone": player.stone, "planks": player.planks, "techs": player.researched_techs.duplicate(true), "respawns": player.pending_hero_respawns.duplicate(true)})
+		players.append({"team": player.team, "kind": player.kind, "faction": player.faction_id, "gold": player.gold, "grain": player.grain, "meat": player.meat, "flour": player.flour, "bread": player.bread, "prepared_meat": player.prepared_meat, "iron_ore": player.iron_ore, "iron": player.iron, "wood": player.wood, "stone": player.stone, "planks": player.planks, "techs": player.researched_techs.duplicate(true), "respawns": player.pending_hero_respawns.duplicate(true)})
 	var groups: Dictionary = {}
 	for key in Selection.groups:
 		groups[key] = _ref_array(Selection.groups[key], refs)
@@ -296,7 +296,7 @@ static func validate(snapshot: Dictionary) -> Dictionary:
 		var team: int = int(row.get("team", 0))
 		if team <= 0 or teams.has(team) or not FactionDB.factions.has(StringName(row.get("faction", ""))) or int(row.get("gold", -1)) < 0:
 			return _failure("Facção ou recursos inválidos")
-		for key in ["grain", "meat", "flour", "iron_ore", "iron", "wood", "stone", "planks"]:
+		for key in ["grain", "meat", "flour", "bread", "prepared_meat", "iron_ore", "iron", "wood", "stone", "planks"]:
 			if int(row.get(key, 0)) < 0:
 				return _failure("Estoque de recurso inválido")
 		teams[team] = true
@@ -385,6 +385,8 @@ static func restore_players(snapshot: Dictionary) -> void:
 		player.grain = maxi(0,int(row.get("grain",0)))
 		player.meat = maxi(0,int(row.get("meat",0)))
 		player.flour = maxi(0, int(row.get("flour", 0)))
+		player.bread = maxi(0, int(row.get("bread", 0)))
+		player.prepared_meat = maxi(0, int(row.get("prepared_meat", 0)))
 		player.iron_ore = maxi(0, int(row.get("iron_ore", 0)))
 		player.iron = maxi(0, int(row.get("iron", 0)))
 		player.wood = maxi(0, int(row.get("wood", 0)))

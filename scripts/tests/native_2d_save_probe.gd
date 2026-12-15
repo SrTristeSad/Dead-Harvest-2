@@ -80,6 +80,8 @@ func _run() -> void:
 	player.stone = 12
 	player.planks = 6
 	player.flour = 13
+	player.bread = 11
+	player.prepared_meat = 7
 	player.iron_ore = 9
 	player.iron = 5
 	var mill = world.spawn_building_2d(&"windmill", team, Vector2(-20, 20), true)
@@ -87,6 +89,8 @@ func _run() -> void:
 	var gate = world.spawn_building_2d(&"realm_gate", team, Vector2(-30, 20), true)
 	gate.toggle_gate_2d()
 	gate.tick_gate_2d(1.0)
+	var bakery = world.spawn_building_2d(&"bakery", team, Vector2(-20, 27), true)
+	bakery.agriculture_progress = 4.0
 	var snapshot: Dictionary = Save.capture(world)
 	_expect(Save.validate(snapshot).ok, "Snapshot validates")
 	var legacy: Dictionary = snapshot.duplicate(true)
@@ -114,6 +118,12 @@ func _run() -> void:
 	_expect(is_equal_approx(GameState.match_time, 153.25) and restored_player.gold == gold, "Clock and gold")
 	_expect(restored_player.wood == 17 and restored_player.stone == 12 and restored_player.planks == 6, "Wood, stone and planks survive reload")
 	_expect(restored_player.flour == 13 and restored_player.iron_ore == 9 and restored_player.iron == 5, "Industrial resource stocks survive reload")
+	_expect(restored_player.bread == 11 and restored_player.prepared_meat == 7, "Prepared food stock survives reload")
+	var restored_bakery: bool = false
+	for building in restored_player.buildings:
+		if building.building_id == &"bakery":
+			restored_bakery = is_equal_approx(building.agriculture_progress, 4.0)
+	_expect(restored_bakery, "Baking batch progress survives reload")
 	var restored_mill: bool = false
 	for building in restored_player.buildings:
 		if building.building_id == &"windmill":

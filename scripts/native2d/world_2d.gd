@@ -819,7 +819,7 @@ func _build_overlay() -> void:
 	_status.text = "Ouro · Exército · Trabalhadores"
 	resource_panel.add_child(_status)
 	_notice_label = Label.new()
-	_notice_label.position = Vector2(20, 125)
+	_notice_label.position = Vector2(20, 158)
 	_notice_label.add_theme_font_size_override("font_size", 17)
 	_notice_label.add_theme_color_override("font_outline_color", Color.BLACK)
 	_notice_label.add_theme_constant_override("outline_size", 4)
@@ -1687,7 +1687,7 @@ func _refresh_match_hud() -> void:
 				idle += 1
 		else:
 			army += 1
-	_status.text = "Ouro %d  |  Grãos %d  |  Carne %d  |  Farinha %d  |  Minério %d  |  Ferro %d\nMadeira %d  |  Pedra %d  |  Tábuas %d\nExército %d  |  Trabalhadores %d (%d livres)  |  %02d:%02d  %s" % [p.gold, p.grain, p.meat, p.flour, p.iron_ore, p.iron, p.wood, p.stone, p.planks, army, workers, idle, int(GameState.match_time) / 60, int(GameState.match_time) % 60, _match_result]
+	_status.text = "Ouro %d  |  Grãos %d  |  Carne crua %d  |  Farinha %d\nPães %d  |  Carne preparada %d  |  Madeira %d  |  Pedra %d  |  Tábuas %d\nMinério %d  |  Ferro %d\nExército %d  |  Trabalhadores %d (%d livres)  |  %02d:%02d  %s" % [p.gold, p.grain, p.meat, p.flour, p.bread, p.prepared_meat, p.wood, p.stone, p.planks, p.iron_ore, p.iron, army, workers, idle, int(GameState.match_time) / 60, int(GameState.match_time) % 60, _match_result]
 	if temporary > 0:
 		_status.text += "   |   Invocações %d" % temporary
 	if is_instance_valid(_idle_button):

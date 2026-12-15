@@ -13,6 +13,8 @@ const FactionPalette := preload("res://scripts/visual/faction_palette_2d.gd")
 const NativeTech := preload("res://scripts/native2d/research_support.gd")
 # Fixed recipe keys refer only to the owner's resource stocks.
 const REALM_RECIPES := {
+	&"bakery": {"input": "flour", "amount": 2, "output": "bread", "yield": 3, "seconds": 10.0, "label": "2 farinha → 3 pães"},
+	&"butcher": {"input": "meat", "amount": 2, "output": "prepared_meat", "yield": 2, "seconds": 12.0, "label": "2 carne crua → 2 porções preparadas"},
 	&"sawmill": {"input": "wood", "amount": 4, "output": "planks", "yield": 3, "seconds": 10.0, "label": "4 madeira → 3 tábuas"},
 	&"windmill": {"input": "grain", "amount": 3, "output": "flour", "yield": 2, "seconds": 12.0, "label": "3 grãos → 2 farinha"},
 	&"iron_mine": {"input": "", "amount": 0, "output": "iron_ore", "yield": 3, "seconds": 16.0, "label": "Extração: 3 minério"},
@@ -201,6 +203,8 @@ static func role_sign_2d(role: StringName) -> String:
 		&"realm_gate": return "Portão"
 		&"windmill": return "Moinho"
 		&"sawmill": return "Serraria"
+		&"bakery": return "Padaria"
+		&"butcher": return "Açougue"
 		&"iron_mine": return "Mina de ferro"
 		&"iron_smelter": return "Fundição"
 		&"stable", &"wind_stables": return "Estábulo"
@@ -258,6 +262,21 @@ func _draw_fallback_structure(size: Vector2, profile: Dictionary) -> void:
 		for x in [-0.22,0.18]:
 			draw_rect(Rect2(x-0.09,-0.10,0.22,0.16),Color("#e0c9a7"))
 			draw_circle(Vector2(x+0.13,-0.04),0.07,Color("#76503c"))
+	elif role == &"bakery":
+		draw_rect(Rect2(-0.44,-0.16,0.88,0.55),wall)
+		draw_colored_polygon(PackedVector2Array([Vector2(-0.49,-0.17),Vector2(0,-0.50),Vector2(0.49,-0.17)]),roof)
+		draw_rect(Rect2(0.24,-0.49,0.16,0.40),Color("#857568"))
+		draw_rect(Rect2(-0.20,-0.03,0.40,0.35),outline)
+		draw_rect(Rect2(-0.14,0.05,0.28,0.21),Color("#e6a150") if agriculture_active else Color("#604638"))
+		for i in range(3):
+			draw_circle(Vector2(-0.34+float(i)*0.13,0.39),0.065,Color("#deb16d"))
+	elif role == &"butcher":
+		draw_rect(Rect2(-0.44,-0.18,0.88,0.54),wall)
+		draw_colored_polygon(PackedVector2Array([Vector2(-0.49,-0.19),Vector2(0,-0.46),Vector2(0.49,-0.19)]),roof)
+		draw_rect(Rect2(-0.36,0.01,0.72,0.13),Color("#d6c3a1"))
+		for i in range(3):
+			draw_rect(Rect2(-0.33+float(i)*0.24,-0.03,0.19,0.08),Color("#a95045"))
+		draw_rect(Rect2(-0.12,0.15,0.24,0.21),outline)
 	elif role == &"sawmill":
 		draw_rect(Rect2(-0.45,-0.30,0.90,0.65),Color("#906b42"))
 		draw_rect(Rect2(-0.48,-0.43,0.96,0.20),roof)
