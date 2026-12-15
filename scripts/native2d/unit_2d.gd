@@ -572,6 +572,10 @@ func _try_auto_acquire_enemy() -> bool:
 			priority = 1
 			if actor.has_method("is_native_rts_unit") and actor.can_attack():
 				priority = 2
+				# Exploit existing faction and archetype advantages only
+				# against reachable combatants, never by chasing farther.
+				if _matchup_damage_2d(actor) > int(data.damage):
+					priority = 3
 		if priority < best_priority or (priority == best_priority and distance >= best_distance):
 			continue
 		if not _can_see_target(actor):
@@ -706,25 +710,30 @@ func attack_approach_goal_2d(victim: Node2D, reach: float) -> Vector2:
 	return best
 
 
+func _matchup_damage_2d(victim: Node) -> int:
+	# Share the actual matchup calculation with target acquisition so
+	# selection respects faction exceptions, immunity and research.
+	var arch: StringName = victim.get_archetype()
+	var faction: StringName = victim.get_faction_id()
+	var base: int = int(data.damage)
+	var damage: int = FactionDB.damage_after_bonus(get_archetype(), arch, base, get_faction_id(), faction)
+	if damage > base:
+		var reduction: float = 1.0
+		if victim.has_method("has_status_effect") and victim.has_status_effect(&"counter_immunity"):
+			reduction = 0.0
+		elif victim.has_method("_counter_bonus_reduction_multiplier"):
+			reduction = victim._counter_bonus_reduction_multiplier()
+		damage = base + roundi(float(damage - base) * reduction)
+	var signature_mult: float = _signature_damage_multiplier(victim, faction)
+	if signature_mult > 1.0 and victim.has_method("_counter_bonus_reduction_multiplier"):
+		signature_mult = 1.0 + (signature_mult - 1.0) * victim._counter_bonus_reduction_multiplier()
+	return roundi(float(damage) * signature_mult)
+
+
 func _perform_attack() -> void:
 	if not _is_live_actor(target) or not _can_see_target(target):
 		return
-	# Preserve the upstream counter table and apply the native roster hooks.
-	var arch: StringName = target.get_archetype()
-	var faction: StringName = target.get_faction_id()
-	var damage: int = FactionDB.damage_after_bonus(get_archetype(), arch, int(data.damage), get_faction_id(), faction)
-	# Reduce only the counter bonus, not the base damage.
-	if damage > int(data.damage):
-		var reduction: float = 1.0
-		if target.has_method("has_status_effect") and target.has_status_effect(&"counter_immunity"):
-			reduction = 0.0
-		elif target.has_method("_counter_bonus_reduction_multiplier"):
-			reduction = target._counter_bonus_reduction_multiplier()
-		damage = int(data.damage) + roundi(float(damage - int(data.damage)) * reduction)
-	var signature_mult: float = _signature_damage_multiplier(target, faction)
-	if signature_mult > 1.0 and target.has_method("_counter_bonus_reduction_multiplier"):
-		signature_mult = 1.0 + (signature_mult - 1.0) * target._counter_bonus_reduction_multiplier()
-	damage = roundi(float(damage) * signature_mult)
+	var damage: int = _matchup_damage_2d(target)
 	damage = roundi(float(damage) * _moving_accuracy_damage_multiplier())
 	damage = roundi(float(damage) * _pack_damage_multiplier())
 	damage = roundi(float(damage) * _tech_attack_damage_multiplier())

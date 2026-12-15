@@ -187,6 +187,31 @@ func _ready() -> void:
 	world.invalidate_unit_spatial_index()
 	_expect(scanner.attack_target_2d(scan_target) and scanner.target == scan_target, "Explicit attack overrides automatic threat priority")
 	scanner.stop()
+	# Existing military advantages affect only automatic selection among
+	# armed enemies that can be hit immediately.
+	armed_enemy.position = Coords.to_pixels(scan_at + Vector2(0, 0.75))
+	var counter_enemy = world.spawn_unit_2d(&"tusker_rider", enemy, scan_at + Vector2(0, 1.25))
+	world.invalidate_unit_spatial_index()
+	_expect(scanner._matchup_damage_2d(counter_enemy) > int(scanner.data.damage), "Infantry retains its cavalry matchup bonus")
+	_expect(scanner._try_auto_acquire_enemy() and scanner.target == counter_enemy, "Infantry prefers a reachable cavalry counter over closer infantry")
+	scanner.stop()
+	counter_enemy.add_status_effect(&"counter_immunity", 1.0, 5.0)
+	_expect(scanner._matchup_damage_2d(counter_enemy) == int(scanner.data.damage), "Immunity cancels the matchup bonus")
+	_expect(scanner._try_auto_acquire_enemy() and scanner.target == armed_enemy, "Immune counter target does not receive bonus priority")
+	scanner.stop()
+	counter_enemy._status_effects.clear()
+	counter_enemy.position = Coords.to_pixels(scan_at + Vector2(0, 2.0))
+	world.invalidate_unit_spatial_index()
+	_expect(scanner._try_auto_acquire_enemy() and scanner.target == armed_enemy, "Counter preference never overrides immediate range")
+	scanner.stop()
+	var matchup_archer = world.spawn_unit_2d(&"briar_caster", team, scan_at + Vector2(-3, 0))
+	var matchup_cavalry = world.spawn_unit_2d(&"stagrider", team, scan_at + Vector2(-6, 0))
+	var enemy_archer = world.spawn_unit_2d(&"bone_slinger", enemy, scan_at + Vector2(-6, 1))
+	var mechanical = world.spawn_unit_2d(&"steam_walker", enemy, scan_at + Vector2(-9, 0))
+	_expect(matchup_archer._matchup_damage_2d(armed_enemy) > int(matchup_archer.data.damage), "Ranged units retain infantry counter bonus")
+	_expect(matchup_cavalry._matchup_damage_2d(enemy_archer) > int(matchup_cavalry.data.damage), "Cavalry retains ranged counter bonus")
+	_expect(scanner._matchup_damage_2d(mechanical) == int(scanner.data.damage), "Pirust mechanical exception remains intact")
+	_expect(mechanical._matchup_damage_2d(matchup_archer) == int(mechanical.data.damage), "Pirust attacks retain flat counter math")
 	# Reserve a complete divider to create an unreachable target in an
 	# isolated grid, then release it and verify automatic recovery.
 	var saved_grid = NavSystem.grid
