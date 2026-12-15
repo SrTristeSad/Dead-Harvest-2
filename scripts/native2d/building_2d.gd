@@ -39,6 +39,11 @@ var selected: bool = false
 var _in_fog: bool = false
 var _construction_fx_left: float = 0.0
 var _sprite: Sprite2D
+const WallLayout := preload("res://scripts/native2d/wall_layout_2d.gd")
+var wall_damage_stage_2d: int = -1
+var wall_body_piece_2d: String = ""
+var wall_junctions_2d: Array[Dictionary] = []
+var _wall_junction_layer: Node2D
 var agriculture_progress: float = 0.0
 var agriculture_active: bool = false
 var _agriculture_art_clock: float = 0.0
@@ -104,6 +109,9 @@ func _ready() -> void:
 	_make_sprite()
 	if is_gate_2d():
 		_sync_gate_2d()
+	if is_stone_wall_2d():
+		refresh_wall_damage_2d()
+		_request_wall_layout_2d()
 	if _sprite != null and under_construction:
 		_sprite.modulate = Color(0.6, 0.6, 0.6, 0.75)
 
@@ -114,6 +122,71 @@ func _exit_tree() -> void:
 	var player = GameState.get_player(team)
 	if player != null:
 		player.remove_building(self)
+
+
+func is_stone_wall_2d() -> bool:
+	return building_id in [&"stone_wall", &"stone_wall_vertical"]
+
+
+func wall_footprint_2d() -> Rect2:
+	return Rect2(world_position_2d() - get_footprint() * 0.5, get_footprint())
+
+
+func _request_wall_layout_2d() -> void:
+	var world: Node = get_tree().get_first_node_in_group("native_rts_world") if is_inside_tree() else null
+	if is_instance_valid(world) and world.has_method("request_wall_layout_2d"):
+		world.request_wall_layout_2d()
+
+
+func refresh_wall_damage_2d() -> void:
+	if not is_stone_wall_2d():
+		return
+	var stage: int = WallLayout.damage_stage(hp, max_hp, under_construction)
+	var piece: String = RealmArt.wall_body_piece_2d(building_id, stage, world_position_2d())
+	if stage == wall_damage_stage_2d and piece == wall_body_piece_2d:
+		return
+	wall_damage_stage_2d = stage
+	wall_body_piece_2d = piece
+	var texture: AtlasTexture = RealmArt.wall_piece_texture_2d(piece)
+	if is_instance_valid(_sprite) and texture != null:
+		_sprite.texture = texture
+		_sprite.offset = Vector2(-texture.region.size.x * 0.5, -texture.region.size.y)
+		_sprite.scale = Vector2.ONE * (Coords.to_pixels(get_footprint()).x / texture.region.size.x)
+	if is_instance_valid(_sprite):
+		_sprite.modulate = Color(0.6, 0.6, 0.6, 0.75) if under_construction else (Color(0.80,0.77,0.70) if building_id == &"stone_wall_vertical" and stage == 1 else (Color(0.62,0.58,0.51) if building_id == &"stone_wall_vertical" and stage >= 2 else Color.WHITE))
+	queue_redraw()
+
+
+func set_wall_junctions_2d(junctions: Array[Dictionary]) -> void:
+	if wall_junctions_2d == junctions:
+		return
+	wall_junctions_2d = junctions.duplicate(true)
+	if is_instance_valid(_wall_junction_layer):
+		remove_child(_wall_junction_layer)
+		_wall_junction_layer.queue_free()
+		_wall_junction_layer = null
+	if junctions.is_empty() or under_construction or dead:
+		return
+	_wall_junction_layer = Node2D.new()
+	_wall_junction_layer.name = "WallJunctions"
+	add_child(_wall_junction_layer)
+	for junction in junctions:
+		var texture: AtlasTexture = RealmArt.wall_piece_texture_2d(String(junction.piece))
+		if texture == null:
+			continue
+		var tile := Sprite2D.new()
+		tile.texture = texture
+		tile.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		tile.centered = false
+		tile.offset = Vector2(-texture.region.size.x * 0.5, -texture.region.size.y)
+		tile.scale = Vector2.ONE * (Coords.PIXELS_PER_UNIT / 44.0)
+		tile.position = Coords.to_pixels(Vector2(junction.at) - world_position_2d() + Vector2(0,0.5))
+		tile.flip_h = bool(junction.flip)
+		if tile.flip_h:
+			# Center the flipped cropped texture using a centered origin.
+			tile.centered = true
+			tile.offset = Vector2(0, -texture.region.size.y * 0.5)
+		_wall_junction_layer.add_child(tile)
 
 
 func world_position_2d() -> Vector2:
@@ -394,6 +467,10 @@ func _draw() -> void:
 	var profile: Dictionary = visual_profile_2d()
 	if _sprite == null:
 		_draw_fallback_structure(size, profile)
+		if is_stone_wall_2d() and wall_damage_stage_2d > 0 and not under_construction:
+			for crack in range(mini(wall_damage_stage_2d, 2)):
+				var x: float = size.x * (-0.20 + 0.4 * float(crack))
+				draw_polyline(PackedVector2Array([Vector2(x,-size.y*0.44),Vector2(x+4,-size.y*0.10),Vector2(x-3,size.y*0.12),Vector2(x+2,size.y*0.43)]),Color("#463c35"),2.0)
 	# A ground-level faction pennant and ownership stripe remain readable
 	# with either procedural or installed sprite art.
 	var marker_size := Vector2(clampf(size.x*0.22, 14.0, 32.0), 9.0)
@@ -524,6 +601,9 @@ func _construction_tick(delta: float) -> void:
 		hp = max_hp
 		if _sprite != null:
 			_sprite.modulate = Color.WHITE
+		if is_stone_wall_2d():
+			refresh_wall_damage_2d()
+			_request_wall_layout_2d()
 		build_complete.emit()
 		GameState.notify_building_completed(team, building_id)
 	queue_redraw()
@@ -584,6 +664,8 @@ func apply_damage(amount: int, source: Node = null) -> void:
 	GameState.notify_base_under_attack(team, killer, building_id)
 	var old_hp: int = hp
 	hp = maxi(0, hp - amount)
+	if is_stone_wall_2d():
+		refresh_wall_damage_2d()
 	var feedback_world: Node = get_tree().get_first_node_in_group("native_rts_world")
 	if is_instance_valid(feedback_world):
 		feedback_world.spawn_combat_value_2d(self, old_hp - hp, false)
@@ -593,6 +675,8 @@ func apply_damage(amount: int, source: Node = null) -> void:
 			feedback_world.spawn_building_collapse_2d(self, _sprite, get_footprint())
 			feedback_world.emit_actor_ambient_2d(self, &"rubble", 18)
 		dead = true
+		if is_stone_wall_2d():
+			_request_wall_layout_2d()
 		collision_layer = 0
 		NavSystem.release_area_2d(_owner)
 		for worker in _assigned_harvesters.duplicate():
@@ -861,6 +945,8 @@ func heal(amount: int) -> void:
 		return
 	var old_hp: int = hp
 	hp = min(max_hp, hp + amount)
+	if is_stone_wall_2d():
+		refresh_wall_damage_2d()
 	var feedback_world: Node = get_tree().get_first_node_in_group("native_rts_world")
 	if is_instance_valid(feedback_world):
 		feedback_world.spawn_combat_value_2d(self, hp - old_hp, true)

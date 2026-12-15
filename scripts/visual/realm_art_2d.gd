@@ -119,6 +119,47 @@ static func frame_region(id: StringName, frame: int) -> Rect2:
 	return Rect2(Vector2(index % columns, row) * Vector2(CELL), Vector2(CELL))
 
 
+const WALL_REGIONS_2D := {
+	"reta_01": Rect2(18,40,61,48),
+	"reta_02": Rect2(18,40,61,48),
+	"reta_03": Rect2(14,45,68,43),
+	"vertical": Rect2(36,35,23,53),
+	"canto_01": Rect2(30,23,37,65),
+	"canto_02": Rect2(24,29,49,59),
+	"canto_interno": Rect2(17,32,62,56),
+	"conexao_t_01": Rect2(15,25,66,63),
+	"conexao_t_02": Rect2(17,25,62,63),
+	"cruzamento": Rect2(20,20,57,68),
+	"danificada_01": Rect2(18,44,60,44),
+	"danificada_02": Rect2(16,44,63,44),
+	"destruida": Rect2(20,37,55,51),
+	"torre_conexao": Rect2(18,30,60,58),
+}
+
+
+static func wall_piece_texture_2d(piece: String) -> AtlasTexture:
+	if not WALL_REGIONS_2D.has(piece):
+		return null
+	var texture: Texture2D = _load_texture("muralhas/%s.png" % piece, Vector2i(96, 96), EXPANSION)
+	if texture == null:
+		return null
+	var atlas := AtlasTexture.new()
+	atlas.atlas = texture
+	atlas.region = WALL_REGIONS_2D[piece]
+	atlas.filter_clip = true
+	return atlas
+
+
+static func wall_body_piece_2d(id: StringName, stage: int, at: Vector2) -> String:
+	if id == &"stone_wall_vertical":
+		return "vertical"
+	if stage == 1:
+		return "danificada_01"
+	if stage >= 2:
+		return "danificada_02"
+	return "reta_0%d" % (1 + posmod(roundi(at.x * 11.0) + roundi(at.y * 7.0), 3))
+
+
 static func barrier_texture_2d(id: StringName, frame: int = 0) -> AtlasTexture:
 	var path: String
 	var region: Rect2
@@ -129,8 +170,7 @@ static func barrier_texture_2d(id: StringName, frame: int = 0) -> AtlasTexture:
 		var row: int = index / 4
 		region = Rect2((index % 4) * 192, row * 192, 192, 192)
 	elif id in [&"stone_wall", &"stone_wall_vertical"]:
-		path = EXPANSION + "muralhas/" + ("vertical.png" if id == &"stone_wall_vertical" else "reta_01.png")
-		region = Rect2(36,35,23,53) if id == &"stone_wall_vertical" else Rect2(18,40,61,48)
+		return wall_piece_texture_2d("vertical" if id == &"stone_wall_vertical" else "reta_01")
 	else:
 		return null
 	if not ResourceLoader.exists(path):

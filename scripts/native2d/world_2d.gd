@@ -40,6 +40,8 @@ var unit_index = SpatialIndex.new()
 var _unit_index_frame: int = -1
 var building_index = SpatialIndex.new()
 var _building_index_revision: int = -1
+const WallLayout := preload("res://scripts/native2d/wall_layout_2d.gd")
+var _wall_layout_pending_2d: bool = false
 var _building_index_max_radius: float = 0.0
 var _animation_view_frame: int = -1
 var _animation_view_rect: Rect2
@@ -183,6 +185,7 @@ func build_world(map: Dictionary, snapshot: Dictionary = {}) -> void:
 				_spawn_units(obj)
 	else:
 		NativeSave.restore_actors(self, snapshot)
+	refresh_wall_layout_2d()
 	camera = CameraBody.new()
 	camera.name = "RTSCamera2D"
 	camera.bounds = Rect2(-Coords.to_pixels(extent) * 0.5, Coords.to_pixels(extent))
@@ -418,6 +421,58 @@ func _add_ground_feature_2d(layer: Node2D, at: Vector2, angle: float, radius: Ve
 
 func _spawn_building(obj: Dictionary) -> void:
 	spawn_building_2d(StringName(obj.get("id", "")), int(obj.get("team", 0)), Coords.from_map_position(obj.get("pos", [])), bool(obj.get("instant", false)))
+
+
+func request_wall_layout_2d() -> void:
+	if _wall_layout_pending_2d:
+		return
+	_wall_layout_pending_2d = true
+	call_deferred("refresh_wall_layout_2d")
+
+
+func refresh_wall_layout_2d() -> void:
+	_wall_layout_pending_2d = false
+	var horizontals: Array[Node2D] = []
+	var verticals: Array[Node2D] = []
+	for wall in get_tree().get_nodes_in_group("buildings"):
+		if not is_instance_valid(wall) or wall.dead or wall.under_construction or not wall.is_stone_wall_2d():
+			continue
+		if wall.building_id == &"stone_wall":
+			horizontals.append(wall)
+		else:
+			verticals.append(wall)
+	# Recompute only when walls are built or destroyed, not per frame.
+	# One junction per team and contact point, even with four arms.
+	var contacts: Dictionary = {}
+	for horizontal in horizontals:
+		var h: Rect2 = horizontal.wall_footprint_2d()
+		for vertical in verticals:
+			if horizontal.team != vertical.team:
+				continue
+			var v: Rect2 = vertical.wall_footprint_2d()
+			var mask: int = WallLayout.connection_mask(h, v)
+			if mask == 0:
+				continue
+			var at := Vector2(v.get_center().x, h.get_center().y)
+			var key: String = "%d:%d:%d" % [horizontal.team, roundi(at.x * 100.0), roundi(at.y * 100.0)]
+			if contacts.has(key):
+				contacts[key]["mask"] = int(contacts[key].mask) | mask
+			else:
+				contacts[key] = {"owner": horizontal, "at": at, "mask": mask}
+	var by_owner: Dictionary = {}
+	for contact in contacts.values():
+		var junction: Dictionary = WallLayout.junction_piece(int(contact.mask))
+		if junction.is_empty():
+			continue
+		junction["at"] = contact.at
+		var owner_id: int = contact.owner.get_instance_id()
+		if not by_owner.has(owner_id):
+			by_owner[owner_id] = []
+		by_owner[owner_id].append(junction)
+	for horizontal in horizontals:
+		var junctions: Array[Dictionary] = []
+		junctions.assign(by_owner.get(horizontal.get_instance_id(), []))
+		horizontal.set_wall_junctions_2d(junctions)
 
 
 func spawn_building_2d(id: StringName, team: int, at: Vector2, instant: bool) -> Node2D:
@@ -2229,6 +2284,17 @@ func spawn_building_collapse_2d(building: Node2D, source: Sprite2D, footprint: V
 	var debris := Node2D.new()
 	root.add_child(debris)
 	debris.modulate.a = 0.0
+	if building.building_id == &"stone_wall":
+		var ruin: AtlasTexture = RealmArt.wall_piece_texture_2d("destruida")
+		if ruin != null:
+			var rubble_sprite := Sprite2D.new()
+			rubble_sprite.texture = ruin
+			rubble_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+			rubble_sprite.centered = false
+			rubble_sprite.offset = Vector2(-ruin.region.size.x * 0.5, -ruin.region.size.y)
+			rubble_sprite.scale = Vector2.ONE * (size_value.x / ruin.region.size.x)
+			rubble_sprite.position.y = size_value.y * 0.5
+			debris.add_child(rubble_sprite)
 	for i in range(12):
 		var piece := Polygon2D.new()
 		var angle: float = float(i)*2.39996323

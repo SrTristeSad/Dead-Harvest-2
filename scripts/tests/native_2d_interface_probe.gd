@@ -2,6 +2,7 @@ extends Node
 const Coords := preload("res://scripts/native2d/world_coords.gd")
 const UnitBody := preload("res://scripts/native2d/unit_2d.gd")
 const RealmArt := preload("res://scripts/visual/realm_art_2d.gd")
+const WallLayout := preload("res://scripts/native2d/wall_layout_2d.gd")
 var failures: int = 0
 
 func _ready() -> void:
@@ -710,6 +711,36 @@ func _run() -> void:
 	_expect(world.assign_idle_harvesters_2d(8) == 0 and auto_worker.holding_position, "Hold remains an explicit opt-out")
 	world.auto_collect_enabled_2d = false
 	world.auto_collect_mode_2d = world.AUTO_BALANCED_2D
+	# Visual junctions use actual adjacent stone footprints and never add colliders.
+	var layout_h := Rect2(-1.5,-0.5,3.0,1.0)
+	var layout_n := Rect2(-0.5,-3.5,1.0,3.0)
+	var layout_s := Rect2(-0.5,0.5,1.0,3.0)
+	var mask_n: int = WallLayout.connection_mask(layout_h, layout_n)
+	var mask_s: int = WallLayout.connection_mask(layout_h, layout_s)
+	_expect(mask_n == 7 and mask_s == 11, "Adjacent stone footprints provide three connected arms")
+	_expect(WallLayout.junction_piece(mask_n | mask_s).piece == "cruzamento", "Four arms select intersection")
+	_expect(WallLayout.connection_mask(layout_h, Rect2(-0.5,0.8,1,3)) == 0, "Wall gap is never filled by automatic visual junction")
+	_expect(WallLayout.junction_piece(WallLayout.WEST | WallLayout.SOUTH).piece == "canto_02", "Perpendicular pair uses corner art")
+	var layout_at := Vector2(40, 42)
+	var layout_wall = world.spawn_building_2d(&"stone_wall", team, layout_at, true)
+	var layout_branch = world.spawn_building_2d(&"stone_wall_vertical", team, layout_at+Vector2(0,2), true)
+	world.refresh_wall_layout_2d()
+	_expect(layout_wall.wall_junctions_2d.size() == 1 and layout_wall.collision_layer == 1, "Adjacent allied walls connect without changing collision")
+	var layout_enemy = world.spawn_building_2d(&"stone_wall_vertical", enemy, layout_at+Vector2(0,-2), true)
+	world.refresh_wall_layout_2d()
+	_expect(layout_wall.wall_junctions_2d.size() == 1 and layout_wall.wall_junctions_2d[0].piece != "cruzamento", "Enemy wall cannot join allied junction")
+	layout_wall.apply_damage(200)
+	_expect(layout_wall.wall_damage_stage_2d == 1 and layout_wall.wall_body_piece_2d == "danificada_01", "Damage changes visual stage")
+	layout_wall.apply_damage(200)
+	_expect(layout_wall.wall_damage_stage_2d == 2 and layout_wall.wall_body_piece_2d == "danificada_02" and layout_wall.collision_layer == 1, "Heavy damage does not create a passage")
+	layout_wall.heal(400)
+	_expect(layout_wall.wall_damage_stage_2d == 0, "Repair restores intact appearance")
+	layout_branch.apply_damage(layout_branch.hp)
+	world.refresh_wall_layout_2d()
+	_expect(layout_wall.wall_junctions_2d.is_empty(), "Destruction removes obsolete junction")
+	for piece in RealmArt.WALL_REGIONS_2D:
+		if ResourceLoader.exists(RealmArt.EXPANSION + "muralhas/%s.png" % piece):
+			_expect(RealmArt.wall_piece_texture_2d(piece) != null, "Installed wall piece loads")
 	_expect(_count_3d(world) == 0, "UI and spatial index add no 3D nodes")
 	if failures == 0:
 		print("[PASS] native 2D minimap, HUD and spatial index probe")

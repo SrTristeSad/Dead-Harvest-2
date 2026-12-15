@@ -463,6 +463,7 @@ static func restore_actors(world: Node, snapshot: Dictionary) -> void:
 		_apply_fields(actor, row.fields, BUILDING_FIELDS)
 		if actor.upgrading_producer or actor.researching_tech:
 			actor._refresh_work_look()
+		actor.refresh_wall_damage_2d()
 		actor.queue_redraw()
 	for row in snapshot.units:
 		var actor: Node = refs[int(row.ref)]
