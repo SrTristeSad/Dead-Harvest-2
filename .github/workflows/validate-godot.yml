@@ -8,6 +8,11 @@ on:
       - 'scenes/**'
       - 'project.godot'
       - 'tools/**'
+      - 'assets/banners_realm/**'
+      - 'assets/banners_tropas/**'
+      - 'assets/banners_militar/**'
+      - 'assets/expansao_reino/**'
+      - 'docs/ORIGINAL_ART_REQUIRED.txt'
       - '.github/workflows/validate-godot.yml'
 permissions:
   contents: read

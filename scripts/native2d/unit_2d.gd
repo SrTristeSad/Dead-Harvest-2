@@ -87,6 +87,7 @@ var _visual_world: Node
 var _dust_distance: float = 0.0
 var _animation_suspended: bool = false
 var _requested_animation: StringName = &"idle"
+const AUTHORED_RUN_SPEED_2D: float = 6.0
 
 var _stuck_time: float = 0.0
 var _empty_path_retry_left: float = 0.0
@@ -384,12 +385,24 @@ func _plan_custom_path(destination: Vector2) -> void:
 	_empty_path_retry_left = 0.25 if _path.is_empty() else 0.0
 
 
+func _movement_animation_2d(actual_speed: float) -> StringName:
+	# Presentation follows measured displacement, not nominal speed.
+	# A cavalryman sharing an infantry march pace therefore walks.
+	if actual_speed <= 0.05:
+		return &"idle"
+	if actual_speed >= AUTHORED_RUN_SPEED_2D and is_instance_valid(_sprite) and _sprite.get_meta("original_art", false) and _sprite.sprite_frames.has_animation(&"run"):
+		return &"run"
+	return &"walk"
+
+
 func _travel_to(destination: Vector2, delta: float) -> bool:
 	_empty_path_retry_left = maxf(0.0, _empty_path_retry_left - delta)
 	if _nav_revision != NavSystem.get_revision() or move_target.distance_to(destination) > 0.5 or (_path.is_empty() and _empty_path_retry_left <= 0.0):
 		_plan_custom_path(destination)
 	if _path.is_empty():
 		velocity = Vector2.ZERO
+		if _attack_anim_left <= 0.0:
+			_play_animation(&"idle")
 		# An unreachable goal is not an arrival. Retry when topology changes
 		# or the cooldown expires; callers must not complete work remotely.
 		return false
@@ -419,7 +432,8 @@ func _travel_to(destination: Vector2, delta: float) -> bool:
 				_visual_world.emit_actor_ambient_2d(self, &"dust", 2)
 	_face_2d(world_position_2d() + Coords.to_world(global_position - previous))
 	if not (state == STATE_ATTACK_MOVE and _attack_anim_left > 0.0):
-		_play_animation(&"walk")
+		var actual_speed: float = previous.distance_to(global_position) / (Coords.PIXELS_PER_UNIT * maxf(delta, 0.001))
+		_play_animation(_movement_animation_2d(actual_speed))
 	return false
 
 
@@ -1040,7 +1054,14 @@ func apply_piercing_damage(amount: int, pierce_ratio: float, source: Object = nu
 	var final_amount: int = maxi(1, roundi(float(amount) * mult))
 	if final_amount < amount:
 		final_amount += roundi(float(amount - final_amount) * clampf(pierce_ratio, 0.0, 1.0))
+	var previous_hp: int = hp
 	_apply_status_damage(final_amount, source)
+	# Reactions never create invulnerability, stop orders or block damage.
+	# Play the shield pose only for actual mitigation and never for hunger.
+	if not dead and hp < previous_hp and is_instance_valid(source) and "team" in source and int(source.team) != team and _attack_anim_left <= 0.0:
+		if final_amount < amount and _play_authored_action_2d(&"block"):
+			return
+		_play_authored_action_2d(&"hurt")
 
 
 
@@ -1512,6 +1533,31 @@ func _set_worker_pose_2d(role: StringName) -> bool:
 		_worker_pose_sprite.animation = &"work"
 		_worker_pose_sprite.frame = 0
 		_worker_pose_sprite.pause()
+	return true
+
+
+func _play_authored_action_2d(animation: StringName) -> bool:
+	# Non-looping optional poses may play while stationary. Movement,
+	# hard disable and knockback still take precedence over cosmetic art.
+	if dead or state not in [STATE_IDLE, STATE_ATTACK] or not velocity.is_zero_approx() or _is_hard_disabled() or _knockback_left > 0.0:
+		return false
+	if not is_instance_valid(_sprite) or not _sprite.get_meta("original_art", false):
+		return false
+	var frames: SpriteFrames = _sprite.sprite_frames
+	if frames == null or not frames.has_animation(animation) or frames.get_frame_count(animation) == 0 or frames.get_animation_loop(animation):
+		return false
+	_set_worker_pose_2d(&"")
+	var duration: float = 0.0
+	for index in range(frames.get_frame_count(animation)):
+		duration += frames.get_frame_duration(animation, index) / maxf(0.01, frames.get_animation_speed(animation))
+	_attack_anim_left = duration
+	_requested_animation = animation
+	_sprite.animation = animation
+	_sprite.set_frame_and_progress(0, 0.0)
+	if not _animation_suspended:
+		_sprite.play(animation)
+	else:
+		_sprite.pause()
 	return true
 
 
@@ -2503,6 +2549,8 @@ func use_power_2d(power_id: StringName, at: Vector2) -> bool:
 				return false
 		_: return false
 	_power_cooldowns[power_id] = _power_cooldown(spec)
+	if String(spec.kind) in ["heal", "heal_buff_damage"]:
+		_play_authored_action_2d(&"heal")
 	if bool(spec.get("once", false)) or (level >= 3 and bool(spec.get("level3_once", false))):
 		GameState.mark_native_hero_power_once(team, unit_id, power_id)
 	world.spawn_power_fx_2d(at, radius, spec.get("color", Color.WHITE), String(spec.kind))

@@ -538,6 +538,14 @@ func _run() -> void:
 		_expect(rider._sprite.flip_h, "Facing left flips mounted sprite")
 		rider._face_2d(rider.world_position_2d() + Vector2.RIGHT)
 		_expect(not rider._sprite.flip_h, "Facing right restores mounted sprite")
+		_expect(rider._movement_animation_2d(0.0) == &"idle" and rider._movement_animation_2d(3.5) == &"walk", "Stopped and slow cavalry select correct animation")
+		var has_run: bool = rider._sprite.get_meta("original_art", false) and rider._sprite.sprite_frames.has_animation(&"run")
+		_expect(rider._movement_animation_2d(8.0) == (&"run" if has_run else &"walk"), "Fast cavalry uses authored run when available")
+		if has_run:
+			rider._play_animation(rider._movement_animation_2d(8.0))
+			_expect(rider._requested_animation == &"run", "Movement selector reaches real run animation")
+			rider._play_animation(rider._movement_animation_2d(4.0))
+			_expect(rider._requested_animation == &"walk", "Reduced march speed restores walk")
 		rider._sprite.play(&"walk")
 		rider._sprite.frame = 2
 		var visible_frame: Texture2D = rider._sprite.sprite_frames.get_frame_texture(&"walk", 2)
@@ -581,6 +589,37 @@ func _run() -> void:
 			_expect(is_instance_valid(axe_corpse._authored_death) and axe_corpse._authored_death.sprite_frames.get_frame_count(&"death") == 8, "Actual eight-frame axe death is used")
 			axe_corpse.free()
 	axe.apply_damage(axe.hp * 3)
+	if ResourceLoader.exists("res://assets/banners_tropas/monk/sprite_frames.tres"):
+		var monk = world.spawn_unit_2d(&"master_oran", team, Vector2(37, 45))
+		var opponent = world.spawn_unit_2d(&"footguard", enemy, Vector2(40, 45))
+		_expect(is_instance_valid(monk._sprite) and monk._sprite.get_meta("original_art", false), "Monk uses the authored animation set")
+		var before_hurt: int = monk.hp
+		monk.apply_damage(20, opponent)
+		_expect(monk.hp < before_hurt and monk._requested_animation == &"hurt" and monk.state == UnitBody.STATE_IDLE, "Actual incoming damage triggers hurt without changing orders")
+		monk._attack_anim_left = 0.0
+		var before_heal: int = monk.hp
+		_expect(monk.use_power_2d(&"oran_sap_surge", monk.world_position_2d()), "Existing monk healing power succeeds")
+		_expect(monk.hp > before_heal and monk._requested_animation == &"heal" and monk.get_power_cooldown(&"oran_sap_surge") > 0.0, "Successful real heal plays authored healing sequence")
+		monk.move_to_2d(Vector2(37, 39))
+		_expect(not monk._play_authored_action_2d(&"hurt") and monk.state == UnitBody.STATE_MOVE, "Moving monk is not stopped by a cosmetic pose")
+		monk.apply_damage(monk.hp * 3)
+		opponent.apply_damage(opponent.hp * 3)
+	if ResourceLoader.exists("res://assets/banners_tropas/elite_templar/sprite_frames.tres"):
+		var templar = world.spawn_unit_2d(&"sunward_templar", team, Vector2(35, 45))
+		var shield_test = world.spawn_unit_2d(&"footguard", team, Vector2(36, 45))
+		var shield_enemy = world.spawn_unit_2d(&"footguard", enemy, Vector2(34, 45))
+		world.invalidate_unit_spatial_index()
+		var before_block: int = templar.hp
+		templar.apply_damage(40, shield_enemy)
+		# The test match may use another faction: verify the pose without
+		# inventing a new mitigation rule or modifying faction identity.
+		if before_block - templar.hp < 40:
+			_expect(templar._requested_animation == &"block", "Actual mitigated attack selects the shield block pose")
+		else:
+			_expect(templar._requested_animation != &"block", "Unmitigated hit does not falsely signal a block")
+		_expect(templar._play_authored_action_2d(&"block") and templar.state == UnitBody.STATE_IDLE, "Supplied shield sequence is usable without altering simulation")
+		for actor in [templar, shield_test, shield_enemy]:
+			actor.apply_damage(actor.hp * 3)
 	# Context tabs must hide unrelated actions without deleting them.
 	Selection.select_units([worker])
 	world._refresh_commands()
