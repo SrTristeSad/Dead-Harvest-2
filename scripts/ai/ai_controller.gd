@@ -2946,49 +2946,111 @@ func _cast_native_faction_power() -> int:
 	return int(result.get("applied", 0))
 
 
+func _native_hero_power_position(hero: Node, spec: Dictionary, allies: Array[Node], enemies: Array[Node]) -> Vector2:
+	# Use the existing effects and casting distances. Tactical decisions
+	# must not change the damage, cooldowns or hero progression rules.
+	var origin: Vector2 = hero.world_position_2d()
+	var kind: String = String(spec.kind)
+	var radius: float = hero._power_radius(spec)
+	var magnitude: int = hero._power_magnitude(spec)
+	var armed_nearby: int = 0
+	for actor in enemies:
+		if not actor.dead and actor.can_attack() and actor.world_position_2d().distance_to(origin) <= 12.0:
+			armed_nearby += 1
+	var allied_combatants: int = 0
+	var healing: int = 0
+	var heal_amount: int = magnitude
+	if kind == "heal_buff_damage":
+		if hero.level >= 3:
+			heal_amount = int(spec.get("level3_heal", maxi(magnitude, 100)))
+		elif hero.level >= 2:
+			heal_amount = int(spec.get("level2_heal", maxi(magnitude, 80)))
+	for ally in allies:
+		if ally.dead or ally.world_position_2d().distance_to(origin) > radius:
+			continue
+		healing += mini(maxi(0, ally.max_hp - ally.hp), heal_amount)
+		if not ally.can_build() and ally.can_attack():
+			allied_combatants += 1
+	match kind:
+		"heal":
+			return origin if healing >= 60 else Vector2.INF
+		"heal_buff_damage":
+			return origin if healing >= 60 or (armed_nearby > 0 and allied_combatants >= 2) else Vector2.INF
+		"repair_burst":
+			var target: Node2D = hero._nearest_mechanical_or_building(origin, radius, true, true)
+			return origin if target != null and target.max_hp - target.hp >= 60 else Vector2.INF
+		"buff_damage", "buff_damage_speed", "overdrive", "move_speed_aura", "first_pack":
+			var required: int = 3 if bool(spec.get("once", false)) else 1
+			return origin if armed_nearby >= required and allied_combatants >= 2 else Vector2.INF
+		"summon_units":
+			# Save limited reinforcements for a real engagement, not a
+			# passing worker or an isolated scout.
+			return origin if armed_nearby >= 3 else Vector2.INF
+	if kind not in ["damage", "strike_line", "root", "fear", "hammerfall", "damage_root", "life_drain", "mark_damage_taken", "feral_leap", "ash_voice", "civic_light"]:
+		return Vector2.INF
+	var distance_limit: float = 12.0 if kind in ["ash_voice", "civic_light"] else maxf(8.0, minf(radius, 18.0))
+	var candidates: Array[Node] = []
+	for actor in enemies:
+		if not actor.dead and actor.can_attack() and actor.world_position_2d().distance_to(origin) <= distance_limit:
+			candidates.append(actor)
+	var area: bool = kind in ["damage", "root", "fear", "hammerfall", "damage_root", "ash_voice", "civic_light"]
+	var line_width: float = float(spec.get("line_width", 0.0)) if kind == "strike_line" else 0.0
+	var best: Vector2 = Vector2.INF
+	var best_score: float = -INF
+	# Bound the number of trial centers for large engagements.
+	var stride: int = maxi(1, ceili(float(candidates.size()) / 24.0))
+	for i in range(0, candidates.size(), stride):
+		var candidate: Node = candidates[i]
+		var point: Vector2 = candidate.world_position_2d()
+		var score: float = 0.0
+		if area or line_width > 0.0:
+			var direction: Vector2 = (point - origin).normalized()
+			for actor in enemies:
+				if actor.dead or not actor.can_attack():
+					continue
+				var offset: Vector2 = actor.world_position_2d() - origin
+				var along: float = offset.dot(direction)
+				var hit: bool = actor.world_position_2d().distance_to(point) <= radius
+				if line_width > 0.0:
+					hit = along >= 0.0 and along <= radius and (offset - direction * along).length() <= line_width
+				if hit:
+					score += 2.0 if actor.is_hero() else 1.0
+		else:
+			score = 2.0 if candidate.is_hero() else 1.0
+		# Prefer a closer center when the military effect is equivalent.
+		score -= origin.distance_to(point) * 0.01
+		if score > best_score:
+			best_score = score
+			best = point
+	return best
+
+
 func _cast_native_hero_powers() -> void:
-	# Conservative native casting policy: at most one cast per hero per think.
-	# No blind strategic ultimates; use only when a fight or injury justifies it.
+	if not native_2d or not GameState.match_active:
+		return
 	var player = GameState.get_player(team)
 	if player == null:
 		return
-	var foe: int = GameState.enemy_team_of(team)
-	for hero in player.units.duplicate():
-		if not _is_ai_unit(hero) or hero.dead or not hero.is_hero():
+	var sources: Array[Vector3] = _native_recon_sources()
+	var allies: Array[Node] = []
+	var enemies: Array[Node] = []
+	for ally in player.units:
+		if _is_ai_unit(ally) and not ally.dead:
+			allies.append(ally)
+	for actor in get_tree().get_nodes_in_group("team_%d" % GameState.enemy_team_of(team)):
+		if is_instance_valid(actor) and actor is Node2D and not actor.dead and _native_recon_sees(actor.world_position_2d(), sources):
+			enemies.append(actor)
+	for hero in allies:
+		if hero.dead or not hero.is_hero():
 			continue
-		var at: Vector2 = hero.world_position_2d()
-		var nearest: Node2D
-		var distance: float = 22.0
-		for actor in get_tree().get_nodes_in_group("team_%d" % foe):
-			if not is_instance_valid(actor) or not actor is Node2D or actor.dead:
-				continue
-			var d: float = actor.world_position_2d().distance_to(at)
-			if d < distance:
-				distance = d
-				nearest = actor
+		# Retain the original one successful cast per hero per think.
 		for id in FactionDB.powers_for_hero(hero.unit_id):
 			if not hero.can_use_power(id):
 				continue
 			var spec: Dictionary = FactionDB.power(id)
-			var kind: String = String(spec.kind)
-			var radius: float = hero._power_radius(spec)
-			var target_pos: Vector2 = at
-			var useful: bool = false
-			if kind in ["heal", "heal_buff_damage", "repair_burst"]:
-				var missing: int = 0
-				for ally in player.units:
-					if _is_ai_unit(ally) and not ally.dead and ally.world_position_2d().distance_to(at) <= radius:
-						missing += maxi(0, ally.max_hp - ally.hp)
-				useful = missing >= 60
-			elif kind in ["damage", "strike_line", "root", "fear", "hammerfall", "damage_root", "life_drain", "mark_damage_taken", "feral_leap"]:
-				useful = nearest != null and distance <= maxf(8.0, minf(radius, 18.0))
-				if useful:
-					target_pos = nearest.world_position_2d()
-			elif kind in ["buff_damage", "buff_damage_speed", "overdrive", "move_speed_aura", "first_pack", "summon_units", "ash_voice", "civic_light"]:
-				useful = nearest != null and distance <= 12.0
-				if useful and kind in ["ash_voice", "civic_light"]:
-					target_pos = nearest.world_position_2d()
-			if useful:
-				var result: Dictionary = CommandBus.submit_native_2d(&"hero_power", team, [], hero, target_pos, {"power_id": String(id)})
-				if int(result.get("applied", 0)) > 0:
-					break
+			var point: Vector2 = _native_hero_power_position(hero, spec, allies, enemies)
+			if not point.is_finite():
+				continue
+			var result: Dictionary = CommandBus.submit_native_2d(&"hero_power", team, [], hero, point, {"power_id": String(id)})
+			if int(result.get("applied", 0)) > 0:
+				break

@@ -696,6 +696,39 @@ func _ready() -> void:
 	_expect(pressure == [&"wood"], "Local scarcity distinguishes wood from available stone")
 	_expect(ai._native_outpost_supply_value_2d(home+Vector2(40,0),home,pressure_deposits,pressure) == 90, "Resource-rich remote site gains expansion priority")
 	_expect(ai._native_outpost_supply_value_2d(home+Vector2(-40,0),home,pressure_deposits,pressure) == 0, "Empty territory does not gain resource priority")
+	# Hero casting uses actual ability geometry and military targets.
+	var hero_at := Vector2(58, -55)
+	var warlord = world.spawn_unit_2d(&"kazran", team, hero_at)
+	var lone_worker = world.spawn_unit_2d(&"mason", GameState.human_team, hero_at + Vector2(1, 0))
+	var isolated_foe = world.spawn_unit_2d(&"footguard", GameState.human_team, hero_at + Vector2(-5, 0))
+	var enemy_cluster: Array[Node] = []
+	for i in range(3):
+		enemy_cluster.append(world.spawn_unit_2d(&"footguard", GameState.human_team, hero_at + Vector2(6, float(i) - 1.0)))
+	var hero_allies: Array[Node] = [warlord]
+	var hero_foes: Array[Node] = [lone_worker]
+	var fire: Dictionary = FactionDB.power(&"hellfire")
+	var bloodlust: Dictionary = FactionDB.power(&"bloodlust")
+	_expect(not ai._native_hero_power_position(warlord, fire, hero_allies, hero_foes).is_finite(), "Hero saves offensive power against lone civilian")
+	hero_foes.append(isolated_foe)
+	hero_foes.append_array(enemy_cluster)
+	var fire_point: Vector2 = ai._native_hero_power_position(warlord, fire, hero_allies, hero_foes)
+	_expect(fire_point.is_finite() and fire_point.distance_to(enemy_cluster[1].world_position_2d()) <= 1.1, "Area spell prioritizes clustered soldiers over isolated enemy")
+	_expect(not ai._native_hero_power_position(warlord, bloodlust, hero_allies, hero_foes).is_finite(), "Lone hero saves troop buff")
+	var hero_escort = world.spawn_unit_2d(&"pit_reaver", team, hero_at + Vector2(0, 2))
+	hero_allies.append(hero_escort)
+	_expect(ai._native_hero_power_position(warlord, bloodlust, hero_allies, hero_foes) == hero_at, "Hero buffs nearby army in combat")
+	var captain = world.spawn_unit_2d(&"captain_lieutenant", team, hero_at + Vector2(0, -3))
+	var heal_spec: Dictionary = FactionDB.power(&"heal_aura")
+	var heal_allies: Array[Node] = [captain]
+	_expect(not ai._native_hero_power_position(captain, heal_spec, heal_allies, hero_foes).is_finite(), "Healthy hero saves healing ability")
+	captain.hp = captain.max_hp - 80
+	_expect(ai._native_hero_power_position(captain, heal_spec, heal_allies, hero_foes) == captain.world_position_2d(), "Actual missing health justifies healing")
+	# Exercise the real command and existing cooldown/damage implementation.
+	var cast_hp: int = isolated_foe.hp
+	_expect(int(CommandBus.submit_native_2d(&"hero_power", team, [], warlord, fire_point, {"power_id": "hellfire"}).get("applied", 0)) == 1, "Tactical spell target works through command bus")
+	for actor in enemy_cluster:
+		_expect(actor.dead, "Cluster receives original Hellfire damage")
+	_expect(isolated_foe.hp == cast_hp and not warlord.can_use_power(&"hellfire"), "Distant opponent unaffected and normal cooldown enforced")
 	_expect(_count_3d(world) == 0, "No 3D nodes created")
 	if failures == 0:
 		print("[PASS] native 2D strategic AI probe")
