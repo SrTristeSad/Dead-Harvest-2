@@ -277,6 +277,10 @@ func march_move_speed_2d() -> float:
 				continue
 			if peer.state not in [STATE_MOVE, STATE_ATTACK_MOVE] or peer._is_hard_disabled():
 				continue
+			# A support hero temporarily protecting an engaged rank is
+			# not actively marching. Do not throttle the other soldiers.
+			if peer.state == STATE_ATTACK_MOVE and peer._support_escort_engaged_2d():
+				continue
 			var speed: float = peer.get_effective_move_speed()
 			if speed > 0.0:
 				pace = minf(pace, speed)
@@ -537,8 +541,18 @@ func _support_escort_engaged_2d() -> bool:
 		if at.distance_to(origin) > radius or not peer._is_live_actor(peer.target):
 			continue
 		# A soldier merely chasing an unreachable target is not cover.
-		if peer._combat_distance_to_2d(peer.target, at) <= reach:
-			return true
+		if peer._combat_distance_to_2d(peer.target, at) > reach:
+			continue
+		# Cover is directional: the hero should be behind or roughly
+		# alongside the fighting soldier relative to the actual enemy.
+		# Otherwise an escort behind the hero could halt the vanguard
+		# in an exposed position instead of allowing it to advance.
+		var fighting_direction: Vector2 = (peer.target.world_position_2d() - at).normalized()
+		if fighting_direction.is_zero_approx():
+			continue
+		if (origin - at).dot(fighting_direction) > 0.5:
+			continue
+		return true
 	return false
 
 
