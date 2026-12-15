@@ -548,6 +548,39 @@ func _ready() -> void:
 	_expect(relief_a.has_meta("ai_wave_objective") and relief_b.has_meta("ai_wave_objective") and relief_a.state == Unit.STATE_ATTACK_MOVE, "Independent reinforcements preserve their orders")
 	for actor in cohesion_force + relief_force:
 		actor.apply_damage(actor.hp * 3)
+	# A second cohort may approach the same objective from a lateral
+	# staging position, but cannot launch before reaching its own slots.
+	var flank_at := Vector2(18, -45)
+	var flank_farm = world.spawn_building_2d(&"farm", GameState.human_team, flank_at, true)
+	var frontal_force: Array[Node] = []
+	var flanking_force: Array[Node] = []
+	for i in range(3):
+		frontal_force.append(world.spawn_unit_2d(&"pit_reaver", team, flank_at + Vector2(float(i) - 1.0, 7)))
+		flanking_force.append(world.spawn_unit_2d(&"pit_reaver", team, flank_at + Vector2(16, 5 + float(i) * 2.0)))
+	_expect(not ai._native_flank_rally(flanking_force, flank_at).is_finite(), "First wave cannot flank its own objective")
+	_expect(ai._native_begin_wave(frontal_force, flank_at) == 3, "First front launches normally")
+	var flank: Vector2 = ai._native_flank_rally(flanking_force, flank_at)
+	_expect(flank.is_finite() and absf(flank.x - flank_at.x) >= 12.0 and absf(flank.y - flank_at.y) <= 2.0, "Second wave finds an observed accessible lateral approach")
+	if flank.is_finite():
+		_expect(ai._native_begin_wave(flanking_force, flank_at, true) == 3, "Flank uses a real formation movement command")
+		for actor in flanking_force:
+			_expect(actor.state == Unit.STATE_MOVE and actor.get_meta("ai_wave_flank", false) and actor.get_meta("ai_wave_objective") == flank_at, "Lateral march preserves final objective")
+		var flank_save: Dictionary = save.capture(world)
+		_expect(save.validate(flank_save).ok, "Pending flank validates in save")
+		ai._manage_native_waves()
+		_expect(flanking_force[0].has_meta("ai_wave_flank") and flanking_force[0].state == Unit.STATE_MOVE, "Flank does not launch early while moving")
+		for actor in flanking_force:
+			actor.position = Coords.to_pixels(actor.move_target)
+			actor.stop()
+		world.invalidate_unit_spatial_index()
+		ai._manage_native_waves()
+		for actor in flanking_force:
+			_expect(actor.state == Unit.STATE_ATTACK_MOVE and not actor.has_meta("ai_wave_flank") and actor.get_meta("ai_wave_objective") == flank_at, "Arrived flank launches toward shared objective")
+		for actor in frontal_force:
+			_expect(actor.has_meta("ai_wave_objective") and actor.state == Unit.STATE_ATTACK_MOVE, "Frontal cohort keeps its independent order")
+	for actor in frontal_force + flanking_force:
+		actor.apply_damage(actor.hp * 3)
+	flank_farm.apply_damage(flank_farm.hp * 3)
 	# Recovery waves retain military support after arriving, but only
 	# for a bounded period or until the tower is rebuilt.
 	var occupation_at := evaluation_at + Vector2(0, 10)

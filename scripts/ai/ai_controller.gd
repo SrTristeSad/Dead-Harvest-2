@@ -1017,7 +1017,7 @@ func _maybe_send_wave() -> void:
 				destination = _native_coordinated_wave_destination(attackers, destination, native_target)
 			if not _native_wave_is_viable(attackers, destination):
 				return
-			var applied: int = _native_begin_wave(attackers, destination)
+			var applied: int = _native_begin_wave(attackers, destination, not recovery.is_finite())
 			if recovery.is_finite() and applied > 0:
 				_lost_outposts[recovery]["retry"] = GameState.match_time + 60.0
 		return
@@ -1492,6 +1492,8 @@ const WAVE_RALLY_TIMEOUT: float = 35.0
 const WAVE_RETREAT_RATIO: float = 0.60
 const WAVE_OCCUPATION_SECONDS: float = 30.0
 const WAVE_REINFORCEMENT_RADIUS: float = 12.0
+const WAVE_FLANK_DISTANCE: float = 14.0
+const WAVE_FLANK_MAX_UNITS: int = 24
 
 
 func _native_wave_member(unit: Node) -> bool:
@@ -1506,7 +1508,7 @@ func _native_wave_member(unit: Node) -> bool:
 
 
 func _native_clear_wave(unit: Node) -> void:
-	for key in ["ai_wave_objective", "ai_wave_rally", "ai_wave_deadline", "ai_wave_occupation_until", "ai_wave_cohort"]:
+	for key in ["ai_wave_objective", "ai_wave_rally", "ai_wave_deadline", "ai_wave_occupation_until", "ai_wave_cohort", "ai_wave_flank"]:
 		if unit.has_meta(key):
 			unit.remove_meta(key)
 
@@ -1583,10 +1585,95 @@ func _native_wave_local_force(units: Array[Node], objective: Vector2, center: Ve
 	return supported
 
 
-func _native_begin_wave(units: Array[Node], objective: Vector2) -> int:
+func _native_flank_rally(units: Array[Node], objective: Vector2) -> Vector2:
+	# A flank is an optional second approach to an established, viable
+	# offensive, never a substitute for the first attack or recovery.
+	if units.size() < WAVE_MIN_SECOND_FRONT or units.size() > WAVE_FLANK_MAX_UNITS or _lost_outposts.has(objective) or not NavSystem.is_ready_for_queries():
+		return Vector2.INF
+	var player = GameState.get_player(team)
+	if player == null:
+		return Vector2.INF
+	var front: Array[Node] = []
+	var staged: Array[Vector2] = []
+	for actor in player.units:
+		if not _is_ai_unit(actor) or actor.dead or units.has(actor) or not _native_wave_member(actor) or actor.get_meta("ai_wave_objective") != objective:
+			continue
+		if actor.has_meta("ai_wave_rally"):
+			var assigned: Vector2 = actor.get_meta("ai_wave_rally")
+			if not staged.has(assigned):
+				staged.append(assigned)
+		elif actor.can_attack() and not actor.can_build() and actor.world_position_2d().distance_to(objective) <= 22.0:
+			front.append(actor)
+	if front.size() < WAVE_MIN_SECOND_FRONT or not _native_wave_is_viable(front, objective):
+		return Vector2.INF
+	var approach: Vector2 = (_native_wave_center(front) - objective).normalized()
+	if approach.is_zero_approx():
+		return Vector2.INF
+	var center: Vector2 = _native_wave_center(units)
+	# Reinforcements already in contact should fight, not disengage.
+	if center.distance_to(objective) <= 8.0:
+		return Vector2.INF
+	var sources: Array[Vector3] = _native_recon_sources()
+	var candidates: Array[Vector2] = [objective + approach.orthogonal() * WAVE_FLANK_DISTANCE, objective - approach.orthogonal() * WAVE_FLANK_DISTANCE]
+	candidates.sort_custom(func(a: Vector2, b: Vector2) -> bool:
+		return center.distance_squared_to(a) < center.distance_squared_to(b)
+	)
+	for ideal in candidates:
+		var cell: Vector2i = NavSystem.grid.world_to_cell(ideal)
+		if not NavSystem.grid.is_cell_walkable(cell):
+			continue
+		var point: Vector2 = NavSystem.grid.cell_to_world(cell)
+		if not _native_recon_sees(point, sources) or _native_site_threatened_2d(point, sources, 8.0):
+			continue
+		var occupied: bool = false
+		for assigned in staged:
+			if point.distance_to(assigned) < 8.0:
+				occupied = true
+				break
+		if occupied:
+			continue
+		var approach_path: Array[Vector2] = NavSystem.find_path_2d(point, objective)
+		if approach_path.is_empty() or approach_path[-1].distance_to(objective) > 8.0:
+			continue
+		# Check the actual formation slots, not merely a route to its
+		# center. Do not route the staging march through the objective.
+		var slots: Array[Vector2] = CommandBus.native_formation_destinations(units, point, &"compact")
+		var reachable: bool = slots.size() == units.size()
+		for i in range(units.size()):
+			if not reachable:
+				break
+			var at: Vector2 = units[i].world_position_2d()
+			var slot: Vector2 = slots[i]
+			if slot.distance_to(point) > 8.0 or not _native_recon_sees(slot, sources) or _native_site_threatened_2d(slot, sources, 6.0):
+				reachable = false
+				break
+			var path: Array[Vector2] = NavSystem.find_path_2d(at, slot)
+			if path.is_empty() or path[-1].distance_to(slot) > 1.0:
+				reachable = false
+				break
+			var previous: Vector2 = at
+			var travel: float = 0.0
+			for waypoint in path:
+				if Geometry2D.get_closest_point_to_segment(objective, previous, waypoint).distance_to(objective) < 6.0:
+					reachable = false
+					break
+				travel += previous.distance_to(waypoint)
+				previous = waypoint
+			if not reachable or travel > at.distance_to(objective) + 24.0:
+				reachable = false
+				break
+		if reachable:
+			return point
+	return Vector2.INF
+
+
+func _native_begin_wave(units: Array[Node], objective: Vector2, allow_flank: bool = false) -> int:
 	if units.is_empty() or not is_instance_valid(_keep) or not NavSystem.is_ready_for_queries():
 		return 0
-	var rally: Vector2 = _native_wave_rally(units, objective)
+	var rally: Vector2 = _native_flank_rally(units, objective) if allow_flank else Vector2.INF
+	var flanking: bool = rally.is_finite()
+	if not flanking:
+		rally = _native_wave_rally(units, objective)
 	if not rally.is_finite():
 		var center: Vector2 = _native_wave_center(units)
 		for unit in units:
@@ -1606,6 +1693,8 @@ func _native_begin_wave(units: Array[Node], objective: Vector2) -> int:
 			if rally.is_finite():
 				unit.set_meta("ai_wave_rally", rally)
 				unit.set_meta("ai_wave_deadline", GameState.match_time + WAVE_RALLY_TIMEOUT)
+				if flanking:
+					unit.set_meta("ai_wave_flank", true)
 	return applied
 
 
@@ -1703,6 +1792,10 @@ func _manage_native_waves() -> int:
 		for unit in units:
 			if unit.world_position_2d().distance_to(rally) > WAVE_RALLY_RADIUS or unit.state == Unit.STATE_ATTACK:
 				ready = false
+			# Flanking soldiers must actually reach their assigned lateral
+			# formation slots before issuing the final attack order.
+			if bool(unit.get_meta("ai_wave_flank", false)) and (unit.state != Unit.STATE_IDLE or unit.world_position_2d().distance_to(unit.move_target) > 1.0):
+				ready = false
 			if GameState.match_time >= float(unit.get_meta("ai_wave_deadline", 0.0)):
 				expired = true
 		if ready and _native_wave_is_viable(units, objective):
@@ -1712,6 +1805,8 @@ func _manage_native_waves() -> int:
 				for unit in units:
 					unit.remove_meta("ai_wave_rally")
 					unit.remove_meta("ai_wave_deadline")
+					if unit.has_meta("ai_wave_flank"):
+						unit.remove_meta("ai_wave_flank")
 				changed += int(result.get("applied", 0))
 		elif expired:
 			for unit in units:

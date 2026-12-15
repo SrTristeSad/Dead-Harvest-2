@@ -25,7 +25,7 @@ const UNIT_FIELDS := [
 ]
 const TACTICAL_FIELDS := ["holding_position", "patrol_active", "patrol_origin", "patrol_destination", "patrol_returning", "_march_engagement_origin", "_breach_engagement"]
 const UNIT_LINKS := ["target", "_build_spawned", "_repair_target", "_harvest_target", "_harvest_dropoff"]
-const UNIT_META := ["temporary_summon", "temporary_lifetime", "mirage_decoy", "husk_rebirthed", "reanimated_husk", "walking_oak_path_blocker", "ai_withdraw_until", "ai_scout_until", "ai_guard_site", "ai_guard_goal", "ai_evac_until", "ai_wave_objective", "ai_wave_rally", "ai_wave_deadline", "ai_wave_occupation_until", "ai_wave_cohort"]
+const UNIT_META := ["temporary_summon", "temporary_lifetime", "mirage_decoy", "husk_rebirthed", "reanimated_husk", "walking_oak_path_blocker", "ai_withdraw_until", "ai_scout_until", "ai_guard_site", "ai_guard_goal", "ai_evac_until", "ai_wave_objective", "ai_wave_rally", "ai_wave_deadline", "ai_wave_occupation_until", "ai_wave_cohort", "ai_wave_flank"]
 const BUILDING_FIELDS := [
 	"data", "hp", "max_hp", "under_construction", "build_time_left", "current_train_left",
 	"has_rally", "rally_point", "tier", "upgrading_producer", "researching_tech",
@@ -362,6 +362,8 @@ static func validate(snapshot: Dictionary) -> Dictionary:
 					return _failure("Grupo de ofensiva inválido")
 				if row.meta.has("ai_wave_rally") != row.meta.has("ai_wave_deadline") or (row.meta.has("ai_wave_rally") and not row.meta.has("ai_wave_objective")):
 					return _failure("Reagrupamento incompleto")
+				if row.meta.has("ai_wave_flank") and (not row.meta.ai_wave_flank is bool or not row.meta.ai_wave_flank or not row.meta.has("ai_wave_rally") or not row.meta.has("ai_wave_cohort")):
+					return _failure("Manobra de flanco inválida")
 				if row.meta.has("ai_wave_deadline") and (not (row.meta.ai_wave_deadline is float or row.meta.ai_wave_deadline is int) or not is_finite(float(row.meta.ai_wave_deadline))):
 					return _failure("Prazo de reagrupamento inválido")
 				if row.meta.has("ai_wave_occupation_until") and (not row.meta.has("ai_wave_objective") or row.meta.has("ai_wave_rally") or not (row.meta.ai_wave_occupation_until is float or row.meta.ai_wave_occupation_until is int) or not is_finite(float(row.meta.ai_wave_occupation_until))):
