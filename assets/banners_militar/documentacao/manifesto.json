@@ -1,0 +1,254 @@
+{
+  "projeto": "Banners of the Eight",
+  "pacote": "Expansão militar",
+  "versao": 1,
+  "origem": "Spritesheets Gemini fornecidos pelo autor",
+  "formato": "PNG RGBA, alpha binário, 64 cores por construção, sem dithering",
+  "assets": {
+    "quartel": {
+      "nome": "Quartel",
+      "tipo": "construcao_animada_unica",
+      "arquivo": "sprites/construcoes/quartel_animado.png",
+      "quadro_parado": "sprites/construcoes/quartel_parado.png",
+      "tamanho_quadro": [
+        192,
+        192
+      ],
+      "ancora_base": [
+        96,
+        184
+      ],
+      "matriz_original": "matrizes/quartel_original.webp",
+      "matriz_tratada": "matrizes/quartel_tratado.png",
+      "recorte_comum_fonte": [
+        22,
+        10,
+        490,
+        504
+      ],
+      "personagens_incorporados": true
+    },
+    "torre": {
+      "nome": "Torre de defesa",
+      "tipo": "construcao_animada_unica",
+      "arquivo": "sprites/construcoes/torre_animado.png",
+      "quadro_parado": "sprites/construcoes/torre_parado.png",
+      "tamanho_quadro": [
+        192,
+        192
+      ],
+      "ancora_base": [
+        96,
+        184
+      ],
+      "matriz_original": "matrizes/torre_original.webp",
+      "matriz_tratada": "matrizes/torre_tratado.png",
+      "recorte_comum_fonte": [
+        87,
+        27,
+        461,
+        493
+      ],
+      "personagens_incorporados": true
+    },
+    "portao": {
+      "nome": "Portão fortificado",
+      "tipo": "construcao_animada_unica",
+      "arquivo": "sprites/construcoes/portao_animado.png",
+      "quadro_parado": "sprites/construcoes/portao_parado.png",
+      "tamanho_quadro": [
+        192,
+        192
+      ],
+      "ancora_base": [
+        96,
+        184
+      ],
+      "matriz_original": "matrizes/portao_original.webp",
+      "matriz_tratada": "matrizes/portao_tratado.png",
+      "recorte_comum_fonte": [
+        24,
+        44,
+        488,
+        512
+      ],
+      "personagens_incorporados": false,
+      "quadro_aberto": "sprites/construcoes/portao_aberto.png"
+    },
+    "oficina_militar": {
+      "nome": "Oficina militar",
+      "tipo": "construcao_animada_unica",
+      "arquivo": "sprites/construcoes/oficina_militar_animado.png",
+      "quadro_parado": "sprites/construcoes/oficina_militar_parado.png",
+      "tamanho_quadro": [
+        192,
+        192
+      ],
+      "ancora_base": [
+        96,
+        184
+      ],
+      "matriz_original": "matrizes/oficina_militar_original.webp",
+      "matriz_tratada": "matrizes/oficina_militar_tratado.png",
+      "recorte_comum_fonte": [
+        25,
+        24,
+        485,
+        494
+      ],
+      "personagens_incorporados": true
+    }
+  },
+  "atlas": {
+    "quartel": {
+      "arquivo": "sprites/construcoes/quartel_animado.png",
+      "tamanho": [
+        768,
+        576
+      ],
+      "celula": [
+        192,
+        192
+      ],
+      "colunas": 4,
+      "linhas": 3,
+      "quadros": 12,
+      "fps_padrao": 8,
+      "ordem": "linha a linha, esquerda para direita",
+      "ancora": [
+        96,
+        184
+      ],
+      "animacoes": {
+        "treino": {
+          "inicio": 0,
+          "fim": 11,
+          "loop": true,
+          "fps": 8
+        },
+        "parado": {
+          "inicio": 0,
+          "fim": 0,
+          "loop": false
+        }
+      },
+      "nota": "Quadro 0 estático fora de atividade. Personagens decorativos incorporados, não são unidades independentes."
+    },
+    "torre": {
+      "arquivo": "sprites/construcoes/torre_animado.png",
+      "tamanho": [
+        768,
+        576
+      ],
+      "celula": [
+        192,
+        192
+      ],
+      "colunas": 4,
+      "linhas": 3,
+      "quadros": 12,
+      "fps_padrao": 8,
+      "ordem": "linha a linha, esquerda para direita",
+      "ancora": [
+        96,
+        184
+      ],
+      "animacoes": {
+        "vigilancia": {
+          "inicio": 0,
+          "fim": 3,
+          "loop": true,
+          "fps": 5
+        },
+        "ataque": {
+          "inicio": 4,
+          "fim": 11,
+          "loop": false,
+          "fps": 8,
+          "quadro_disparo_atlas_sugerido": 9
+        }
+      },
+      "nota": "Ataque desenhado para a esquerda; projétil e direção de combate devem ser controlados pelo jogo. O índice de disparo sugerido precisa de validação visual no runtime."
+    },
+    "portao": {
+      "arquivo": "sprites/construcoes/portao_animado.png",
+      "tamanho": [
+        768,
+        384
+      ],
+      "celula": [
+        192,
+        192
+      ],
+      "colunas": 4,
+      "linhas": 2,
+      "quadros": 8,
+      "fps_padrao": 8,
+      "ordem": "linha a linha, esquerda para direita",
+      "ancora": [
+        96,
+        184
+      ],
+      "animacoes": {
+        "fechado": {
+          "inicio": 0,
+          "fim": 0,
+          "loop": false
+        },
+        "abrir": {
+          "inicio": 0,
+          "fim": 7,
+          "loop": false,
+          "fps": 8
+        },
+        "fechar": {
+          "inicio": 7,
+          "fim": 0,
+          "loop": false,
+          "fps": 8
+        },
+        "aberto": {
+          "inicio": 7,
+          "fim": 7,
+          "loop": false
+        }
+      },
+      "nota": "A passagem é visual; colisão e navegação são controladas pelo jogo. A arte inclui piso de pedra até a borda inferior da matriz."
+    },
+    "oficina_militar": {
+      "arquivo": "sprites/construcoes/oficina_militar_animado.png",
+      "tamanho": [
+        768,
+        576
+      ],
+      "celula": [
+        192,
+        192
+      ],
+      "colunas": 4,
+      "linhas": 3,
+      "quadros": 12,
+      "fps_padrao": 8,
+      "ordem": "linha a linha, esquerda para direita",
+      "ancora": [
+        96,
+        184
+      ],
+      "animacoes": {
+        "producao": {
+          "inicio": 0,
+          "fim": 11,
+          "loop": true,
+          "fps": 8
+        },
+        "parado": {
+          "inicio": 0,
+          "fim": 0,
+          "loop": false
+        }
+      },
+      "nota": "Quadro 0 estático fora de atividade. Personagens decorativos incorporados, não são unidades independentes."
+    }
+  },
+  "integracao": "integracao_godot/construcao_militar_animada.gd"
+}

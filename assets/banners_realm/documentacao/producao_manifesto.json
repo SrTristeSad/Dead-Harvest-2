@@ -1,0 +1,205 @@
+{
+  "projeto": "Banners of the Eight",
+  "pacote": "Expansao de producao v1",
+  "formato": "PNG RGBA, alpha binario, 64 cores por conjunto, sem dithering",
+  "origem": "Spritesheets Gemini fornecidos pelo autor",
+  "assets": {
+    "moinho": {
+      "nome": "Moinho de vento",
+      "tipo": "construcao_animada_unica",
+      "arquivo": "sprites/construcoes/moinho_animado.png",
+      "quadro_parado": "sprites/construcoes/moinho_parado.png",
+      "tamanho_quadro": [
+        192,
+        192
+      ],
+      "ancora_base": [
+        96,
+        184
+      ],
+      "matriz_original": "matrizes/moinho_original.webp",
+      "matriz_tratada": "matrizes/moinho_tratado.png",
+      "recorte_comum_fonte": [
+        47,
+        36,
+        464,
+        504
+      ],
+      "trabalhador_incorporado": true,
+      "entidade_trabalhador_independente": false
+    },
+    "fundicao_ferro": {
+      "nome": "Fundição de ferro",
+      "tipo": "construcao_animada_unica",
+      "arquivo": "sprites/construcoes/fundicao_ferro_animado.png",
+      "quadro_parado": "sprites/construcoes/fundicao_ferro_parado.png",
+      "tamanho_quadro": [
+        192,
+        192
+      ],
+      "ancora_base": [
+        96,
+        184
+      ],
+      "matriz_original": "matrizes/fundicao_ferro_original.webp",
+      "matriz_tratada": "matrizes/fundicao_ferro_tratado.png",
+      "recorte_comum_fonte": [
+        19,
+        30,
+        483,
+        486
+      ],
+      "trabalhador_incorporado": true,
+      "entidade_trabalhador_independente": false
+    },
+    "mina_ferro": {
+      "nome": "Mina de ferro",
+      "tipo": "construcao_animada_unica",
+      "arquivo": "sprites/construcoes/mina_ferro_animado.png",
+      "quadro_parado": "sprites/construcoes/mina_ferro_parado.png",
+      "tamanho_quadro": [
+        192,
+        192
+      ],
+      "ancora_base": [
+        96,
+        184
+      ],
+      "matriz_original": "matrizes/mina_ferro_original.webp",
+      "matriz_tratada": "matrizes/mina_ferro_tratado.png",
+      "recorte_comum_fonte": [
+        16,
+        54,
+        497,
+        481
+      ],
+      "trabalhador_incorporado": true,
+      "entidade_trabalhador_independente": false
+    },
+    "serraria": {
+      "nome": "Serraria",
+      "tipo": "construcao_animada_unica",
+      "arquivo": "sprites/construcoes/serraria_animado.png",
+      "quadro_parado": "sprites/construcoes/serraria_parado.png",
+      "tamanho_quadro": [
+        192,
+        192
+      ],
+      "ancora_base": [
+        96,
+        184
+      ],
+      "matriz_original": "matrizes/serraria_original.webp",
+      "matriz_tratada": "matrizes/serraria_tratado.png",
+      "recorte_comum_fonte": [
+        16,
+        37,
+        483,
+        485
+      ],
+      "trabalhador_incorporado": true,
+      "entidade_trabalhador_independente": false
+    }
+  },
+  "atlas": {
+    "moinho": {
+      "arquivo": "sprites/construcoes/moinho_animado.png",
+      "tamanho": [
+        768,
+        576
+      ],
+      "celula": [
+        192,
+        192
+      ],
+      "colunas": 4,
+      "linhas": 3,
+      "quadros": 12,
+      "fps": 8,
+      "duracao_s": 1.5,
+      "loop": true,
+      "ordem": "linha a linha, esquerda para direita",
+      "ancora": [
+        96,
+        184
+      ],
+      "quadro_parado": 0,
+      "nota": "Animar somente durante producao; quadro 0 estatico fora de producao. Nao e uma arte ociosa distinta.",
+      "correcao": "Quadro 10 (indice zero) recuperado de pose equivalente; marca vermelha reposicionada com pixels originais."
+    },
+    "fundicao_ferro": {
+      "arquivo": "sprites/construcoes/fundicao_ferro_animado.png",
+      "tamanho": [
+        768,
+        384
+      ],
+      "celula": [
+        192,
+        192
+      ],
+      "colunas": 4,
+      "linhas": 2,
+      "quadros": 8,
+      "fps": 8,
+      "duracao_s": 1.0,
+      "loop": true,
+      "ordem": "linha a linha, esquerda para direita",
+      "ancora": [
+        96,
+        184
+      ],
+      "quadro_parado": 0,
+      "nota": "Animar somente durante producao; quadro 0 estatico fora de producao. Nao e uma arte ociosa distinta."
+    },
+    "mina_ferro": {
+      "arquivo": "sprites/construcoes/mina_ferro_animado.png",
+      "tamanho": [
+        768,
+        384
+      ],
+      "celula": [
+        192,
+        192
+      ],
+      "colunas": 4,
+      "linhas": 2,
+      "quadros": 8,
+      "fps": 8,
+      "duracao_s": 1.0,
+      "loop": true,
+      "ordem": "linha a linha, esquerda para direita",
+      "ancora": [
+        96,
+        184
+      ],
+      "quadro_parado": 0,
+      "nota": "Animar somente durante producao; quadro 0 estatico fora de producao. Nao e uma arte ociosa distinta."
+    },
+    "serraria": {
+      "arquivo": "sprites/construcoes/serraria_animado.png",
+      "tamanho": [
+        768,
+        384
+      ],
+      "celula": [
+        192,
+        192
+      ],
+      "colunas": 4,
+      "linhas": 2,
+      "quadros": 8,
+      "fps": 8,
+      "duracao_s": 1.0,
+      "loop": true,
+      "ordem": "linha a linha, esquerda para direita",
+      "ancora": [
+        96,
+        184
+      ],
+      "quadro_parado": 0,
+      "nota": "Animar somente durante producao; quadro 0 estatico fora de producao. Nao e uma arte ociosa distinta."
+    }
+  },
+  "versao": 1,
+  "integracao": "integracao_godot/construcao_produtiva_animada.gd"
+}

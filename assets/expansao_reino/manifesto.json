@@ -1,0 +1,926 @@
+{
+  "format": "RGBA PNG; nearest",
+  "buildings": {
+    "padaria": {
+      "atlas": "sprites/construcoes/padaria_animado.png",
+      "frame_size": [
+        192,
+        192
+      ],
+      "columns": 4,
+      "frames": 12,
+      "fps": 8,
+      "loop": true,
+      "anchor": [
+        96,
+        184
+      ],
+      "category": "main",
+      "source": "a_clean_high_detail_pixel_art_spritesheet_tiny_s.png",
+      "registration_px": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ]
+      ],
+      "godot_sprite_frames": "integracao_godot/padaria.tres"
+    },
+    "acougue": {
+      "atlas": "sprites/construcoes/acougue_animado.png",
+      "frame_size": [
+        192,
+        192
+      ],
+      "columns": 4,
+      "frames": 12,
+      "fps": 8,
+      "loop": true,
+      "anchor": [
+        96,
+        184
+      ],
+      "category": "main",
+      "source": "a_detailed_clean_high_resolution_pixel_art_sprit.png",
+      "registration_px": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          -1
+        ]
+      ],
+      "godot_sprite_frames": "integracao_godot/acougue.tres"
+    },
+    "celeiro": {
+      "atlas": "sprites/construcoes/celeiro_animado.png",
+      "frame_size": [
+        192,
+        192
+      ],
+      "columns": 4,
+      "frames": 12,
+      "fps": 8,
+      "loop": true,
+      "anchor": [
+        96,
+        184
+      ],
+      "category": "main",
+      "source": "a_clean_high_detail_pixel_art_spritesheet_on_a_tr.png",
+      "registration_px": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ]
+      ],
+      "godot_sprite_frames": "integracao_godot/celeiro.tres"
+    },
+    "armazem": {
+      "atlas": "sprites/construcoes/armazem_animado.png",
+      "frame_size": [
+        192,
+        192
+      ],
+      "columns": 4,
+      "frames": 12,
+      "fps": 8,
+      "loop": true,
+      "anchor": [
+        96,
+        184
+      ],
+      "category": "main",
+      "source": "a_clean_spritesheet_image_in_a_pixel_art_4_column.png",
+      "registration_px": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ]
+      ],
+      "godot_sprite_frames": "integracao_godot/armazem.tres"
+    },
+    "pedreira": {
+      "atlas": "sprites/construcoes/pedreira_animado.png",
+      "frame_size": [
+        192,
+        192
+      ],
+      "columns": 4,
+      "frames": 12,
+      "fps": 8,
+      "loop": true,
+      "anchor": [
+        96,
+        184
+      ],
+      "category": "main",
+      "source": "a_clean_sprite_sheet_image_a_4_columns_3_rows_g.png",
+      "registration_px": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          1
+        ],
+        [
+          0,
+          1
+        ],
+        [
+          0,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "godot_sprite_frames": "integracao_godot/pedreira.tres"
+    },
+    "forja": {
+      "atlas": "sprites/construcoes/forja_animado.png",
+      "frame_size": [
+        192,
+        192
+      ],
+      "columns": 4,
+      "frames": 12,
+      "fps": 8,
+      "loop": true,
+      "anchor": [
+        96,
+        184
+      ],
+      "category": "main",
+      "source": "a_clean_transparent_background_spritesheet_no_ex.png",
+      "registration_px": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ]
+      ],
+      "godot_sprite_frames": "integracao_godot/forja.tres"
+    },
+    "portao_alternativo": {
+      "atlas": "sprites/construcoes/portao_alternativo_animado.png",
+      "frame_size": [
+        192,
+        192
+      ],
+      "columns": 4,
+      "frames": 12,
+      "fps": 8,
+      "loop": false,
+      "anchor": [
+        96,
+        184
+      ],
+      "category": "alternative",
+      "source": "a_clean_pixel_art_spritesheet_on_a_transparent_bac.png",
+      "registration_px": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          -1
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ]
+      ],
+      "states": {
+        "closed": 0,
+        "open": 11,
+        "opening": [
+          0,
+          11
+        ],
+        "closing": [
+          11,
+          0
+        ]
+      },
+      "godot_sprite_frames": "integracao_godot/portao_alternativo.tres"
+    },
+    "portao": {
+      "atlas": "sprites/construcoes/portao_animado.png",
+      "frame_size": [
+        192,
+        192
+      ],
+      "columns": 4,
+      "frames": 8,
+      "fps": 8,
+      "loop": false,
+      "anchor": [
+        96,
+        184
+      ],
+      "source": "Banners_of_the_Eight_Militar.zip (preservado)",
+      "states": {
+        "closed": 0,
+        "open": 7,
+        "opening": [
+          0,
+          7
+        ],
+        "closing": [
+          7,
+          0
+        ]
+      },
+      "godot_sprite_frames": "integracao_godot/portao.tres"
+    }
+  },
+  "walls": {
+    "reta_01": {
+      "path": "sprites/muralhas/reta_01.png",
+      "size": [
+        96,
+        96
+      ],
+      "anchor": [
+        48,
+        88
+      ]
+    },
+    "reta_02": {
+      "path": "sprites/muralhas/reta_02.png",
+      "size": [
+        96,
+        96
+      ],
+      "anchor": [
+        48,
+        88
+      ]
+    },
+    "canto_interno": {
+      "path": "sprites/muralhas/canto_interno.png",
+      "size": [
+        96,
+        96
+      ],
+      "anchor": [
+        48,
+        88
+      ]
+    },
+    "conexao_t_01": {
+      "path": "sprites/muralhas/conexao_t_01.png",
+      "size": [
+        96,
+        96
+      ],
+      "anchor": [
+        48,
+        88
+      ]
+    },
+    "conexao_t_02": {
+      "path": "sprites/muralhas/conexao_t_02.png",
+      "size": [
+        96,
+        96
+      ],
+      "anchor": [
+        48,
+        88
+      ]
+    },
+    "cruzamento": {
+      "path": "sprites/muralhas/cruzamento.png",
+      "size": [
+        96,
+        96
+      ],
+      "anchor": [
+        48,
+        88
+      ]
+    },
+    "canto_01": {
+      "path": "sprites/muralhas/canto_01.png",
+      "size": [
+        96,
+        96
+      ],
+      "anchor": [
+        48,
+        88
+      ]
+    },
+    "vertical": {
+      "path": "sprites/muralhas/vertical.png",
+      "size": [
+        96,
+        96
+      ],
+      "anchor": [
+        48,
+        88
+      ]
+    },
+    "canto_02": {
+      "path": "sprites/muralhas/canto_02.png",
+      "size": [
+        96,
+        96
+      ],
+      "anchor": [
+        48,
+        88
+      ]
+    },
+    "torre_conexao": {
+      "path": "sprites/muralhas/torre_conexao.png",
+      "size": [
+        96,
+        96
+      ],
+      "anchor": [
+        48,
+        88
+      ]
+    },
+    "reta_03": {
+      "path": "sprites/muralhas/reta_03.png",
+      "size": [
+        96,
+        96
+      ],
+      "anchor": [
+        48,
+        88
+      ]
+    },
+    "danificada_01": {
+      "path": "sprites/muralhas/danificada_01.png",
+      "size": [
+        96,
+        96
+      ],
+      "anchor": [
+        48,
+        88
+      ]
+    },
+    "danificada_02": {
+      "path": "sprites/muralhas/danificada_02.png",
+      "size": [
+        96,
+        96
+      ],
+      "anchor": [
+        48,
+        88
+      ]
+    },
+    "destruida": {
+      "path": "sprites/muralhas/destruida.png",
+      "size": [
+        96,
+        96
+      ],
+      "anchor": [
+        48,
+        88
+      ]
+    }
+  },
+  "houses": {
+    "casa_palha_pequena": {
+      "path": "sprites/moradias/casa_palha_pequena.png",
+      "size": [
+        192,
+        192
+      ],
+      "anchor": [
+        96,
+        184
+      ]
+    },
+    "casa_palha_grande": {
+      "path": "sprites/moradias/casa_palha_grande.png",
+      "size": [
+        192,
+        192
+      ],
+      "anchor": [
+        96,
+        184
+      ]
+    },
+    "casa_azul_grande": {
+      "path": "sprites/moradias/casa_azul_grande.png",
+      "size": [
+        192,
+        192
+      ],
+      "anchor": [
+        96,
+        184
+      ]
+    },
+    "casa_vermelha": {
+      "path": "sprites/moradias/casa_vermelha.png",
+      "size": [
+        192,
+        192
+      ],
+      "anchor": [
+        96,
+        184
+      ]
+    },
+    "casa_azul_media": {
+      "path": "sprites/moradias/casa_azul_media.png",
+      "size": [
+        192,
+        192
+      ],
+      "anchor": [
+        96,
+        184
+      ]
+    },
+    "casa_azul_alta": {
+      "path": "sprites/moradias/casa_azul_alta.png",
+      "size": [
+        192,
+        192
+      ],
+      "anchor": [
+        96,
+        184
+      ]
+    }
+  },
+  "workers": {
+    "lenhador": {
+      "atlas": "sprites/trabalhadores/lenhador.png",
+      "frame_size": [
+        192,
+        192
+      ],
+      "columns": 4,
+      "frames": 8,
+      "anchor": [
+        96,
+        136
+      ],
+      "sequences": {
+        "poses": [
+          0,
+          3
+        ],
+        "work_or_carry": [
+          4,
+          7
+        ]
+      },
+      "fps_suggested": 5,
+      "source": "prancha de poses; nao e ciclo locomotor completo",
+      "godot_sprite_frames": "integracao_godot/lenhador.tres"
+    },
+    "minerador": {
+      "atlas": "sprites/trabalhadores/minerador.png",
+      "frame_size": [
+        192,
+        192
+      ],
+      "columns": 4,
+      "frames": 8,
+      "anchor": [
+        96,
+        136
+      ],
+      "sequences": {
+        "poses": [
+          0,
+          3
+        ],
+        "work_or_carry": [
+          4,
+          7
+        ]
+      },
+      "fps_suggested": 5,
+      "source": "prancha de poses; nao e ciclo locomotor completo",
+      "godot_sprite_frames": "integracao_godot/minerador.tres"
+    },
+    "pedreiro": {
+      "atlas": "sprites/trabalhadores/pedreiro.png",
+      "frame_size": [
+        192,
+        192
+      ],
+      "columns": 4,
+      "frames": 8,
+      "anchor": [
+        96,
+        136
+      ],
+      "sequences": {
+        "poses": [
+          0,
+          3
+        ],
+        "work_or_carry": [
+          4,
+          7
+        ]
+      },
+      "fps_suggested": 5,
+      "source": "prancha de poses; nao e ciclo locomotor completo",
+      "godot_sprite_frames": "integracao_godot/pedreiro.tres"
+    },
+    "ferreiro": {
+      "atlas": "sprites/trabalhadores/ferreiro.png",
+      "frame_size": [
+        192,
+        192
+      ],
+      "columns": 4,
+      "frames": 8,
+      "anchor": [
+        96,
+        136
+      ],
+      "sequences": {
+        "poses": [
+          0,
+          3
+        ],
+        "work_or_carry": [
+          4,
+          7
+        ]
+      },
+      "fps_suggested": 5,
+      "source": "prancha de poses; nao e ciclo locomotor completo",
+      "godot_sprite_frames": "integracao_godot/ferreiro.tres"
+    },
+    "agricultor": {
+      "atlas": "sprites/trabalhadores/agricultor.png",
+      "frame_size": [
+        192,
+        192
+      ],
+      "columns": 4,
+      "frames": 8,
+      "anchor": [
+        96,
+        136
+      ],
+      "sequences": {
+        "poses": [
+          0,
+          3
+        ],
+        "work_or_carry": [
+          4,
+          7
+        ]
+      },
+      "fps_suggested": 5,
+      "source": "prancha de poses; nao e ciclo locomotor completo",
+      "godot_sprite_frames": "integracao_godot/agricultor.tres"
+    },
+    "carregador": {
+      "atlas": "sprites/trabalhadores/carregador.png",
+      "frame_size": [
+        192,
+        192
+      ],
+      "columns": 4,
+      "frames": 8,
+      "anchor": [
+        96,
+        136
+      ],
+      "sequences": {
+        "poses": [
+          0,
+          3
+        ],
+        "work_or_carry": [
+          4,
+          7
+        ]
+      },
+      "fps_suggested": 5,
+      "source": "prancha de poses; nao e ciclo locomotor completo",
+      "godot_sprite_frames": "integracao_godot/carregador.tres"
+    },
+    "construtor": {
+      "atlas": "sprites/trabalhadores/construtor.png",
+      "frame_size": [
+        192,
+        192
+      ],
+      "columns": 2,
+      "frames": 2,
+      "anchor": [
+        96,
+        136
+      ],
+      "sequences": {
+        "work": [
+          0,
+          1
+        ]
+      },
+      "fps_suggested": 4,
+      "source": "prancha de duas poses",
+      "godot_sprite_frames": "integracao_godot/construtor.tres"
+    }
+  }
+}

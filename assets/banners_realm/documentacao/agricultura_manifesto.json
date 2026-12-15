@@ -1,0 +1,167 @@
+{
+  "projeto": "Banners of the Eight",
+  "origem": "4 imagens Gemini fornecidas pelo autor; novos quadros bovinos gerados por IA e tratados para o jogo",
+  "formato": "PNG RGBA, alpha binario, paleta reduzida sem dithering",
+  "unidades": "pixels",
+  "assets": {
+    "fazenda": {
+      "arquivo": "sprites/construcoes/fazenda.png",
+      "tamanho": [
+        192,
+        192
+      ],
+      "ancora_base": [
+        96,
+        184
+      ],
+      "regiao_visivel": [
+        8,
+        27,
+        184,
+        184
+      ],
+      "matriz": "matrizes/construcoes/fazenda.png"
+    },
+    "trigo_00_terra": {
+      "arquivo": "sprites/plantacoes/trigo_00_terra.png",
+      "tamanho": [
+        64,
+        64
+      ],
+      "ancora_base": [
+        32,
+        62
+      ],
+      "regiao_visivel": [
+        2,
+        9,
+        62,
+        62
+      ],
+      "estagio": 0
+    },
+    "trigo_01_brotos": {
+      "arquivo": "sprites/plantacoes/trigo_01_brotos.png",
+      "tamanho": [
+        64,
+        64
+      ],
+      "ancora_base": [
+        32,
+        62
+      ],
+      "regiao_visivel": [
+        2,
+        9,
+        62,
+        62
+      ],
+      "estagio": 1
+    },
+    "trigo_02_verde": {
+      "arquivo": "sprites/plantacoes/trigo_02_verde.png",
+      "tamanho": [
+        64,
+        64
+      ],
+      "ancora_base": [
+        32,
+        62
+      ],
+      "regiao_visivel": [
+        2,
+        5,
+        62,
+        62
+      ],
+      "estagio": 2
+    },
+    "trigo_03_maduro": {
+      "arquivo": "sprites/plantacoes/trigo_03_maduro.png",
+      "tamanho": [
+        64,
+        64
+      ],
+      "ancora_base": [
+        32,
+        62
+      ],
+      "regiao_visivel": [
+        2,
+        3,
+        62,
+        62
+      ],
+      "estagio": 3
+    },
+    "curral": {
+      "arquivo": "sprites/construcoes/curral_animado.png",
+      "tipo": "construcao_animada_unica",
+      "tamanho_quadro": [
+        192,
+        192
+      ],
+      "ancora_base": [
+        96,
+        184
+      ],
+      "vacas_visuais": 2,
+      "cerca_frontal": true,
+      "entidades_animais_independentes": false,
+      "nota": "Cada quadro inclui o curral fechado, a cerca frontal com portao e as duas vacas animadas atras da cerca. Nao instanciar animais nem adicionar outra textura de curral.",
+      "portao_fechado": true
+    }
+  },
+  "atlas": {
+    "trigo": {
+      "arquivo": "sprites/plantacoes/trigo_estagios.png",
+      "tamanho": [
+        256,
+        64
+      ],
+      "celula": [
+        64,
+        64
+      ],
+      "colunas": 4,
+      "linhas": 1,
+      "ordem": [
+        "trigo_00_terra",
+        "trigo_01_brotos",
+        "trigo_02_verde",
+        "trigo_03_maduro"
+      ],
+      "tipo": "estagios de crescimento, nao animacao em loop"
+    },
+    "curral_animado": {
+      "arquivo": "sprites/construcoes/curral_animado.png",
+      "tamanho": [
+        1920,
+        1536
+      ],
+      "celula": [
+        192,
+        192
+      ],
+      "colunas": 10,
+      "linhas": 8,
+      "quadros": 80,
+      "fps": 8,
+      "loop": true,
+      "duracao_s": 10,
+      "ancora": [
+        96,
+        184
+      ],
+      "ordem": "linha a linha",
+      "nota": "Curral fechado com cerca frontal original e duas vacas incorporadas em fases diferentes de caminhada e alimentacao. A animacao nao gera entidades nem recursos.",
+      "vacas_visuais": 2
+    }
+  },
+  "coordenadas": {
+    "regiao_visivel": "[esquerda, topo, direita, base], direita/base exclusivos (Pillow bbox)",
+    "ancora_base": "[x,y] no canvas, origem superior esquerda",
+    "observacao": "Dimensoes e ancoras propostas para integracao, nao equivalem ao footprint de colisao do jogo."
+  },
+  "versao": 4
+}

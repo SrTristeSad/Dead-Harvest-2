@@ -1,0 +1,530 @@
+{
+  "title": "Banners of the Eight - Tropas",
+  "cell": [
+    192,
+    192
+  ],
+  "anchor": [
+    96,
+    136
+  ],
+  "orientation": "right / three-quarter",
+  "filter": "nearest",
+  "palette_max_colors_per_unit": 96,
+  "alpha": "binary 0 or 255",
+  "source_frames": 98,
+  "units": {
+    "axe_warrior": {
+      "label": "Guerreiro com machado",
+      "animations": {
+        "walk": {
+          "file": "axe_warrior/walk.png",
+          "count": 6,
+          "fps": 9,
+          "loop": true,
+          "source": "Gemini_Generated_Image_vsoon3vsoon3vsoo (2).webp",
+          "source_size": [
+            2048,
+            342
+          ],
+          "source_cuts": [
+            0,
+            341,
+            683,
+            1024,
+            1365,
+            1707,
+            2048
+          ],
+          "source_anchor_in_nominal_cell": [
+            182,
+            326
+          ],
+          "scale": 0.28125,
+          "removed_small_components_pixels": 2
+        },
+        "attack": {
+          "file": "axe_warrior/attack.png",
+          "count": 8,
+          "fps": 10,
+          "loop": false,
+          "source": "Gemini_Generated_Image_vsoon3vsoon3vsoo (3).webp",
+          "source_size": [
+            2048,
+            256
+          ],
+          "source_cuts": [
+            0,
+            256,
+            512,
+            768,
+            1024,
+            1285,
+            1536,
+            1792,
+            2048
+          ],
+          "source_anchor_in_nominal_cell": [
+            136,
+            243
+          ],
+          "scale": 0.375,
+          "removed_small_components_pixels": 68
+        },
+        "death": {
+          "file": "axe_warrior/death.png",
+          "count": 8,
+          "fps": 8,
+          "loop": false,
+          "source": "Gemini_Generated_Image_vsoon3vsoon3vsoo (4)(1).webp",
+          "source_size": [
+            2048,
+            256
+          ],
+          "source_cuts": [
+            0,
+            256,
+            512,
+            768,
+            1024,
+            1280,
+            1536,
+            1792,
+            2048
+          ],
+          "source_anchor_in_nominal_cell": [
+            132,
+            245
+          ],
+          "scale": 0.375,
+          "removed_small_components_pixels": 37
+        }
+      },
+      "derived_animations": {
+        "idle": {
+          "file": "axe_warrior/idle.png",
+          "count": 1,
+          "fps": 1,
+          "loop": true,
+          "derived_from": "walk[0]"
+        }
+      },
+      "missing": [
+        "hurt"
+      ],
+      "missing_directions": [
+        "front",
+        "back",
+        "diagonal"
+      ],
+      "sprite_frames": "axe_warrior/sprite_frames.tres"
+    },
+    "elite_templar": {
+      "label": "Templário de elite",
+      "animations": {
+        "walk": {
+          "file": "elite_templar/walk.png",
+          "count": 6,
+          "fps": 9,
+          "loop": true,
+          "source": "Gemini_Generated_Image_nuwh1onuwh1onuwh (2).webp",
+          "source_size": [
+            2048,
+            342
+          ],
+          "source_cuts": [
+            0,
+            341,
+            683,
+            1024,
+            1365,
+            1707,
+            2048
+          ],
+          "source_anchor_in_nominal_cell": [
+            168,
+            328
+          ],
+          "scale": 0.28125,
+          "removed_small_components_pixels": 1
+        },
+        "attack": {
+          "file": "elite_templar/attack.png",
+          "count": 8,
+          "fps": 10,
+          "loop": false,
+          "source": "Gemini_Generated_Image_nuwh1onuwh1onuwh (3).webp",
+          "source_size": [
+            2048,
+            256
+          ],
+          "source_cuts": [
+            0,
+            256,
+            512,
+            768,
+            1024,
+            1280,
+            1536,
+            1792,
+            2048
+          ],
+          "source_anchor_in_nominal_cell": [
+            126,
+            244
+          ],
+          "scale": 0.375,
+          "removed_small_components_pixels": 99
+        },
+        "block": {
+          "file": "elite_templar/block.png",
+          "count": 6,
+          "fps": 8,
+          "loop": false,
+          "source": "Gemini_Generated_Image_nuwh1onuwh1onuwh (4).webp",
+          "source_size": [
+            2048,
+            342
+          ],
+          "source_cuts": [
+            0,
+            341,
+            683,
+            1024,
+            1365,
+            1707,
+            2048
+          ],
+          "source_anchor_in_nominal_cell": [
+            168,
+            329
+          ],
+          "scale": 0.28125,
+          "removed_small_components_pixels": 1
+        }
+      },
+      "derived_animations": {
+        "idle": {
+          "file": "elite_templar/idle.png",
+          "count": 1,
+          "fps": 1,
+          "loop": true,
+          "derived_from": "walk[0]"
+        }
+      },
+      "missing": [
+        "death",
+        "hurt"
+      ],
+      "missing_directions": [
+        "front",
+        "back",
+        "diagonal"
+      ],
+      "sprite_frames": "elite_templar/sprite_frames.tres"
+    },
+    "monk": {
+      "label": "Monge",
+      "animations": {
+        "walk": {
+          "file": "monk/walk.png",
+          "count": 6,
+          "fps": 9,
+          "loop": true,
+          "source": "Gemini_Generated_Image_bmmrfpbmmrfpbmmr (3).webp",
+          "source_size": [
+            2048,
+            877
+          ],
+          "source_cuts": [
+            0,
+            341,
+            683,
+            1024,
+            1365,
+            1707,
+            2048
+          ],
+          "source_anchor_in_nominal_cell": [
+            165,
+            580
+          ],
+          "scale": 0.28125,
+          "removed_small_components_pixels": 1
+        },
+        "heal": {
+          "file": "monk/heal.png",
+          "count": 6,
+          "fps": 8,
+          "loop": false,
+          "source": "Gemini_Generated_Image_bmmrfpbmmrfpbmmr (4).webp",
+          "source_size": [
+            2048,
+            877
+          ],
+          "source_cuts": [
+            0,
+            341,
+            683,
+            1024,
+            1365,
+            1707,
+            2048
+          ],
+          "source_anchor_in_nominal_cell": [
+            165,
+            580
+          ],
+          "scale": 0.28125,
+          "removed_small_components_pixels": 0
+        },
+        "hurt": {
+          "file": "monk/hurt.png",
+          "count": 4,
+          "fps": 8,
+          "loop": false,
+          "source": "Gemini_Generated_Image_bmmrfpbmmrfpbmmr (5).webp",
+          "source_size": [
+            2048,
+            877
+          ],
+          "source_cuts": [
+            0,
+            512,
+            1024,
+            1536,
+            2048
+          ],
+          "source_anchor_in_nominal_cell": [
+            235,
+            580
+          ],
+          "scale": 0.28125,
+          "removed_small_components_pixels": 0
+        }
+      },
+      "derived_animations": {
+        "idle": {
+          "file": "monk/idle.png",
+          "count": 1,
+          "fps": 1,
+          "loop": true,
+          "derived_from": "walk[0]"
+        },
+        "attack": {
+          "alias_of": "heal",
+          "note": "Visual alias only; does not implement healing logic."
+        }
+      },
+      "missing": [
+        "death"
+      ],
+      "missing_directions": [
+        "front",
+        "back",
+        "diagonal"
+      ],
+      "sprite_frames": "monk/sprite_frames.tres"
+    },
+    "spearman": {
+      "label": "Lanceiro",
+      "animations": {
+        "walk": {
+          "file": "spearman/walk.png",
+          "count": 6,
+          "fps": 9,
+          "loop": true,
+          "source": "Gemini_Generated_Image_jbpo8tjbpo8tjbpo (2).webp",
+          "source_size": [
+            2048,
+            342
+          ],
+          "source_cuts": [
+            0,
+            341,
+            683,
+            1024,
+            1365,
+            1707,
+            2048
+          ],
+          "source_anchor_in_nominal_cell": [
+            164,
+            325
+          ],
+          "scale": 0.28125,
+          "removed_small_components_pixels": 0
+        },
+        "attack": {
+          "file": "spearman/attack.png",
+          "count": 8,
+          "fps": 10,
+          "loop": false,
+          "source": "Gemini_Generated_Image_jbpo8tjbpo8tjbpo (3).webp",
+          "source_size": [
+            2048,
+            256
+          ],
+          "source_cuts": [
+            0,
+            256,
+            512,
+            768,
+            1024,
+            1280,
+            1537,
+            1792,
+            2048
+          ],
+          "source_anchor_in_nominal_cell": [
+            123,
+            242
+          ],
+          "scale": 0.375,
+          "removed_small_components_pixels": 0
+        },
+        "idle": {
+          "file": "spearman/idle.png",
+          "count": 6,
+          "fps": 5,
+          "loop": true,
+          "source": "Gemini_Generated_Image_jbpo8tjbpo8tjbpo (4).webp",
+          "source_size": [
+            2048,
+            342
+          ],
+          "source_cuts": [
+            0,
+            341,
+            685,
+            1027,
+            1371,
+            1710,
+            2048
+          ],
+          "source_anchor_in_nominal_cell": [
+            164,
+            324
+          ],
+          "scale": 0.28125,
+          "removed_small_components_pixels": 0
+        }
+      },
+      "derived_animations": {},
+      "missing": [
+        "death",
+        "hurt"
+      ],
+      "missing_directions": [
+        "front",
+        "back",
+        "diagonal"
+      ],
+      "sprite_frames": "spearman/sprite_frames.tres"
+    },
+    "mounted_lancer": {
+      "label": "Cavaleiro montado",
+      "animations": {
+        "attack": {
+          "file": "mounted_lancer/attack.png",
+          "count": 8,
+          "fps": 10,
+          "loop": false,
+          "source": "Gemini_Generated_Image_g1i0ghg1i0ghg1i0 (5).webp",
+          "source_size": [
+            2048,
+            256
+          ],
+          "source_cuts": [
+            0,
+            256,
+            512,
+            768,
+            1024,
+            1280,
+            1536,
+            1792,
+            2048
+          ],
+          "source_anchor_in_nominal_cell": [
+            125,
+            242
+          ],
+          "scale": 0.5,
+          "removed_small_components_pixels": 58
+        },
+        "run": {
+          "file": "mounted_lancer/run.png",
+          "count": 6,
+          "fps": 12,
+          "loop": true,
+          "source": "Gemini_Generated_Image_g1i0ghg1i0ghg1i0 (4).webp",
+          "source_size": [
+            2048,
+            342
+          ],
+          "source_cuts": [
+            0,
+            341,
+            683,
+            1024,
+            1365,
+            1707,
+            2048
+          ],
+          "source_anchor_in_nominal_cell": [
+            167,
+            324
+          ],
+          "scale": 0.375,
+          "removed_small_components_pixels": 0
+        },
+        "walk": {
+          "file": "mounted_lancer/walk.png",
+          "count": 6,
+          "fps": 8,
+          "loop": true,
+          "source": "Gemini_Generated_Image_g1i0ghg1i0ghg1i0 (3)(1).webp",
+          "source_size": [
+            2048,
+            342
+          ],
+          "source_cuts": [
+            0,
+            341,
+            683,
+            1024,
+            1365,
+            1707,
+            2048
+          ],
+          "source_anchor_in_nominal_cell": [
+            167,
+            324
+          ],
+          "scale": 0.375,
+          "removed_small_components_pixels": 0
+        }
+      },
+      "derived_animations": {
+        "idle": {
+          "file": "mounted_lancer/idle.png",
+          "count": 1,
+          "fps": 1,
+          "loop": true,
+          "derived_from": "walk[0]"
+        }
+      },
+      "missing": [
+        "death",
+        "hurt"
+      ],
+      "missing_directions": [
+        "front",
+        "back",
+        "diagonal"
+      ],
+      "sprite_frames": "mounted_lancer/sprite_frames.tres"
+    }
+  }
+}
