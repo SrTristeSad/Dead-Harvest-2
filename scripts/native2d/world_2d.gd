@@ -32,6 +32,7 @@ const RecruitMounted := preload("res://scripts/visual/original_mounted_pixel_art
 const RecruitFaction := preload("res://scripts/data/faction_catalog.gd")
 var _recruit_icons: Dictionary = {}
 const BuildArt := preload("res://scripts/visual/tiny_swords_building.gd")
+const RealmArt := preload("res://scripts/visual/realm_art_2d.gd")
 var _build_icons: Dictionary = {}
 var _placement_feedback: String = ""
 var minimap: Control
@@ -1409,6 +1410,10 @@ func _build_icon(id: StringName, team: int) -> Texture2D:
 	var key: String = "%d:%s" % [team, id]
 	if _build_icons.has(key):
 		return _build_icons[key]
+	var supplied: Texture2D = RealmArt.building_texture(id)
+	if supplied != null:
+		_build_icons[key] = supplied
+		return supplied
 	var role: StringName = BuildArt.role_for(id, FactionDB.base_producer_for(id))
 	var art: Dictionary = BuildArt.asset_spec(role, team)
 	var icon: Texture2D
