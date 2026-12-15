@@ -532,6 +532,7 @@ func _ready() -> void:
 	var invalid_cohorts: Dictionary = reinforcement_save.duplicate(true)
 	for row in legacy_cohorts.units:
 		row.meta.erase("ai_wave_cohort")
+		row.meta.erase("ai_wave_formation_size")
 	for row in invalid_cohorts.units:
 		if row.meta.has("ai_wave_cohort"):
 			row.meta["ai_wave_cohort"] = 0
@@ -581,6 +582,45 @@ func _ready() -> void:
 	for actor in frontal_force + flanking_force:
 		actor.apply_damage(actor.hp * 3)
 	flank_farm.apply_damage(flank_farm.hp * 3)
+	# Reorganize survivors only after significant casualties and outside
+	# combat. Reuse the actual formation planner and command bus.
+	var reform_at := Vector2(15, -48)
+	var reform_goal := Vector2(15, -20)
+	var reform_force: Array[Node] = []
+	for i in range(6):
+		var unit_id: StringName = &"pit_reaver" if i < 4 else &"bone_slinger"
+		reform_force.append(world.spawn_unit_2d(unit_id, team, reform_at + Vector2(float(i) * 2.0 - 5.0, 0)))
+	_expect(ai._native_begin_wave(reform_force, reform_goal) == 6, "Mixed wave launches before casualties")
+	_expect(ai._native_wave_formation(reform_force) == &"compact", "Original mixed formation favors melee")
+	var reform_cohort: int = int(reform_force[0].get_meta("ai_wave_cohort", 0))
+	_expect(ai._native_reform_wave(reform_force, reform_goal, reform_at, 0.0) == 0, "Intact formation does not reorder")
+	reform_force[0].apply_damage(reform_force[0].hp * 3)
+	var one_loss: Array[Node] = [reform_force[1], reform_force[2], reform_force[3], reform_force[4], reform_force[5]]
+	_expect(ai._native_reform_wave(one_loss, reform_goal, ai._native_wave_center(one_loss), 0.0) == 0, "Single casualty does not reset orders")
+	reform_force[1].apply_damage(reform_force[1].hp * 3)
+	var survivors: Array[Node] = [reform_force[2], reform_force[3], reform_force[4], reform_force[5]]
+	_expect(ai._native_wave_formation(survivors) == &"line", "Surviving ranged proportion changes formation doctrine")
+	var survivor_center: Vector2 = ai._native_wave_center(survivors)
+	_expect(ai._native_reform_wave(survivors, reform_goal, survivor_center, 1.0) == 0, "Observed nearby opposition prevents reformation")
+	survivors[0].state = Unit.STATE_ATTACK
+	_expect(ai._native_reform_wave(survivors, reform_goal, survivor_center, 0.0) == 0, "Active attacker prevents formation reset")
+	survivors[0].state = Unit.STATE_ATTACK_MOVE
+	var expected_slots: Array[Vector2] = CommandBus.native_formation_destinations(survivors, reform_goal, &"line")
+	_expect(ai._native_reform_wave(survivors, reform_goal, survivor_center, 0.0) == 4, "Safe survivors receive collective reformation order")
+	for i in range(survivors.size()):
+		var actor: Node = survivors[i]
+		_expect(actor._attack_move_goal == expected_slots[i] and int(actor.get_meta("ai_wave_cohort", 0)) == reform_cohort and actor.get_meta("ai_wave_objective") == reform_goal, "Reformed slots preserve objective and cohort")
+		_expect(int(actor.get_meta("ai_wave_formation_size", 0)) == 4, "Formation baseline tracks surviving soldiers")
+	_expect(ai._native_reform_wave(survivors, reform_goal, survivor_center, 0.0) == 0, "No repeated reformation without additional casualties")
+	var reform_save: Dictionary = save.capture(world)
+	_expect(save.validate(reform_save).ok, "Reformed military group remains save-compatible")
+	for row in reform_save.units:
+		if row.meta.has("ai_wave_formation_size"):
+			row.meta["ai_wave_formation_size"] = -1
+			break
+	_expect(not save.validate(reform_save).ok, "Invalid saved formation size is rejected")
+	for actor in survivors:
+		actor.apply_damage(actor.hp * 3)
 	# Recovery waves retain military support after arriving, but only
 	# for a bounded period or until the tower is rebuilt.
 	var occupation_at := evaluation_at + Vector2(0, 10)

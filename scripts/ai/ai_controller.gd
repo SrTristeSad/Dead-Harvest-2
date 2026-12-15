@@ -1492,6 +1492,9 @@ const WAVE_RALLY_TIMEOUT: float = 35.0
 const WAVE_RETREAT_RATIO: float = 0.60
 const WAVE_OCCUPATION_SECONDS: float = 30.0
 const WAVE_REINFORCEMENT_RADIUS: float = 12.0
+const WAVE_REFORM_MIN_SIZE: int = 4
+const WAVE_REFORM_LOSS_RATIO: float = 0.25
+const WAVE_REFORM_MIN_LOSSES: int = 2
 const WAVE_FLANK_DISTANCE: float = 14.0
 const WAVE_FLANK_MAX_UNITS: int = 24
 
@@ -1508,7 +1511,7 @@ func _native_wave_member(unit: Node) -> bool:
 
 
 func _native_clear_wave(unit: Node) -> void:
-	for key in ["ai_wave_objective", "ai_wave_rally", "ai_wave_deadline", "ai_wave_occupation_until", "ai_wave_cohort", "ai_wave_flank"]:
+	for key in ["ai_wave_objective", "ai_wave_rally", "ai_wave_deadline", "ai_wave_occupation_until", "ai_wave_cohort", "ai_wave_flank", "ai_wave_formation_size"]:
 		if unit.has_meta(key):
 			unit.remove_meta(key)
 
@@ -1690,6 +1693,7 @@ func _native_begin_wave(units: Array[Node], objective: Vector2, allow_flank: boo
 			_native_clear_wave(unit)
 			unit.set_meta("ai_wave_objective", objective)
 			unit.set_meta("ai_wave_cohort", cohort)
+			unit.set_meta("ai_wave_formation_size", applied)
 			if rally.is_finite():
 				unit.set_meta("ai_wave_rally", rally)
 				unit.set_meta("ai_wave_deadline", GameState.match_time + WAVE_RALLY_TIMEOUT)
@@ -1741,6 +1745,46 @@ func _native_hold_recovered_site(units: Array[Node], objective: Vector2) -> bool
 	return GameState.match_time < deadline
 
 
+func _native_reform_wave(units: Array[Node], objective: Vector2, center: Vector2, hostile: float) -> int:
+	# Repack vacant formation slots after substantial attrition, but
+	# only between engagements. Never reset a soldier's active attack.
+	if units.size() < 2 or hostile > 0.0 or center.distance_to(objective) <= WAVE_RALLY_RADIUS or _lost_outposts.has(objective):
+		return 0
+	var previous_size: int = 0
+	var marching: bool = false
+	for unit in units:
+		if unit.state not in [Unit.STATE_IDLE, Unit.STATE_ATTACK_MOVE] or unit._is_hard_disabled() or unit.holding_position or unit.patrol_active:
+			return 0
+		if unit.world_position_2d().distance_to(center) > WAVE_RALLY_RADIUS:
+			return 0
+		previous_size = maxi(previous_size, int(unit.get_meta("ai_wave_formation_size", 0)))
+		marching = marching or unit.state == Unit.STATE_ATTACK_MOVE
+	# A legacy save without formation size keeps its original orders.
+	if not marching or previous_size < WAVE_REFORM_MIN_SIZE:
+		return 0
+	var losses: int = previous_size - units.size()
+	if losses < maxi(WAVE_REFORM_MIN_LOSSES, ceili(float(previous_size) * WAVE_REFORM_LOSS_RATIO)):
+		return 0
+	var formation: StringName = _native_wave_formation(units)
+	var slots: Array[Vector2] = CommandBus.native_formation_destinations(units, objective, formation)
+	if slots.size() != units.size():
+		return 0
+	for i in range(units.size()):
+		if not slots[i].is_finite():
+			return 0
+		var path: Array[Vector2] = NavSystem.find_path_2d(units[i].world_position_2d(), slots[i])
+		if path.is_empty() or path[-1].distance_to(slots[i]) > 1.0:
+			return 0
+	var result: Dictionary = CommandBus.submit_native_2d(&"attack_move", team, units, null, objective, {"formation": String(formation)})
+	var applied: int = int(result.get("applied", 0))
+	if applied == units.size():
+		# Count only future casualties against the refreshed formation.
+		# The cohort, objective and faction doctrine stay intact.
+		for unit in units:
+			unit.set_meta("ai_wave_formation_size", units.size())
+	return applied
+
+
 func _manage_native_waves() -> int:
 	if not native_2d or not is_instance_valid(_keep) or _keep.dead or not NavSystem.is_ready_for_queries():
 		return 0
@@ -1775,6 +1819,10 @@ func _manage_native_waves() -> int:
 			changed += _native_withdraw_wave(units)
 			continue
 		if not rally.is_finite():
+			var reformed: int = _native_reform_wave(units, objective, center, float(local.hostile))
+			if reformed > 0:
+				changed += reformed
+				continue
 			var active: bool = false
 			for unit in units:
 				if unit.state != Unit.STATE_IDLE:
@@ -1805,6 +1853,7 @@ func _manage_native_waves() -> int:
 				for unit in units:
 					unit.remove_meta("ai_wave_rally")
 					unit.remove_meta("ai_wave_deadline")
+					unit.set_meta("ai_wave_formation_size", int(result.get("applied", 0)))
 					if unit.has_meta("ai_wave_flank"):
 						unit.remove_meta("ai_wave_flank")
 				changed += int(result.get("applied", 0))
