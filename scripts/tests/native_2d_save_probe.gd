@@ -76,6 +76,15 @@ func _run() -> void:
 	var patrol_unit = world.spawn_unit_2d(&"brassguard", team, Vector2(-25, 15))
 	patrol_unit.patrol_to_2d(Vector2(-25, 20))
 	patrol_unit._patrol_next_leg()
+	var march_fast = world.spawn_unit_2d(&"brassguard", team, Vector2(-25, 10))
+	var march_slow = world.spawn_unit_2d(&"brassguard", team, Vector2(-25, 5))
+	march_fast.move_to_2d(Vector2(-20, 10))
+	march_slow.move_to_2d(Vector2(-20, 5))
+	march_fast.data["move_speed"] = 5.0
+	march_slow.data["move_speed"] = 3.0
+	patrol_unit.data["move_speed"] = 1.0
+	var march_members: Array[Node] = [patrol_unit, march_fast, march_slow]
+	CommandBus._coordinate_native_march(march_members)
 	# Simulate a saved patrol engagement with an existing attack target.
 	var patrol_enemy = world.spawn_unit_2d(&"pit_reaver", foe, Vector2(-24, 15))
 	patrol_unit.target = patrol_enemy
@@ -118,7 +127,11 @@ func _run() -> void:
 	for row in legacy.units:
 		for key in Save.TACTICAL_FIELDS:
 			row.fields.erase(key)
+		row.erase("march_group")
 	_expect(Save.validate(legacy).ok, "Older native saves remain valid")
+	var bad_march: Dictionary = snapshot.duplicate(true)
+	bad_march.units[0]["march_group"] = -1
+	_expect(not Save.validate(bad_march).ok, "Reject invalid march group number")
 	var path: String = Save.DIR + "/ci_probe.save"
 	_expect(Save.save_to_path(snapshot, path).ok, "Disk write")
 	var read: Dictionary = Save.read_from_path(path)
@@ -195,11 +208,28 @@ func _run() -> void:
 		_expect(loaded_korrin.level == 3 and loaded_korrin.xp == 300, "Hero progress")
 		_expect(loaded_korrin.holding_position, "Stationary defense survives reload")
 	var loaded_patrol: bool = false
+	var loaded_patrol_member: Node2D
+	var loaded_march_fast: Node2D
+	var loaded_march_slow: Node2D
 	for actor in restored_player.units:
+		if actor.unit_id == &"brassguard" and actor.world_position_2d() == Vector2(-25, 10):
+			loaded_march_fast = actor
+		elif actor.unit_id == &"brassguard" and actor.world_position_2d() == Vector2(-25, 5):
+			loaded_march_slow = actor
 		if actor.unit_id == &"brassguard" and actor.patrol_active:
+			loaded_patrol_member = actor
 			loaded_patrol = actor.patrol_returning and actor.patrol_origin == Vector2(-25, 15) and actor.patrol_destination == Vector2(-25, 20)
 			_expect(actor._march_engagement_origin == Vector2(-25, 15) and is_instance_valid(actor.target), "March engagement origin and target survive reload")
 	_expect(loaded_patrol, "Patrol route and direction survive reload")
+	_expect(loaded_patrol_member != null and loaded_march_fast != null and loaded_march_slow != null, "March members restored")
+	if loaded_patrol_member != null and loaded_march_fast != null and loaded_march_slow != null:
+		var token: Variant = loaded_march_fast._march_group.get("token")
+		_expect(token != null and loaded_march_slow._march_group.get("token") == token and loaded_patrol_member._march_group.get("token") == token, "Shared march order survives reload including combatants")
+		_expect(is_equal_approx(loaded_march_fast.march_move_speed_2d(), loaded_march_slow.get_effective_move_speed()), "Restored active soldiers share pace without waiting for combatant")
+		loaded_patrol_member._finish_engagement_2d()
+		_expect(is_equal_approx(loaded_march_fast.march_move_speed_2d(), loaded_patrol_member.get_effective_move_speed()), "Returning combatant rejoins restored march")
+		loaded_patrol_member.stop()
+		_expect(is_equal_approx(loaded_march_fast.march_move_speed_2d(), loaded_march_slow.get_effective_move_speed()), "Individual stop releases restored shared pace")
 	if loaded_barracks != null:
 		_expect(loaded_barracks.under_construction and is_equal_approx(loaded_barracks.build_time_left, left), "Construction progress")
 	_expect(restored_player.pending_hero_respawns.size() == 1, "Pending hero respawn")

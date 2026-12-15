@@ -156,6 +156,7 @@ static func capture(world: Node) -> Dictionary:
 	var corpses: Array = []
 	var blockers: Array = []
 	var refs: Dictionary = {}
+	var march_ids: Dictionary = {}
 	var serial: int = 0
 	for actor in world.actors.get_children():
 		if actor is Node2D and not actor.is_queued_for_deletion() and (("dead" in actor and not actor.dead) or (actor.has_method("is_natural_resource_2d") and actor.is_natural_resource_2d())):
@@ -182,7 +183,16 @@ static func capture(world: Node) -> Dictionary:
 				row["source_team"] = int(source.get("team")) if is_instance_valid(source) and "team" in source else 0
 				row["source_hero"] = bool(source.is_hero()) if is_instance_valid(source) and source.has_method("is_hero") else false
 				effects.append(row)
-			units.append({"ref": id, "id": actor.unit_id, "team": actor.team, "at": actor.world_position_2d(), "fields": _fields(actor, UNIT_FIELDS + TACTICAL_FIELDS), "cargo_resource": actor.harvest_resource_2d(), "tool_equipped": actor.tool_equipped_2d, "links": links, "meta": meta, "effects": effects})
+			# Runtime tokens and WeakRefs never enter the serialized snapshot.
+			# A snapshot-local number identifies members of the same order.
+			var march_id: int = 0
+			if not actor._march_group.is_empty() and _march_state(actor.state, actor._resume_attack_move):
+				var token: RefCounted = actor._march_group.token
+				var token_id: int = token.get_instance_id()
+				if not march_ids.has(token_id):
+					march_ids[token_id] = march_ids.size() + 1
+				march_id = int(march_ids[token_id])
+			units.append({"ref": id, "id": actor.unit_id, "team": actor.team, "at": actor.world_position_2d(), "fields": _fields(actor, UNIT_FIELDS + TACTICAL_FIELDS), "cargo_resource": actor.harvest_resource_2d(), "tool_equipped": actor.tool_equipped_2d, "links": links, "meta": meta, "effects": effects, "march_group": march_id})
 		elif id > 0 and actor.has_method("get_building_id"):
 			buildings.append({"ref": id, "id": actor.building_id, "team": actor.team, "at": actor.world_position_2d(), "fields": _fields(actor, BUILDING_FIELDS), "agriculture_progress": actor.agriculture_progress, "gate_progress": actor.gate_progress, "gate_target_open": actor.gate_target_open, "queue": actor.queue.duplicate(), "tags": actor.queue_squad_tags.duplicate()})
 		elif "prop_id" in actor:
@@ -226,6 +236,10 @@ static func _has_fields(values: Variant, names: Array) -> bool:
 		if not values.has(name):
 			return false
 	return true
+
+
+static func _march_state(state: int, resumes_attack_move: bool) -> bool:
+	return state in [UnitBody.STATE_MOVE, UnitBody.STATE_ATTACK_MOVE] or (state == UnitBody.STATE_ATTACK and resumes_attack_move)
 
 
 static func validate(snapshot: Dictionary) -> Dictionary:
@@ -309,6 +323,7 @@ static func validate(snapshot: Dictionary) -> Dictionary:
 	if not teams.has(int(snapshot.get("human_team", 0))) or not teams.has(int(snapshot.get("ai_team", 0))):
 		return _failure("Equipes ausentes")
 	var ids: Dictionary = {}
+	var march_teams: Dictionary = {}
 	for kind in ["buildings", "units"]:
 		for row in snapshot[kind]:
 			if not row is Dictionary or not row.get("at") is Vector2 or not row.at.is_finite() or not bounds.grow(5).has_point(row.at):
@@ -325,6 +340,15 @@ static func validate(snapshot: Dictionary) -> Dictionary:
 			if kind == "units":
 				if FactionDB.unit(uid).is_empty() or not row.get("links") is Dictionary or not row.get("meta") is Dictionary or not row.get("effects") is Array:
 					return _failure("Unidade inválida")
+				var march_id: Variant = row.get("march_group", 0)
+				if not march_id is int or march_id < 0 or march_id > snapshot.units.size():
+					return _failure("Grupo de marcha inválido")
+				if march_id > 0:
+					if not _march_state(int(fields.state), bool(fields._resume_attack_move)):
+						return _failure("Estado de marcha inválido")
+					if march_teams.has(march_id) and int(march_teams[march_id]) != int(row.team):
+						return _failure("Grupo de marcha com equipes diferentes")
+					march_teams[march_id] = int(row.team)
 				if not row.get("tool_equipped", false) is bool:
 					return _failure("Ferramenta equipada inválida")
 				if StringName(row.get("cargo_resource", &"gold")) not in [&"gold", &"wood", &"stone"]:
@@ -506,6 +530,26 @@ static func restore_actors(world: Node, snapshot: Dictionary) -> void:
 		actor._path.clear()
 		actor._nav_revision = -1
 		actor.queue_redraw()
+	# Restore the shared order only after all units and their state exist.
+	# Units fighting during attack-move keep membership until they resume.
+	var marches: Dictionary = {}
+	for row in snapshot.units:
+		var march_id: int = int(row.get("march_group", 0))
+		if march_id == 0:
+			continue
+		var actor: Node = refs[int(row.ref)]
+		if not _march_state(actor.state, actor._resume_attack_move):
+			continue
+		if not marches.has(march_id):
+			var members: Array[WeakRef] = []
+			marches[march_id] = {"token": RefCounted.new(), "members": members, "tick": -1, "pace": INF}
+		marches[march_id].members.append(weakref(actor))
+	for group in marches.values():
+		if group.members.size() < 2:
+			continue
+		for member in group.members:
+			var actor: Node = member.get_ref()
+			actor.set_march_group_2d(group)
 	for row in snapshot.corpses:
 		var corpse = CorpseBody.new()
 		corpse.position = Coords.to_pixels(row.at)
