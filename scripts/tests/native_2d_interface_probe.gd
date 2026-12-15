@@ -244,6 +244,34 @@ func _run() -> void:
 		_expect(valid, "120 soldiers receive walkable slots: " + String(mode))
 		_expect(separated, "120 soldiers preserve exact minimum spacing: " + String(mode))
 		_expect(planned == CommandBus.native_formation_destinations(army, Vector2.ZERO, mode), "Large formation remains deterministic: " + String(mode))
+	# Support heroes occupy a protected middle rank in every layout.
+	# Use the isolated grid to compare role ordering without terrain bias.
+	var formation_captain = world.spawn_unit_2d(&"captain_lieutenant", team, Vector2(30, -24))
+	var formation_warlord = world.spawn_unit_2d(&"kazran", team, Vector2(30, -22))
+	var formation_jarl = world.spawn_unit_2d(&"vrenn_jarl", team, Vector2(30, -20))
+	var formation_infantry = world.spawn_unit_2d(&"thornblade", team, Vector2(30, -18))
+	var formation_archer = world.spawn_unit_2d(&"briar_caster", team, Vector2(30, -16))
+	var formation_worker = world.spawn_unit_2d(&"grovekeeper", team, Vector2(30, -14))
+	var hero_formation: Array[Node] = [formation_worker, formation_captain, formation_archer, formation_jarl, formation_warlord, formation_infantry]
+	var hero_destination := Vector2(52, -19)
+	_expect(CommandBus._native_formation_role(formation_jarl) == CommandBus._native_formation_role(formation_infantry), "Assault hero retains front-line role")
+	_expect(CommandBus._native_formation_role(formation_captain) == CommandBus._native_formation_role(formation_warlord), "Healing and buff heroes share support role")
+	for mode in [&"compact", &"line", &"column"]:
+		var hero_slots: Array[Vector2] = CommandBus.native_formation_destinations(hero_formation, hero_destination, mode)
+		_expect(hero_slots.size() == hero_formation.size(), "Hero formation contains every member")
+		_expect(minf(hero_slots[3].x, hero_slots[5].x) > maxf(hero_slots[1].x, hero_slots[4].x), "Support heroes behind melee and assault hero: " + String(mode))
+		_expect(minf(hero_slots[1].x, hero_slots[4].x) > hero_slots[2].x and hero_slots[2].x > hero_slots[0].x, "Support heroes ahead of ranged and workers: " + String(mode))
+		for point in hero_slots:
+			_expect(point.is_finite() and formation_grid.is_cell_walkable(formation_grid.world_to_cell(point)), "Hero formation uses walkable slots")
+	var hero_slots_expected: Array[Vector2] = CommandBus.native_formation_destinations(hero_formation, hero_destination, &"line")
+	var hero_order: Dictionary = CommandBus.submit_native_2d(&"attack_move", team, hero_formation, null, hero_destination, {"formation": "line"})
+	_expect(int(hero_order.get("applied", 0)) == hero_formation.size(), "Mixed hero formation uses actual attack-move order")
+	for i in range(hero_formation.size()):
+		_expect(hero_formation[i]._attack_move_goal == hero_slots_expected[i], "Hero group receives calculated destination")
+	_expect(formation_captain._march_group.get("token") == formation_infantry._march_group.get("token") and not formation_captain._march_group.is_empty(), "Support hero marches at shared army pace")
+	for actor in hero_formation:
+		actor.stop()
+		actor.queue_free()
 	NavSystem.grid = live_grid
 	var query := Vector2(-52, -52)
 	var radius: float = 4.0

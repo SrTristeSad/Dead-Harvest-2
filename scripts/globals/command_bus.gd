@@ -581,11 +581,22 @@ func _apply_move(actors: Array[Node], world_pos: Vector3, attack_move: bool, for
 	return applied
 
 
+const NATIVE_SUPPORT_POWER_KINDS := ["heal", "heal_buff_damage", "repair_burst", "buff_damage", "buff_damage_speed", "overdrive", "move_speed_aura", "calibrate"]
+
+
 func _native_formation_role(actor: Node) -> int:
 	if actor.can_build():
-		return 2
+		return 3
+	# Local support powers work best from a protected middle rank.
+	# Classify by the hero's unlocked abilities rather than faction
+	# or a hardcoded roster; assault heroes keep their normal reach role.
+	if actor.is_hero():
+		for power_id in FactionDB.powers_for_hero(actor.unit_id):
+			var spec: Dictionary = FactionDB.power(power_id)
+			if int(spec.get("level_required", 1)) <= actor.level and NATIVE_SUPPORT_POWER_KINDS.has(String(spec.get("kind", ""))):
+				return 1
 	if float(actor.data.get("attack_range", 0.0)) >= 4.0:
-		return 1
+		return 2
 	return 0
 
 
@@ -629,18 +640,21 @@ func native_formation_destinations(actors: Array[Node], center: Vector2, formati
 	var origin := Vector2.ZERO
 	var spacing: float = 1.5
 	var indices: Array[int] = []
+	var roles: Array[int] = []
 	for i in range(actors.size()):
 		origin += actors[i].world_position_2d()
 		spacing = maxf(spacing, actors[i].body_radius_2d() * 2.0 + 0.5)
 		indices.append(i)
+		# Resolve hero power roles once per order, not during every sort.
+		roles.append(_native_formation_role(actors[i]))
 	origin /= float(actors.size())
 	var forward: Vector2 = (center - origin).normalized()
 	if forward.is_zero_approx():
 		forward = Vector2.UP
 	var side := Vector2(-forward.y, forward.x)
 	indices.sort_custom(func(a: int, b: int) -> bool:
-		var ar: int = _native_formation_role(actors[a])
-		var br: int = _native_formation_role(actors[b])
+		var ar: int = roles[a]
+		var br: int = roles[b]
 		if ar != br:
 			return ar < br
 		# Assign the foremost soldiers to the foremost rank of their role.
@@ -675,7 +689,7 @@ func native_formation_destinations(actors: Array[Node], center: Vector2, formati
 	var current: Array[int] = []
 	var previous_role: int = -1
 	for index in indices:
-		var role: int = _native_formation_role(actors[index])
+		var role: int = roles[index]
 		if not current.is_empty() and (current.size() >= columns or role != previous_role):
 			ranks.append(current)
 			current = []
@@ -689,7 +703,7 @@ func native_formation_destinations(actors: Array[Node], center: Vector2, formati
 	for row in range(ranks.size()):
 		var rank: Array = ranks[row]
 		# Preserve lateral order inside each rank to avoid unnecessary
-		# crossing while retaining melee/ranged/worker role separation.
+		# crossing while retaining melee/support/ranged/worker separation.
 		rank.sort_custom(func(a: int, b: int) -> bool:
 			var ax: float = actors[a].world_position_2d().dot(side)
 			var bx: float = actors[b].world_position_2d().dot(side)
