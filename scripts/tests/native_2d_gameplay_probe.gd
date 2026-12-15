@@ -104,6 +104,14 @@ func _ready() -> void:
 	intruder.position = Coords.to_pixels(guard_at + Vector2(5, 0))
 	guard._attack_tick(0.016)
 	_expect(guard.holding_position and guard.state == 0 and guard.world_position_2d().is_equal_approx(guard_at), "Guard does not chase retreating enemy")
+	# Reacquisition after a retreat must not reuse another victim's slot.
+	var replacement = world.spawn_unit_2d(&"drudge", enemy, guard_at + Vector2(-float(guard.data.attack_range), 0))
+	world.invalidate_unit_spatial_index()
+	guard._approach_goal = guard_at + Vector2(3, 0)
+	guard._approach_target_at = guard_at
+	guard._approach_refresh_left = 1.0
+	_expect(guard._try_auto_acquire_enemy() and guard.target == replacement, "Guard acquires replacement at attack range boundary")
+	_expect(not guard._approach_goal.is_finite() and guard._approach_refresh_left == 0.0, "New victim invalidates cached approach")
 	guard.move_to_2d(guard_at + Vector2(0, -4))
 	_expect(not guard.holding_position, "Explicit movement releases hold")
 	var patrol: Dictionary = CommandBus.submit_native_2d(&"patrol", team, [guard], null, guard_at + Vector2(0, -5))

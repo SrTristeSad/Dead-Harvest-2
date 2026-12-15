@@ -551,16 +551,25 @@ func _try_auto_acquire_enemy() -> bool:
 		if not is_instance_valid(actor) or not _is_live_actor(actor) or actor.team != enemy_team:
 			continue
 		var distance: float = maxf(0.0, world_position_2d().distance_to(actor.world_position_2d()) - _building_edge_radius(actor))
-		if distance < best and _can_see_target(actor):
+		# Include targets exactly on the range boundary. Keep ties stable
+		# rather than replacing an equally close target on every scan.
+		if distance <= best and (nearest == null or distance < best) and _can_see_target(actor):
 			best = distance
 			nearest = actor
 	if nearest == null:
 		return false
+	# Cached approach slots belong to the previous target, not the order.
+	if target != nearest:
+		_approach_goal = Vector2.INF
+		_approach_target_at = Vector2.INF
+		_approach_refresh_left = 0.0
 	target = nearest
 	if moving_fire:
 		if attack_cooldown_left <= 0.0:
 			_perform_attack()
 			attack_cooldown_left = _effective_attack_cooldown()
+		# A moving volley does not reserve a stationary attack slot.
+		target = null
 		return false
 	state = STATE_ATTACK
 	# Defer approach planning to the attack tick, even on auto-acquisition.
@@ -570,6 +579,9 @@ func _try_auto_acquire_enemy() -> bool:
 func _attack_tick(delta: float) -> void:
 	if not _is_live_actor(target) or not _can_see_target(target):
 		target = null
+		_approach_goal = Vector2.INF
+		_approach_target_at = Vector2.INF
+		_approach_refresh_left = 0.0
 		if holding_position:
 			state = STATE_IDLE
 			velocity = Vector2.ZERO
