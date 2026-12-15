@@ -16,6 +16,7 @@ var iron: int = 0
 var wood: int = 0
 var stone: int = 0
 var planks: int = 0
+var tools: int = 0
 var buildings: Array = []   # Array of Building nodes
 var units: Array = []       # Array of Unit nodes
 var researched_techs: Dictionary = {}  # tech_id:StringName -> true

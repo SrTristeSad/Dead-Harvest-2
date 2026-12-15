@@ -46,6 +46,7 @@ const KIND_BUILD_STRUCTURE := &"build_structure"
 const KIND_HERO_POWER := &"hero_power"
 const KIND_FACTION_POWER := &"faction_power"
 const KIND_GATE := &"toggle_gate"
+const KIND_EQUIP_TOOL := &"equip_tool"
 
 const SUPPORTED_KINDS: Array[StringName] = [
 	KIND_MOVE,
@@ -65,6 +66,7 @@ const SUPPORTED_KINDS: Array[StringName] = [
 	KIND_HERO_POWER,
 	KIND_FACTION_POWER,
 	KIND_GATE,
+	KIND_EQUIP_TOOL,
 ]
 
 var _sequence_by_team: Dictionary = {}
@@ -240,6 +242,11 @@ func apply_command(command: Dictionary) -> Dictionary:
 			result["applied"] = _apply_build_structure(actors, team, world_pos, StringName(String(data.get("building_id", ""))))
 		KIND_HERO_POWER:
 			result["applied"] = _apply_hero_power(target, StringName(String(data.get("power_id", ""))), world_pos)
+		KIND_EQUIP_TOOL:
+			if GameState.native_2d_match and GameState.match_active:
+				for actor in actors:
+					if actor.has_method("equip_tool_2d") and actor.equip_tool_2d():
+						result["applied"] += 1
 		KIND_GATE:
 			if GameState.native_2d_match and GameState.match_active and is_instance_valid(target) and target.has_method("toggle_gate_2d") and target.team == team:
 				result["applied"] = 1 if target.toggle_gate_2d() else 0

@@ -582,6 +582,44 @@ func _run() -> void:
 	_expect(player.bread == 240 and player.flour == 0, "Batch fills storage exactly")
 	granary.apply_damage(granary.hp)
 	_expect(player.food_capacity_2d() == 120 and player.bread == 240 and not player.can_store_food_2d(&"bread",1), "Loss of capacity preserves existing stock")
+	# Quarry uses the exact same finite rock stock as manual harvest.
+	lumber.stop()
+	var quarry_at := Vector2(-40, 35)
+	var quarry = world.spawn_building_2d(&"quarry", team, quarry_at, true)
+	var quarry_rock_at: Vector2 = quarry_at + Vector2(4,0)
+	world._spawn_prop({"id": "rock", "pos": [quarry_rock_at.x,0,quarry_rock_at.y], "scale": 1.0})
+	var quarry_rock = world.actors.get_child(world.actors.get_child_count() - 1)
+	quarry_rock.resource_remaining = 8
+	# Use the closest rock even if the map also contains other deposits.
+	var chosen: Node2D = quarry.quarry_source_2d()
+	_expect(chosen != null, "Quarry finds nearby rock")
+	if chosen != null:
+		chosen.resource_remaining = 8
+		stone_before = player.stone
+		_expect(lumber.start_harvest(quarry), "Quarry accepts worker")
+		lumber.global_position = quarry.global_position + Coords.to_pixels(Vector2(1,0))
+		quarry.tick_realm_production_2d(12.0)
+		_expect(player.stone == stone_before + 6 and chosen.resource_remaining == 2, "Quarry draws six from finite rock stock")
+		quarry.tick_realm_production_2d(12.0)
+		_expect(player.stone == stone_before + 8 and chosen.is_queued_for_deletion(), "Quarry extracts only remaining stone")
+		lumber.stop()
+		quarry.tick_realm_production_2d(12.0)
+		_expect(player.stone == stone_before + 8, "Unstaffed quarry cannot extract")
+	var forge = world.spawn_building_2d(&"forge", team, Vector2(36,24), true)
+	player.iron = 2
+	player.planks = 0
+	player.tools = 0
+	_expect(lumber.start_harvest(forge), "Forge accepts worker")
+	lumber.global_position = forge.global_position + Coords.to_pixels(Vector2(1,0))
+	forge.tick_realm_production_2d(14.0)
+	_expect(player.iron == 2 and player.tools == 0, "Forge requires both materials")
+	player.planks = 1
+	forge.tick_realm_production_2d(14.0)
+	_expect(player.iron == 0 and player.planks == 0 and player.tools == 2, "Forge consumes iron and planks")
+	_expect(CommandBus.submit_native_2d(&"equip_tool", team, [lumber]).ok, "Worker can equip forged tool")
+	_expect(player.tools == 1 and is_equal_approx(lumber.natural_tool_multiplier_2d(),1.25), "Tool improves natural collection")
+	_expect(not lumber.equip_tool_2d() and player.tools == 1, "Cannot spend another tool on equipped worker")
+	_expect(RealmArt.frame_region(&"quarry",11) == Rect2(576,384,192,192) and RealmArt.frame_region(&"forge",11) == Rect2(576,384,192,192), "Quarry and forge atlas dimensions")
 	_expect(_count_3d(world) == 0, "UI and spatial index add no 3D nodes")
 	if failures == 0:
 		print("[PASS] native 2D minimap, HUD and spatial index probe")

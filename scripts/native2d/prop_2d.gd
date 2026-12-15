@@ -94,6 +94,18 @@ func unassign_harvester(worker: Node) -> void:
 func take_resource_2d(worker: Node, amount: int) -> int:
 	if not is_harvest_source() or not _resource_workers.has(worker):
 		return 0
+	return _take_available_resource_2d(amount)
+
+
+func extract_quarry_stone_2d(quarry: Node, amount: int) -> int:
+	if not is_harvest_source() or resource_kind_2d() != &"stone" or not is_instance_valid(quarry) or not quarry.has_method("quarry_source_2d"):
+		return 0
+	if quarry.dead or quarry.under_construction or quarry.quarry_source_2d() != self or not quarry.realm_worker_present_2d():
+		return 0
+	return _take_available_resource_2d(amount)
+
+
+func _take_available_resource_2d(amount: int) -> int:
 	var taken: int = mini(resource_remaining, maxi(0, amount))
 	resource_remaining -= taken
 	if resource_remaining == 0:

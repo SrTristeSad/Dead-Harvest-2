@@ -748,6 +748,8 @@ func placement_block_reason_2d(id: StringName, team: int, at: Vector2, builder: 
 			var pos: Vector2 = Coords.to_world(actor.global_position)
 			if rect.intersects(Rect2(pos - Vector2.ONE * radius_world, Vector2.ONE * radius_world * 2.0)):
 				return "Terreno obstruído"
+	if id == &"quarry" and BuildingBody.nearest_quarry_rock_2d(get_tree(), at) == null:
+		return "Precisa de rocha natural a até 8 unidades"
 	return ""
 
 
@@ -1334,6 +1336,7 @@ func _populate_commands() -> void:
 				if unit.can_build_structure(id):
 					var spec: Dictionary = FactionDB.building(id)
 					_add_build_action(id, spec)
+			_add_action("Equipar ferramenta\n+25% coleta natural", _equip_selected_tools_2d, false, &"equip_tool")
 			_add_action("Ataque-mover", _start_attack_move)
 			_add_action("Manter posição (H)", _hold_selected)
 			_add_action("Patrulhar (P)", _start_patrol)
@@ -1697,7 +1700,7 @@ func _refresh_match_hud() -> void:
 				idle += 1
 		else:
 			army += 1
-	_status.text = "Ouro %d  |  Grãos %d  |  Carne crua %d  |  Farinha %d\nPães %d  |  Carne preparada %d  |  Madeira %d  |  Pedra %d  |  Tábuas %d\nMinério %d  |  Ferro %d\nExército %d  |  Trabalhadores %d (%d livres)  |  %02d:%02d  %s" % [p.gold, p.grain, p.meat, p.flour, p.bread, p.prepared_meat, p.wood, p.stone, p.planks, p.iron_ore, p.iron, army, workers, idle, int(GameState.match_time) / 60, int(GameState.match_time) % 60, _match_result]
+	_status.text = "Ouro %d  |  Grãos %d  |  Carne crua %d  |  Farinha %d\nPães %d  |  Carne preparada %d  |  Madeira %d  |  Pedra %d  |  Tábuas %d\nMinério %d  |  Ferro %d  |  Ferramentas %d\nExército %d  |  Trabalhadores %d (%d livres)  |  %02d:%02d  %s" % [p.gold, p.grain, p.meat, p.flour, p.bread, p.prepared_meat, p.wood, p.stone, p.planks, p.iron_ore, p.iron, p.tools, army, workers, idle, int(GameState.match_time) / 60, int(GameState.match_time) % 60, _match_result]
 	if temporary > 0:
 		_status.text += "   |   Invocações %d" % temporary
 	if is_instance_valid(_idle_button):
@@ -1743,6 +1746,9 @@ func _refresh_match_hud() -> void:
 			elif b.has_realm_recipe_2d():
 				var recipe: Dictionary = b.realm_recipe_2d()
 				var status: String = "Em atividade" if b.agriculture_active else ("Aguardando trabalhador" if not b.realm_worker_present_2d() else ("Armazenamento cheio" if not b.realm_output_space_2d() else "Falta matéria-prima"))
+				if b.building_id == &"quarry":
+					var rock: Node2D = b.quarry_source_2d()
+					status += " · Reserva próxima: %d" % int(rock.resource_remaining) if is_instance_valid(rock) else " · Sem rochas próximas"
 				_queue_details.text = "%s · %d%% · %s" % [recipe.label, floori(b.agriculture_progress * 100.0 / float(recipe.seconds)), status]
 			elif b.is_harvest_source():
 				_queue_details.text = "Coleta: %.1f ouro/s por trabalhador | Vagas %d/%d" % [b.harvest_gold_per_second(), b.active_harvester_count(), b.harvest_worker_capacity()]
@@ -2637,10 +2643,20 @@ func issue_minimap_order_2d(at: Vector2) -> void:
 	queue_redraw()
 
 
+func _equip_selected_tools_2d() -> void:
+	CommandBus.submit_native_2d(&"equip_tool", GameState.human_team, _commandable_units())
+	_refresh_commands()
+
+
 func _action_available(kind: StringName, id: StringName) -> bool:
 	if not GameState.match_active or _leaving_match:
 		return false
 	var team: int = GameState.human_team
+	if kind == &"equip_tool":
+		for unit in _commandable_units():
+			if unit.can_equip_tool_2d():
+				return true
+		return false
 	if kind == &"build":
 		for actor in Selection.units:
 			if is_instance_valid(actor) and not actor.dead and actor.team == team and actor.can_build_structure(id):

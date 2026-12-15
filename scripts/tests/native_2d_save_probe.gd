@@ -79,6 +79,8 @@ func _run() -> void:
 	player.wood = 17
 	player.stone = 12
 	player.planks = 6
+	player.tools = 3
+	_expect(worker.equip_tool_2d(), "Worker equips tool before save")
 	player.flour = 13
 	player.bread = 11
 	player.prepared_meat = 7
@@ -125,6 +127,12 @@ func _run() -> void:
 	var restored_player = GameState.get_player(team)
 	_expect(is_equal_approx(GameState.match_time, 153.25) and restored_player.gold == gold, "Clock and gold")
 	_expect(restored_player.wood == 17 and restored_player.stone == 12 and restored_player.planks == 6, "Wood, stone and planks survive reload")
+	_expect(restored_player.tools == 2, "Tool stock survives reload")
+	var equipped_restored: bool = false
+	for actor in restored_player.units:
+		if actor.harvest_cargo() == 13 and actor.tool_equipped_2d:
+			equipped_restored = true
+	_expect(equipped_restored, "Equipped worker tool survives reload")
 	_expect(restored_player.flour == 13 and restored_player.iron_ore == 9 and restored_player.iron == 5, "Industrial resource stocks survive reload")
 	_expect(restored_player.bread == 11 and restored_player.prepared_meat == 7, "Prepared food stock survives reload")
 	_expect(restored_player.food_capacity_2d() == 240, "Granary capacity reconstructed from saved buildings")

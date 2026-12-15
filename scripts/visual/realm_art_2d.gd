@@ -7,6 +7,8 @@ const CELL := Vector2i(192, 192)
 const ANCHOR := Vector2(96, 184)
 const FPS := 8.0
 const BUILDINGS := {
+	&"quarry": {"file": "construcoes/pedreira_animado.png", "root": EXPANSION, "columns": 4, "rows": 3, "frames": 12},
+	&"forge": {"file": "construcoes/forja_animado.png", "root": EXPANSION, "columns": 4, "rows": 3, "frames": 12},
 	&"granary": {"file": "construcoes/celeiro_animado.png", "root": EXPANSION, "columns": 4, "rows": 3, "frames": 12},
 	&"warehouse": {"file": "construcoes/armazem_animado.png", "root": EXPANSION, "columns": 4, "rows": 3, "frames": 12},
 	&"bakery": {"file": "construcoes/padaria_animado.png", "root": EXPANSION, "columns": 4, "rows": 3, "frames": 12},

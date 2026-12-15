@@ -103,6 +103,8 @@ var _harvest_returning: bool = false
 var _harvest_cargo: int = 0
 var _harvest_resource: StringName = &"gold"
 var _harvest_accum: float = 0.0
+var tool_equipped_2d: bool = false
+const NATURAL_TOOL_MULT_2D := 1.25
 var _attack_anim_left: float = 0.0
 var _facing_2d: Vector2 = Vector2.RIGHT
 var _approach_refresh_left: float = 0.0
@@ -974,7 +976,7 @@ func _harvest_tick(delta: float) -> void:
 		return
 	_play_animation(&"attack")
 	var natural: bool = _harvest_target.has_method("take_resource_2d")
-	var source_rate: float = _harvest_target.harvest_rate_2d() if natural else _harvest_target.harvest_gold_per_second()
+	var source_rate: float = _harvest_target.harvest_rate_2d() * natural_tool_multiplier_2d() if natural else _harvest_target.harvest_gold_per_second()
 	if source_rate <= 0.0:
 		return
 	_harvest_accum += source_rate * delta
@@ -997,6 +999,24 @@ func _harvest_tick(delta: float) -> void:
 			_plan_custom_path(_harvest_dropoff.world_position_2d())
 		else:
 			stop()
+
+
+func can_equip_tool_2d() -> bool:
+	var player = GameState.get_player(team)
+	return GameState.match_active and not dead and can_build() and not tool_equipped_2d and not has_meta("temporary_summon") and not has_meta("mirage_decoy") and player != null and player.tools > 0
+
+
+func equip_tool_2d() -> bool:
+	if not can_equip_tool_2d():
+		return false
+	var player = GameState.get_player(team)
+	player.tools -= 1
+	tool_equipped_2d = true
+	return true
+
+
+func natural_tool_multiplier_2d() -> float:
+	return NATURAL_TOOL_MULT_2D if tool_equipped_2d else 1.0
 
 
 func working_at_realm_site_2d(site: Node2D) -> bool:

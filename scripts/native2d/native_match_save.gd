@@ -182,7 +182,7 @@ static func capture(world: Node) -> Dictionary:
 				row["source_team"] = int(source.get("team")) if is_instance_valid(source) and "team" in source else 0
 				row["source_hero"] = bool(source.is_hero()) if is_instance_valid(source) and source.has_method("is_hero") else false
 				effects.append(row)
-			units.append({"ref": id, "id": actor.unit_id, "team": actor.team, "at": actor.world_position_2d(), "fields": _fields(actor, UNIT_FIELDS + TACTICAL_FIELDS), "cargo_resource": actor.harvest_resource_2d(), "links": links, "meta": meta, "effects": effects})
+			units.append({"ref": id, "id": actor.unit_id, "team": actor.team, "at": actor.world_position_2d(), "fields": _fields(actor, UNIT_FIELDS + TACTICAL_FIELDS), "cargo_resource": actor.harvest_resource_2d(), "tool_equipped": actor.tool_equipped_2d, "links": links, "meta": meta, "effects": effects})
 		elif id > 0 and actor.has_method("get_building_id"):
 			buildings.append({"ref": id, "id": actor.building_id, "team": actor.team, "at": actor.world_position_2d(), "fields": _fields(actor, BUILDING_FIELDS), "agriculture_progress": actor.agriculture_progress, "gate_progress": actor.gate_progress, "gate_target_open": actor.gate_target_open, "queue": actor.queue.duplicate(), "tags": actor.queue_squad_tags.duplicate()})
 		elif "prop_id" in actor:
@@ -194,7 +194,7 @@ static func capture(world: Node) -> Dictionary:
 	var players: Array = []
 	for key in GameState.players:
 		var player = GameState.get_player(int(key))
-		players.append({"team": player.team, "kind": player.kind, "faction": player.faction_id, "gold": player.gold, "grain": player.grain, "meat": player.meat, "flour": player.flour, "bread": player.bread, "prepared_meat": player.prepared_meat, "iron_ore": player.iron_ore, "iron": player.iron, "wood": player.wood, "stone": player.stone, "planks": player.planks, "techs": player.researched_techs.duplicate(true), "respawns": player.pending_hero_respawns.duplicate(true)})
+		players.append({"team": player.team, "kind": player.kind, "faction": player.faction_id, "gold": player.gold, "grain": player.grain, "meat": player.meat, "flour": player.flour, "bread": player.bread, "prepared_meat": player.prepared_meat, "iron_ore": player.iron_ore, "iron": player.iron, "wood": player.wood, "stone": player.stone, "planks": player.planks, "tools": player.tools, "techs": player.researched_techs.duplicate(true), "respawns": player.pending_hero_respawns.duplicate(true)})
 	var groups: Dictionary = {}
 	for key in Selection.groups:
 		groups[key] = _ref_array(Selection.groups[key], refs)
@@ -296,7 +296,7 @@ static func validate(snapshot: Dictionary) -> Dictionary:
 		var team: int = int(row.get("team", 0))
 		if team <= 0 or teams.has(team) or not FactionDB.factions.has(StringName(row.get("faction", ""))) or int(row.get("gold", -1)) < 0:
 			return _failure("Facção ou recursos inválidos")
-		for key in ["grain", "meat", "flour", "bread", "prepared_meat", "iron_ore", "iron", "wood", "stone", "planks"]:
+		for key in ["grain", "meat", "flour", "bread", "prepared_meat", "iron_ore", "iron", "wood", "stone", "planks", "tools"]:
 			if int(row.get(key, 0)) < 0:
 				return _failure("Estoque de recurso inválido")
 		teams[team] = true
@@ -319,6 +319,8 @@ static func validate(snapshot: Dictionary) -> Dictionary:
 			if kind == "units":
 				if FactionDB.unit(uid).is_empty() or not row.get("links") is Dictionary or not row.get("meta") is Dictionary or not row.get("effects") is Array:
 					return _failure("Unidade inválida")
+				if not row.get("tool_equipped", false) is bool:
+					return _failure("Ferramenta equipada inválida")
 				if StringName(row.get("cargo_resource", &"gold")) not in [&"gold", &"wood", &"stone"]:
 					return _failure("Tipo de carga inválido")
 				if row.meta.has("ai_evac_until") and (not (row.meta.ai_evac_until is float or row.meta.ai_evac_until is int) or not is_finite(float(row.meta.ai_evac_until))):
@@ -392,6 +394,7 @@ static func restore_players(snapshot: Dictionary) -> void:
 		player.wood = maxi(0, int(row.get("wood", 0)))
 		player.stone = maxi(0, int(row.get("stone", 0)))
 		player.planks = maxi(0, int(row.get("planks", 0)))
+		player.tools = maxi(0, int(row.get("tools", 0)))
 		player.researched_techs = row.techs.duplicate(true)
 		player.pending_hero_respawns.assign(row.respawns)
 		if team == GameState.human_team:
@@ -462,6 +465,7 @@ static func restore_actors(world: Node, snapshot: Dictionary) -> void:
 			if row.fields.has(field):
 				actor.set(field, _copy(row.fields[field]))
 		actor._harvest_resource = StringName(row.get("cargo_resource", &"gold"))
+		actor.tool_equipped_2d = bool(row.get("tool_equipped", false))
 		for key in UNIT_LINKS:
 			actor.set(key, refs.get(int(row.links.get(key, 0)), null))
 		if actor.state == UnitBody.STATE_HARVEST:

@@ -12,7 +12,10 @@ const FactionArt := preload("res://scripts/data/faction_catalog.gd")
 const FactionPalette := preload("res://scripts/visual/faction_palette_2d.gd")
 const NativeTech := preload("res://scripts/native2d/research_support.gd")
 # Fixed recipe keys refer only to the owner's resource stocks.
+const QUARRY_RADIUS_2D := 8.0
 const REALM_RECIPES := {
+	&"quarry": {"input": "", "amount": 0, "output": "stone", "yield": 6, "seconds": 12.0, "label": "Extrai até 6 pedras da rocha próxima"},
+	&"forge": {"input": "iron", "amount": 2, "secondary_input": "planks", "secondary_amount": 1, "output": "tools", "yield": 2, "seconds": 14.0, "label": "2 ferro + 1 tábua → 2 ferramentas"},
 	&"bakery": {"input": "flour", "amount": 2, "output": "bread", "yield": 3, "seconds": 10.0, "label": "2 farinha → 3 pães"},
 	&"butcher": {"input": "meat", "amount": 2, "output": "prepared_meat", "yield": 2, "seconds": 12.0, "label": "2 carne crua → 2 porções preparadas"},
 	&"sawmill": {"input": "wood", "amount": 4, "output": "planks", "yield": 3, "seconds": 10.0, "label": "4 madeira → 3 tábuas"},
@@ -209,6 +212,8 @@ static func role_sign_2d(role: StringName) -> String:
 		&"butcher": return "Açougue"
 		&"granary": return "Celeiro"
 		&"warehouse": return "Armazém"
+		&"quarry": return "Pedreira"
+		&"forge": return "Forja"
 		&"iron_mine": return "Mina de ferro"
 		&"iron_smelter": return "Fundição"
 		&"stable", &"wind_stables": return "Estábulo"
@@ -295,6 +300,19 @@ func _draw_fallback_structure(size: Vector2, profile: Dictionary) -> void:
 		for i in range(3):
 			draw_rect(Rect2(-0.33+float(i)*0.24,-0.03,0.19,0.08),Color("#a95045"))
 		draw_rect(Rect2(-0.12,0.15,0.24,0.21),outline)
+	elif role == &"quarry":
+		draw_rect(Rect2(-0.46,-0.25,0.92,0.65),Color("#817f76"))
+		draw_colored_polygon(PackedVector2Array([Vector2(-0.45,0.18),Vector2(-0.26,-0.45),Vector2(0.09,-0.32),Vector2(0.42,0.18)]),Color("#aaa9a0"))
+		for i in range(3):
+			draw_rect(Rect2(-0.39+float(i)*0.27,0.22,0.21,0.15),Color("#c0bcb0"))
+	elif role == &"forge":
+		draw_rect(Rect2(-0.45,-0.19,0.90,0.60),wall)
+		draw_rect(Rect2(-0.48,-0.42,0.96,0.23),roof)
+		draw_rect(Rect2(0.19,-0.54,0.18,0.39),Color("#77716a"))
+		draw_rect(Rect2(-0.32,-0.02,0.38,0.30),outline)
+		draw_rect(Rect2(-0.26,0.03,0.26,0.18),Color("#ed913d") if agriculture_active else Color("#59453b"))
+		draw_rect(Rect2(0.10,0.19,0.30,0.10),Color("#969ca0"))
+		draw_rect(Rect2(0.19,0.29,0.12,0.13),outline)
 	elif role == &"sawmill":
 		draw_rect(Rect2(-0.45,-0.30,0.90,0.65),Color("#906b42"))
 		draw_rect(Rect2(-0.48,-0.43,0.96,0.20),roof)
@@ -635,12 +653,34 @@ func realm_recipe_2d() -> Dictionary:
 	return REALM_RECIPES.get(building_id, {}).duplicate()
 
 
+static func nearest_quarry_rock_2d(tree: SceneTree, at: Vector2) -> Node2D:
+	var nearest: Node2D
+	var distance: float = QUARRY_RADIUS_2D * QUARRY_RADIUS_2D
+	for rock in tree.get_nodes_in_group("natural_resources_2d"):
+		if not is_instance_valid(rock) or not rock.is_harvest_source() or rock.resource_kind_2d() != &"stone":
+			continue
+		var d: float = at.distance_squared_to(rock.world_position_2d())
+		if d <= distance and (nearest == null or d < distance):
+			nearest = rock
+			distance = d
+	return nearest
+
+
+func quarry_source_2d() -> Node2D:
+	return nearest_quarry_rock_2d(get_tree(), world_position_2d()) if is_inside_tree() and building_id == &"quarry" else null
+
+
 func realm_material_ready_2d() -> bool:
 	var recipe: Dictionary = realm_recipe_2d()
 	var player = GameState.get_player(team)
 	if recipe.is_empty() or player == null:
 		return false
-	return int(recipe.amount) == 0 or int(player.get(String(recipe.input))) >= int(recipe.amount)
+	if building_id == &"quarry":
+		return is_instance_valid(quarry_source_2d())
+	if int(recipe.amount) > 0 and int(player.get(String(recipe.input))) < int(recipe.amount):
+		return false
+	var secondary: int = int(recipe.get("secondary_amount", 0))
+	return secondary == 0 or int(player.get(String(recipe.get("secondary_input", "")))) >= secondary
 
 
 func realm_output_space_2d() -> bool:
@@ -677,7 +717,15 @@ func tick_realm_production_2d(delta: float) -> void:
 			agriculture_progress = 0.0
 			if int(recipe.amount) > 0:
 				player.set(String(recipe.input), int(player.get(String(recipe.input))) - int(recipe.amount))
-			player.set(String(recipe.output), int(player.get(String(recipe.output))) + int(recipe["yield"]))
+			var secondary: int = int(recipe.get("secondary_amount", 0))
+			if secondary > 0:
+				var key: String = String(recipe.secondary_input)
+				player.set(key, int(player.get(key)) - secondary)
+			var produced: int = int(recipe["yield"])
+			if building_id == &"quarry":
+				var rock: Node2D = quarry_source_2d()
+				produced = rock.extract_quarry_stone_2d(self, produced) if is_instance_valid(rock) else 0
+			player.set(String(recipe.output), int(player.get(String(recipe.output))) + produced)
 			if StringName(recipe.output) in player.FOOD_RESOURCES_2D:
 				player.note_food_storage_2d(world_position_2d())
 		# No extra work time is banked while input or storage is unavailable.
