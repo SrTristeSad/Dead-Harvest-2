@@ -2,7 +2,8 @@ extends Node
 ## Real native actors, fixed physics-frame workload, no graphical FPS claims.
 const Coords := preload("res://scripts/native2d/world_coords.gd")
 const UnitBody := preload("res://scripts/native2d/unit_2d.gd")
-const PAIRS := 100
+const DEFAULT_ARMY_SIZE := 200
+const SCALE_ARMY_SIZES := [400, 800]
 const FRAMES := 180
 var failures: int = 0
 
@@ -12,6 +13,18 @@ func _ready() -> void:
 
 
 func _run() -> void:
+	var army_size: int = DEFAULT_ARMY_SIZE
+	for arg in OS.get_cmdline_user_args():
+		if not arg.begins_with("--army="):
+			continue
+		var requested: String = arg.trim_prefix("--army=")
+		if not requested.is_valid_int() or int(requested) not in SCALE_ARMY_SIZES:
+			push_error("Invalid scale probe army size: use 400 or 800")
+			get_tree().quit(1)
+			return
+		army_size = int(requested)
+	var pair_goal: int = army_size / 2
+	var scale_mode: bool = army_size != DEFAULT_ARMY_SIZE
 	MapSession.clear()
 	var world = load("res://scenes/game_2d.tscn").instantiate()
 	world.enable_ai = false
@@ -25,31 +38,44 @@ func _run() -> void:
 	var initial: Dictionary = {}
 	var starts: Dictionary = {}
 	var pairs: int = 0
-	# Place opposed units in accessible adjacent cells. Space pairs apart so
-	# local steering, acquisition and simultaneous combat all run normally.
-	for y in range(-48, 49, 5):
-		for x in range(-48, 49, 5):
-			if pairs >= PAIRS:
-				break
-			var a := Vector2(x, y)
-			var b: Vector2 = a + Vector2(2, 0)
-			if not NavSystem.has_line_of_sight_2d(a, b):
-				continue
-			var left: Node = world.spawn_unit_2d(&"thornblade", human, a)
-			var right: Node = world.spawn_unit_2d(&"drudge", enemy, b)
-			if not is_instance_valid(left) or not is_instance_valid(right):
-				_expect(false, "Stress units spawn")
-				continue
-			for actor in [left, right]:
-				units.append(actor)
-				initial[actor.get_instance_id()] = actor.hp
-				starts[actor.get_instance_id()] = actor.world_position_2d()
-			left.attack_move_to_2d(b)
-			right.attack_move_to_2d(a)
-			pairs += 1
-		if pairs >= PAIRS:
+	# Keep the original 200-actor regression unchanged. Expanded tests
+	# use two armed rosters, with the same spacing and actual map navigation.
+	var anchors: Array[Vector2] = []
+	if scale_mode:
+		# Two checkerboard passes distribute both workloads across the
+		# map instead of crowding one corner with the first 200 pairs.
+		for parity in range(2):
+			for row in range(25):
+				for col in range(25):
+					if (row + col) % 2 == parity:
+						anchors.append(Vector2(-60 + col * 5, -60 + row * 5))
+	else:
+		for y in range(-48, 49, 5):
+			for x in range(-48, 49, 5):
+				anchors.append(Vector2(x, y))
+	var opponent: StringName = &"pit_reaver" if scale_mode else &"drudge"
+	for a in anchors:
+		if pairs >= pair_goal:
 			break
-	_expect(units.size() == PAIRS * 2, "Stress fixture contains 200 additional real units")
+		var b: Vector2 = a + Vector2(2, 0)
+		if not NavSystem.has_line_of_sight_2d(a, b):
+			continue
+		var left: Node = world.spawn_unit_2d(&"thornblade", human, a)
+		var right: Node = world.spawn_unit_2d(opponent, enemy, b)
+		if not is_instance_valid(left) or not is_instance_valid(right):
+			_expect(false, "Stress units spawn")
+			continue
+		for actor in [left, right]:
+			units.append(actor)
+			initial[actor.get_instance_id()] = actor.hp
+			starts[actor.get_instance_id()] = actor.world_position_2d()
+		left.attack_move_to_2d(b)
+		right.attack_move_to_2d(a)
+		pairs += 1
+	_expect(units.size() == army_size, "Stress fixture contains %d additional real units" % army_size)
+	if units.size() != army_size:
+		get_tree().quit(1)
+		return
 	var start_usec: int = Time.get_ticks_usec()
 	var peak_physics_ms: float = 0.0
 	var steady_samples: Array[float] = []
@@ -65,19 +91,25 @@ func _run() -> void:
 	var changed: int = 0
 	var moved: int = 0
 	var alive: int = 0
-	for actor in units:
+	var damaged_by_side: Array[int] = [0, 0]
+	for index in range(units.size()):
+		var actor = units[index]
 		if not is_instance_valid(actor) or actor.dead:
 			changed += 1
+			damaged_by_side[index % 2] += 1
 			continue
 		alive += 1
 		var id: int = actor.get_instance_id()
 		if actor.hp < int(initial[id]):
 			changed += 1
+			damaged_by_side[index % 2] += 1
 		if actor.world_position_2d().distance_to(starts[id]) > 0.1:
 			moved += 1
 		_expect(actor.world_position_2d().is_finite(), "Stress actor has finite coordinates")
 	_expect(changed > 0, "Real battle inflicts damage")
-	_expect(moved > 0 or changed > PAIRS, "Combatants move or resolve close combat")
+	_expect(moved > 0 or changed > pair_goal, "Combatants move or resolve close combat")
+	if scale_mode:
+		_expect(damaged_by_side[0] > 0 and damaged_by_side[1] > 0, "Both armed armies inflict and receive real combat damage")
 	_expect(GameState.match_active, "Large battle leaves match simulation active")
 	print("[STRESS] actors=%d frames=%d survivors=%d damaged_or_dead=%d moved_alive=%d elapsed_ms=%.2f peak_physics_ms=%.3f static_memory_before_mib=%.2f peak_static_memory_mib=%.2f nodes=%d" % [units.size(), FRAMES, alive, changed, moved, elapsed_ms, peak_physics_ms, memory_before / 1048576.0, peak_memory / 1048576.0, Performance.get_monitor(Performance.OBJECT_NODE_COUNT)])
 	steady_samples.sort()
@@ -86,6 +118,14 @@ func _run() -> void:
 		var p95: int = floori(float(steady_samples.size() - 1) * 0.95)
 		print("[STRESS STEADY] samples=%d median_monitor_ms=%.3f p95_monitor_ms=%.3f max_monitor_ms=%.3f warmup_frames=10" % [steady_samples.size(), steady_samples[mid], steady_samples[p95], steady_samples[-1]])
 	print("[STRESS NAV] ", NavSystem.grid.path_stats())
+	if scale_mode:
+		# Separate fresh-process workloads from the local regression
+		# fixtures below, which rely on the original sparse 200-unit map.
+		print("[STRESS SCALE] actors=%d pairs=%d frames=%d human_damaged_or_dead=%d enemy_damaged_or_dead=%d wall_ms_per_frame=%.3f peak_static_memory_mib=%.2f" % [units.size(), pairs, FRAMES, damaged_by_side[0], damaged_by_side[1], elapsed_ms / float(FRAMES), peak_memory / 1048576.0])
+		if failures == 0:
+			print("[PASS] native 2D scale probe: %d additional armed units" % army_size)
+		get_tree().quit(0 if failures == 0 else 1)
+		return
 	# Compare actual tower acquisition to the previous exhaustive scan.
 	# Place equidistant targets on opposite sides of a spatial bucket.
 	var tower_at := Vector2(48, 48)

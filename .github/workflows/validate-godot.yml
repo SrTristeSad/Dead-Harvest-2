@@ -133,6 +133,16 @@ jobs:
           set -euo pipefail
           timeout 120 /tmp/godot/godot --headless --path . --scene res://scenes/tests/native_2d_stress_probe.tscn 2>&1 | tee /tmp/nativestress.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Failed to load script' /tmp/nativestress.log; then exit 1; fi
+      - name: Run native 2D armed army scale probes (400 and 800 units)
+        shell: bash
+        run: |
+          set -euo pipefail
+          for army in 400 800; do
+            log="/tmp/nativearmy-${army}.log"
+            timeout 180 /tmp/godot/godot --headless --path . --scene res://scenes/tests/native_2d_stress_probe.tscn -- --army="$army" 2>&1 | tee "$log"
+            if grep -E 'SCRIPT ERROR:|Parse Error:|Failed to load script' "$log"; then exit 1; fi
+            grep -F "[PASS] native 2D scale probe: $army additional armed units" "$log"
+          done
       - name: Run native 2D extended AI-vs-AI economy and outcome probe
         shell: bash
         run: |
