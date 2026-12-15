@@ -111,13 +111,17 @@ func _run() -> void:
 	_expect(tower_candidates < world.unit_index.indexed_count, "Tower considers local candidates rather than whole army")
 	var first_hp: int = first.hp
 	var second_hp: int = second.hp
+	# Footguards receive their original Banner Discipline reduction,
+	# including from themselves. Test effective damage, not raw damage.
+	_expect(first._has_banner_discipline(), "Dardanor retains banner discipline under tower fire")
+	var expected_damage: int = maxi(1, roundi(float(tower.get_effective_damage()) * UnitBody.BANNER_DISCIPLINE_DAMAGE_MULT))
 	tower._tower_tick(0.016)
-	_expect(first.hp == first_hp - tower.get_effective_damage() and second.hp == second_hp, "Indexed tower applies original damage to selected target")
+	_expect(first.hp == first_hp - expected_damage and second.hp == second_hp, "Indexed tower respects original effective damage")
 	tower._tower_tick(0.016)
-	_expect(first.hp == first_hp - tower.get_effective_damage(), "Tower cooldown remains unchanged")
-	first.apply_damage(first.hp)
-	_expect(tower._tower_target_2d(world) == second, "Dead targets are excluded immediately")
-	second.apply_damage(second.hp)
+	_expect(first.hp == first_hp - expected_damage, "Tower cooldown remains unchanged")
+	first.apply_damage(first.hp * 3)
+	_expect(first.dead and tower._tower_target_2d(world) == second, "Dead targets are excluded immediately")
+	second.apply_damage(second.hp * 3)
 	_expect(tower._tower_target_2d(world) != boundary, "Strict range edge remains excluded")
 	# Count living allies of the same type and preserve Houndar's exact
 	# existing pack formula, including self exclusion and enemy filtering.
@@ -136,7 +140,22 @@ func _run() -> void:
 	pack_far.position = Coords.to_pixels(pack_at + Vector2(3, 0))
 	world.invalidate_unit_spatial_index()
 	_expect(is_equal_approx(pack._pack_damage_multiplier(), 1.2), "Repositioned ally restores pack bonus")
-	print("[STRESS LOCAL] tower_candidates=%d total_indexed=%d pack_candidates=%d" % [tower_candidates, world.unit_index.indexed_count, world.unit_index.last_candidates])
+	var pack_candidates: int = world.unit_index.last_candidates
+	# Area effects use exact current distances and stable traversal order.
+	# Compare both teams with the exhaustive implementation, including
+	# a remote center that is not the casting unit's current position.
+	for center in [pack_at, tower_at, Vector2(-40, -40)]:
+		for radius in [0.0, 4.0, 12.0, 999.0]:
+			for owner in [human, enemy]:
+				var exhaustive: Array = []
+				for actor in get_tree().get_nodes_in_group("team_%d" % owner):
+					if is_instance_valid(actor) and not actor.dead and actor.world_position_2d().distance_to(center) <= radius:
+						exhaustive.append(actor)
+				_expect(pack._units_in_radius(owner, center, radius) == exhaustive, "Indexed area query preserves exact membership and group order")
+	pack._units_in_radius(human, pack_at, 4.0)
+	var aura_candidates: int = world.unit_index.last_candidates
+	_expect(aura_candidates < world.unit_index.indexed_count, "Local aura avoids full army traversal")
+	print("[STRESS LOCAL] tower_candidates=%d total_indexed=%d pack_candidates=%d aura_candidates=%d" % [tower_candidates, world.unit_index.indexed_count, pack_candidates, aura_candidates])
 	# Verify visual suspension independent of the optional art pack.
 	var sample: Node = world.spawn_unit_2d(&"thornblade", human, Vector2(-55, 55))
 	if not is_instance_valid(sample._sprite):

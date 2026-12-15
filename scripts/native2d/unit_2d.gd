@@ -2401,9 +2401,20 @@ func use_power_2d(power_id: StringName, at: Vector2) -> bool:
 
 func _units_in_radius(owner: int, at: Vector2, radius: float) -> Array:
 	var found: Array = []
-	for actor in get_tree().get_nodes_in_group("team_%d" % owner):
-		if _is_live_actor(actor) and actor.has_method("is_native_rts_unit") and actor.world_position_2d().distance_to(at) <= radius:
+	var world: Node = get_tree().get_first_node_in_group("native_rts_world")
+	# Global effects already need to visit the army. Avoid iterating
+	# enormous empty spatial ranges for powers with a 999-unit radius.
+	var indexed: bool = is_instance_valid(world) and radius <= 48.0
+	var candidates: Array = world.nearby_units_2d(at, radius) if indexed else get_tree().get_nodes_in_group("team_%d" % owner)
+	for actor in candidates:
+		if _is_live_actor(actor) and actor.has_method("is_native_rts_unit") and actor.team == owner and actor.world_position_2d().distance_to(at) <= radius:
 			found.append(actor)
+	if indexed and found.size() > 1:
+		# Preserve original effect order, including chained damage/death
+		# effects and replay behavior, not the spatial bucket order.
+		found.sort_custom(func(a: Node, b: Node) -> bool:
+			return world.unit_index.order_of(a) < world.unit_index.order_of(b)
+		)
 	return found
 
 
