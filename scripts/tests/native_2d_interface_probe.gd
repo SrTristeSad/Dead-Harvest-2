@@ -542,6 +542,46 @@ func _run() -> void:
 		var art_spec: Dictionary = RealmArt.building_spec(food_id)
 		if ResourceLoader.exists(String(art_spec.root) + String(art_spec.file)):
 			_expect(RealmArt.building_texture(food_id) != null, "Installed food production texture loads")
+	# Warehouse only accepts raw building materials; gold still goes to the keep.
+	lumber.stop()
+	var warehouse_at: Vector2 = Vector2(24, 30)
+	var warehouse = world.spawn_building_2d(&"warehouse", team, warehouse_at, true)
+	var granary = world.spawn_building_2d(&"granary", team, Vector2(30, 30), true)
+	_expect(warehouse.accepts_harvest_delivery_2d(&"wood") and warehouse.accepts_harvest_delivery_2d(&"stone") and not warehouse.accepts_harvest_delivery_2d(&"gold"), "Warehouse accepts only supported materials")
+	_expect(not granary.is_harvest_source() and not warehouse.is_harvest_source(), "Storage never creates free resources")
+	lumber.global_position = warehouse.global_position + Coords.to_pixels(Vector2(2,0))
+	_expect(lumber._nearest_harvest_dropoff(&"wood") == warehouse and lumber._nearest_harvest_dropoff(&"gold") == own_keep, "Material delivery selects nearby warehouse but gold uses keep")
+	var wood_before: int = player.wood
+	lumber._harvest_cargo = 7
+	lumber._harvest_resource = &"wood"
+	lumber._harvest_returning = true
+	lumber._harvest_dropoff = warehouse
+	lumber.state = UnitBody.STATE_HARVEST
+	lumber._harvest_tick(0.1)
+	_expect(player.wood == wood_before + 7 and lumber.harvest_cargo() == 0, "Warehouse credits real cargo")
+	lumber._harvest_cargo = 5
+	lumber._harvest_resource = &"stone"
+	lumber._harvest_returning = true
+	lumber._harvest_dropoff = warehouse
+	lumber.state = UnitBody.STATE_HARVEST
+	warehouse.apply_damage(warehouse.hp)
+	lumber.global_position = own_keep.global_position + Coords.to_pixels(Vector2(3,0))
+	var stone_before: int = player.stone
+	lumber._harvest_tick(0.1)
+	_expect(player.stone == stone_before + 5 and lumber.harvest_cargo() == 0, "Destroyed warehouse reroutes cargo to keep")
+	# Granaries extend the global capacity for each food stock.
+	_expect(player.food_capacity_2d() == 240, "Granary adds 120 capacity per food")
+	player.bread = 238
+	player.flour = 2
+	_expect(lumber.start_harvest(bakery), "Baker accepts worker for storage test")
+	lumber.global_position = bakery.global_position + Coords.to_pixels(Vector2(1,0))
+	bakery.tick_realm_production_2d(10.0)
+	_expect(player.bread == 238 and player.flour == 2 and not bakery.agriculture_active, "Full output storage pauses batch without wasting input")
+	player.bread = 237
+	bakery.tick_realm_production_2d(10.0)
+	_expect(player.bread == 240 and player.flour == 0, "Batch fills storage exactly")
+	granary.apply_damage(granary.hp)
+	_expect(player.food_capacity_2d() == 120 and player.bread == 240 and not player.can_store_food_2d(&"bread",1), "Loss of capacity preserves existing stock")
 	_expect(_count_3d(world) == 0, "UI and spatial index add no 3D nodes")
 	if failures == 0:
 		print("[PASS] native 2D minimap, HUD and spatial index probe")

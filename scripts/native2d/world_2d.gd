@@ -636,15 +636,21 @@ func tick_agriculture_2d(delta: float) -> void:
 			if best == null:
 				continue
 			allocated["%d:%s" % [best.get_instance_id(),plot.building_id]] = true
-			plot.agriculture_active = true
-			plot.agriculture_progress += delta
-			var cycle: float = 24.0 if plot.building_id == &"wheat_field" else 30.0
-			while plot.agriculture_progress >= cycle:
-				plot.agriculture_progress -= cycle
-				if plot.building_id == &"wheat_field":
-					player.grain += 6
-				else:
-					player.meat += 4
+			var grain_plot: bool = plot.building_id == &"wheat_field"
+			var resource: StringName = &"grain" if grain_plot else &"meat"
+			var amount: int = 6 if grain_plot else 4
+			var cycle: float = 24.0 if grain_plot else 30.0
+			var remaining: float = delta
+			while remaining > 0.0 and player.can_store_food_2d(resource, amount):
+				var step: float = minf(remaining, cycle - plot.agriculture_progress)
+				plot.agriculture_progress += step
+				remaining -= step
+				if plot.agriculture_progress < cycle - 0.00001:
+					break
+				plot.agriculture_progress = 0.0
+				player.set(String(resource), int(player.get(String(resource))) + amount)
+				player.note_food_storage_2d(plot.world_position_2d())
+			plot.agriculture_active = player.can_store_food_2d(resource, amount)
 			plot.refresh_agriculture_art_2d()
 		for building in player.buildings:
 			if is_instance_valid(building) and building.has_realm_recipe_2d():
@@ -675,7 +681,7 @@ func assign_idle_harvesters_2d(limit: int = 4) -> int:
 		for source in sources:
 			if not source.can_accept_harvester(worker):
 				continue
-			if source.has_realm_recipe_2d() and not source.realm_material_ready_2d():
+			if source.has_realm_recipe_2d() and (not source.realm_material_ready_2d() or not source.realm_output_space_2d()):
 				continue
 			var d: float = at.distance_squared_to(source.world_position_2d())
 			if d < distance:
@@ -1540,6 +1546,10 @@ func _add_build_action(id: StringName, spec: Dictionary) -> void:
 	button.add_theme_constant_override("icon_max_width", 44)
 	var fp: Vector2 = spec.footprint
 	button.tooltip_text = "%s\nVida: %d | Área: %.0f × %.0f\nCusto: %s | Tempo: %.0fs" % [spec.get("display_name", id), int(spec.get("hp", 0)), fp.x, fp.y, GameState.building_cost_text_2d(id), float(spec.get("build_time", 0.0))]
+	if id == &"granary":
+		button.tooltip_text += "\n+120 de capacidade para cada tipo de alimento"
+	elif id == &"warehouse":
+		button.tooltip_text += "\nRecebe madeira e pedra dos trabalhadores"
 	if BuildingBody.REALM_RECIPES.has(id):
 		var recipe: Dictionary = BuildingBody.REALM_RECIPES[id]
 		button.tooltip_text += "\n%s / %.0fs · 1 trabalhador" % [recipe.label, float(recipe.seconds)]
@@ -1718,14 +1728,21 @@ func _refresh_match_hud() -> void:
 				_queue_details.text = "Treinando: %s %d%% (%.1fs) | Fila %d/8%s" % [item.get("display_name", b.queue[0]), clampi(progress, 0, 100), b.current_train_left, b.queue.size(), " | Depois: " + ", ".join(next) if not next.is_empty() else ""]
 			elif b.building_id in [&"wheat_field",&"cattle_pen"]:
 				var duration: float = 24.0 if b.building_id == &"wheat_field" else 30.0
-				_queue_details.text = "Produção: %d%% · %s" % [floori(b.agriculture_progress*100.0/duration),"Em atividade" if b.agriculture_active else "Precisa de fazenda próxima com trabalhador"]
+				var resource: StringName = &"grain" if b.building_id == &"wheat_field" else &"meat"
+				var amount: int = 6 if resource == &"grain" else 4
+				var plot_status: String = "Em atividade" if b.agriculture_active else ("Armazenamento cheio" if not p.can_store_food_2d(resource, amount) else "Precisa de fazenda próxima com trabalhador")
+				_queue_details.text = "Produção: %d%% · %s" % [floori(b.agriculture_progress*100.0/duration),plot_status]
+			elif b.building_id == &"granary":
+				_queue_details.text = "Capacidade por alimento: %d · Grãos %d | Carne %d | Farinha %d | Pães %d | Porções %d" % [p.food_capacity_2d(), p.grain, p.meat, p.flour, p.bread, p.prepared_meat]
+			elif b.building_id == &"warehouse":
+				_queue_details.text = "Depósito de madeira e pedra · Trabalhadores escolhem a entrega mais próxima"
 			elif b.is_gate_2d():
 				_queue_details.text = "Portão: %s" % ("Aberto" if b.gate_passable_2d() else ("Abrindo" if b.gate_target_open else ("Fechando" if b.gate_progress > 0.0 else "Fechado")))
 				if b.gate_target_open and not b.gate_clear_2d():
 					_queue_details.text += " · passagem ocupada"
 			elif b.has_realm_recipe_2d():
 				var recipe: Dictionary = b.realm_recipe_2d()
-				var status: String = "Em atividade" if b.agriculture_active else ("Aguardando trabalhador" if not b.realm_worker_present_2d() else "Falta matéria-prima")
+				var status: String = "Em atividade" if b.agriculture_active else ("Aguardando trabalhador" if not b.realm_worker_present_2d() else ("Armazenamento cheio" if not b.realm_output_space_2d() else "Falta matéria-prima"))
 				_queue_details.text = "%s · %d%% · %s" % [recipe.label, floori(b.agriculture_progress * 100.0 / float(recipe.seconds)), status]
 			elif b.is_harvest_source():
 				_queue_details.text = "Coleta: %.1f ouro/s por trabalhador | Vagas %d/%d" % [b.harvest_gold_per_second(), b.active_harvester_count(), b.harvest_worker_capacity()]

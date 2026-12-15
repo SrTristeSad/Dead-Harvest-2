@@ -91,6 +91,14 @@ func _run() -> void:
 	gate.tick_gate_2d(1.0)
 	var bakery = world.spawn_building_2d(&"bakery", team, Vector2(-20, 27), true)
 	bakery.agriculture_progress = 4.0
+	var granary = world.spawn_building_2d(&"granary", team, Vector2(-35, 25), true)
+	var warehouse = world.spawn_building_2d(&"warehouse", team, Vector2(-35, 32), true)
+	var courier = world.spawn_unit_2d(worker.unit_id, team, Vector2(-32, 32))
+	courier._harvest_resource = &"wood"
+	courier._harvest_cargo = 7
+	courier._harvest_returning = true
+	courier._harvest_dropoff = warehouse
+	courier.state = Unit.STATE_HARVEST
 	var snapshot: Dictionary = Save.capture(world)
 	_expect(Save.validate(snapshot).ok, "Snapshot validates")
 	var legacy: Dictionary = snapshot.duplicate(true)
@@ -119,6 +127,12 @@ func _run() -> void:
 	_expect(restored_player.wood == 17 and restored_player.stone == 12 and restored_player.planks == 6, "Wood, stone and planks survive reload")
 	_expect(restored_player.flour == 13 and restored_player.iron_ore == 9 and restored_player.iron == 5, "Industrial resource stocks survive reload")
 	_expect(restored_player.bread == 11 and restored_player.prepared_meat == 7, "Prepared food stock survives reload")
+	_expect(restored_player.food_capacity_2d() == 240, "Granary capacity reconstructed from saved buildings")
+	var loaded_delivery: bool = false
+	for actor in restored_player.units:
+		if actor.harvest_cargo() == 7 and actor.harvest_resource_2d() == &"wood":
+			loaded_delivery = actor._harvest_returning and is_instance_valid(actor._harvest_dropoff) and actor._harvest_dropoff.building_id == &"warehouse"
+	_expect(loaded_delivery, "Warehouse delivery survives save/load without a source")
 	var restored_bakery: bool = false
 	for building in restored_player.buildings:
 		if building.building_id == &"bakery":

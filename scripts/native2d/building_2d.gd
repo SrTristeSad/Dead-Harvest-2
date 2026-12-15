@@ -39,6 +39,7 @@ var _sprite: Sprite2D
 var agriculture_progress: float = 0.0
 var agriculture_active: bool = false
 var _agriculture_art_clock: float = 0.0
+var _storage_art_left: float = 0.0
 var _owner: String
 var gate_progress: float = 0.0
 var gate_target_open: bool = false
@@ -184,7 +185,8 @@ func _process(delta: float) -> void:
 	if _in_fog or not is_instance_valid(_sprite) or not _sprite.has_meta("realm_art"):
 		return
 	# Living cattle can move independently of the meat production cycle.
-	var active: bool = not dead and not under_construction and GameState.match_active and (building_id == &"cattle_pen" or agriculture_active)
+	_storage_art_left = maxf(0.0, _storage_art_left - delta)
+	var active: bool = not dead and not under_construction and GameState.match_active and (building_id == &"cattle_pen" or agriculture_active or _storage_art_left > 0.0)
 	if active:
 		var frames: int = int(RealmArt.building_spec(building_id).get("frames", 1))
 		_agriculture_art_clock = fposmod(_agriculture_art_clock + delta, float(frames) / RealmArt.FPS)
@@ -205,6 +207,8 @@ static func role_sign_2d(role: StringName) -> String:
 		&"sawmill": return "Serraria"
 		&"bakery": return "Padaria"
 		&"butcher": return "Açougue"
+		&"granary": return "Celeiro"
+		&"warehouse": return "Armazém"
 		&"iron_mine": return "Mina de ferro"
 		&"iron_smelter": return "Fundição"
 		&"stable", &"wind_stables": return "Estábulo"
@@ -262,6 +266,20 @@ func _draw_fallback_structure(size: Vector2, profile: Dictionary) -> void:
 		for x in [-0.22,0.18]:
 			draw_rect(Rect2(x-0.09,-0.10,0.22,0.16),Color("#e0c9a7"))
 			draw_circle(Vector2(x+0.13,-0.04),0.07,Color("#76503c"))
+	elif role in [&"granary", &"warehouse"]:
+		var grain_store: bool = role == &"granary"
+		draw_rect(Rect2(-0.46,-0.19,0.92,0.59),wall)
+		draw_colored_polygon(PackedVector2Array([Vector2(-0.49,-0.20),Vector2(0,-0.54),Vector2(0.49,-0.20)]),roof)
+		draw_rect(Rect2(-0.19,-0.04,0.38,0.44),outline)
+		for i in range(3):
+			var at := Vector2(-0.35+float(i)*0.32,0.43)
+			if grain_store:
+				draw_circle(at,0.10,Color("#d7bf82"))
+				draw_line(at-Vector2(0.06,0.06),at+Vector2(0.06,-0.06),Color("#93744c"),0.018)
+			else:
+				draw_rect(Rect2(at-Vector2(0.12,0.10),Vector2(0.24,0.20)),Color("#a57b4d"))
+				draw_rect(Rect2(at-Vector2(0.12,0.10),Vector2(0.24,0.20)),outline,false,0.018)
+				draw_line(at-Vector2(0.10,0.08),at+Vector2(0.10,0.08),Color("#d6ae70"),0.025)
 	elif role == &"bakery":
 		draw_rect(Rect2(-0.44,-0.16,0.88,0.55),wall)
 		draw_colored_polygon(PackedVector2Array([Vector2(-0.49,-0.17),Vector2(0,-0.50),Vector2(0.49,-0.17)]),roof)
@@ -596,6 +614,19 @@ func is_harvest_source() -> bool:
 	return is_economy() and not under_construction and not dead and (harvest_gold_per_second() > 0.0 or has_realm_recipe_2d())
 
 
+func accepts_harvest_delivery_2d(resource: StringName) -> bool:
+	if dead or under_construction:
+		return false
+	if is_keep():
+		return resource in [&"gold", &"wood", &"stone"]
+	return building_id == &"warehouse" and resource in [&"wood", &"stone"]
+
+
+func note_storage_activity_2d() -> void:
+	if not dead and not under_construction and building_id in [&"warehouse", &"granary"]:
+		_storage_art_left = 1.65
+
+
 func has_realm_recipe_2d() -> bool:
 	return REALM_RECIPES.has(building_id)
 
@@ -612,6 +643,12 @@ func realm_material_ready_2d() -> bool:
 	return int(recipe.amount) == 0 or int(player.get(String(recipe.input))) >= int(recipe.amount)
 
 
+func realm_output_space_2d() -> bool:
+	var recipe: Dictionary = realm_recipe_2d()
+	var player = GameState.get_player(team)
+	return player != null and not recipe.is_empty() and player.can_store_food_2d(StringName(recipe.output), int(recipe["yield"]))
+
+
 func realm_worker_present_2d() -> bool:
 	_prune_harvesters()
 	for worker in _assigned_harvesters:
@@ -626,12 +663,12 @@ func tick_realm_production_2d(delta: float) -> void:
 	var was_active: bool = agriculture_active
 	agriculture_active = false
 	var player = GameState.get_player(team)
-	if delta > 0.0 and not dead and not under_construction and player != null and realm_worker_present_2d() and realm_material_ready_2d():
+	if delta > 0.0 and not dead and not under_construction and player != null and realm_worker_present_2d() and realm_material_ready_2d() and realm_output_space_2d():
 		var recipe: Dictionary = REALM_RECIPES[building_id]
 		var cycle: float = float(recipe.seconds)
 		var remaining: float = delta
 		agriculture_active = true
-		while remaining > 0.0 and realm_material_ready_2d():
+		while remaining > 0.0 and realm_material_ready_2d() and realm_output_space_2d():
 			var step: float = minf(remaining, cycle - agriculture_progress)
 			agriculture_progress += step
 			remaining -= step
@@ -641,8 +678,10 @@ func tick_realm_production_2d(delta: float) -> void:
 			if int(recipe.amount) > 0:
 				player.set(String(recipe.input), int(player.get(String(recipe.input))) - int(recipe.amount))
 			player.set(String(recipe.output), int(player.get(String(recipe.output))) + int(recipe["yield"]))
-		# Do not bank extra time once the last available input was consumed.
-		agriculture_active = realm_material_ready_2d()
+			if StringName(recipe.output) in player.FOOD_RESOURCES_2D:
+				player.note_food_storage_2d(world_position_2d())
+		# No extra work time is banked while input or storage is unavailable.
+		agriculture_active = realm_material_ready_2d() and realm_output_space_2d()
 	if was_active != agriculture_active:
 		queue_redraw()
 

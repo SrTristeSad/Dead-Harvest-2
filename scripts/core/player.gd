@@ -24,6 +24,37 @@ var researched_techs: Dictionary = {}  # tech_id:StringName -> true
 var pending_hero_respawns: Array[Dictionary] = []
 
 
+# Shared food stocks are limited per resource, not by a single competing pool.
+# Losing storage never destroys previously saved or produced food.
+const FOOD_RESOURCES_2D := [&"grain", &"meat", &"flour", &"bread", &"prepared_meat"]
+const BASE_FOOD_CAPACITY_2D := 120
+const GRANARY_CAPACITY_2D := 120
+
+
+func food_capacity_2d() -> int:
+	return BASE_FOOD_CAPACITY_2D + count_finished_buildings_of(&"granary") * GRANARY_CAPACITY_2D
+
+
+func can_store_food_2d(resource: StringName, amount: int) -> bool:
+	if resource not in FOOD_RESOURCES_2D:
+		return true
+	return amount >= 0 and int(get(String(resource))) + amount <= food_capacity_2d()
+
+
+func note_food_storage_2d(at: Vector2) -> void:
+	var nearest: Node2D
+	var distance: float = INF
+	for b in buildings:
+		if not is_instance_valid(b) or not b is Node2D or b.dead or b.under_construction or b.building_id != &"granary":
+			continue
+		var d: float = at.distance_squared_to(b.world_position_2d())
+		if d < distance:
+			distance = d
+			nearest = b
+	if is_instance_valid(nearest):
+		nearest.note_storage_activity_2d()
+
+
 func add_building(b: Object) -> void:
 	if not buildings.has(b):
 		buildings.append(b)

@@ -86,6 +86,13 @@ func _seed_buildings() -> void:
 	buildings[&"bakery"]["materials"] = {"wood": 12, "stone": 6}
 	_building("butcher", "Açougue", KIND_ECONOMY, 0, 7.0, 220, [], 0.0, Vector2(4, 4))
 	buildings[&"butcher"]["materials"] = {"wood": 10, "stone": 4}
+	# Storage and drop-off sites have no passive income.
+	_building("granary", "Celeiro", KIND_ECONOMY, 0, 7.0, 260, [], 0.0, Vector2(4, 4))
+	buildings[&"granary"]["materials"] = {"wood": 16, "stone": 6}
+	buildings[&"granary"]["harvest_capacity"] = 0
+	_building("warehouse", "Armazém", KIND_ECONOMY, 0, 9.0, 330, [], 0.0, Vector2(4, 4))
+	buildings[&"warehouse"]["materials"] = {"wood": 20, "stone": 10}
+	buildings[&"warehouse"]["harvest_capacity"] = 0
 	# Native physical barriers, paid in materials rather than gold.
 	_building("palisade", "Paliçada horizontal", KIND_BARRIER, 0, 4.0, 200, [], 0.0, Vector2(3, 1))
 	_building("palisade_vertical", "Paliçada vertical", KIND_BARRIER, 0, 4.0, 200, [], 0.0, Vector2(1, 3))
@@ -198,6 +205,8 @@ func placeable_building_ids() -> Array[StringName]:
 		ids.append(&"windmill")
 		ids.append(&"bakery")
 		ids.append(&"butcher")
+		ids.append(&"granary")
+		ids.append(&"warehouse")
 		ids.append(&"sawmill")
 		ids.append(&"iron_mine")
 		ids.append(&"iron_smelter")

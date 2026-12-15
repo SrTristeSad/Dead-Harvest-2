@@ -867,7 +867,9 @@ func start_harvest(source: Node) -> bool:
 		return false
 	if not source.can_accept_harvester(self):
 		return false
-	var dropoff: Node2D = _nearest_harvest_dropoff()
+	var next_kind: StringName = _harvest_source_kind_2d(source)
+	var delivery_kind: StringName = _harvest_resource if _harvest_cargo > 0 else next_kind
+	var dropoff: Node2D = _nearest_harvest_dropoff(delivery_kind)
 	if dropoff == null:
 		return false
 	_cancel_orders()
@@ -875,27 +877,49 @@ func start_harvest(source: Node) -> bool:
 		return false
 	_harvest_target = source
 	_harvest_dropoff = dropoff
-	var next_kind: StringName = _harvest_source_kind_2d(source)
 	_harvest_returning = _harvest_cargo >= HARVEST_CARGO_CAPACITY or (_harvest_cargo > 0 and (_harvest_resource != next_kind or (source.has_method("has_realm_recipe_2d") and source.has_realm_recipe_2d())))
 	state = STATE_HARVEST
 	_plan_custom_path(dropoff.world_position_2d() if _harvest_returning else source.world_position_2d())
 	return true
 
 
-func _nearest_harvest_dropoff() -> Node2D:
+func _valid_harvest_dropoff_2d(site: Variant, resource: StringName) -> bool:
+	return is_instance_valid(site) and site is Node2D and not site.dead and site.team == team and site.has_method("accepts_harvest_delivery_2d") and site.accepts_harvest_delivery_2d(resource)
+
+
+func _nearest_harvest_dropoff(resource: StringName = &"gold") -> Node2D:
 	var player = GameState.get_player(team)
-	var best: Node2D
-	var distance: float = INF
+	var candidates: Array[Node2D] = []
 	if player == null:
 		return null
 	for building in player.buildings:
-		if not _is_live_actor(building) or not building.is_keep() or building.under_construction:
+		if _valid_harvest_dropoff_2d(building, resource):
+			candidates.append(building)
+	if candidates.size() <= 1:
+		return candidates[0] if not candidates.is_empty() else null
+	# Compare reachable path lengths at assignment and departure, not every frame.
+	var best: Node2D
+	var fallback: Node2D
+	var best_distance: float = INF
+	var fallback_distance: float = INF
+	var at: Vector2 = world_position_2d()
+	for building in candidates:
+		var d: float = at.distance_to(building.world_position_2d())
+		if d < fallback_distance:
+			fallback = building
+			fallback_distance = d
+		if d <= HARVEST_DROPOFF_RANGE + _building_edge_radius(building):
+			return building
+		var route: Array[Vector2] = NavSystem.find_path_2d(at, building.world_position_2d())
+		if route.is_empty() or route[-1].distance_to(building.world_position_2d()) > HARVEST_DROPOFF_RANGE + _building_edge_radius(building):
 			continue
-		var d: float = world_position_2d().distance_to(building.world_position_2d())
-		if d < distance:
-			distance = d
+		var length: float = at.distance_to(route[0])
+		for i in range(1, route.size()):
+			length += route[i - 1].distance_to(route[i])
+		if length < best_distance:
+			best_distance = length
 			best = building
-	return best
+	return best if best != null else fallback
 
 
 func _harvest_tick(delta: float) -> void:
@@ -904,8 +928,9 @@ func _harvest_tick(delta: float) -> void:
 			stop()
 			return
 		_harvest_returning = true
-	if not _is_live_actor(_harvest_dropoff) or _harvest_dropoff.under_construction:
-		_harvest_dropoff = _nearest_harvest_dropoff()
+	var delivery_kind: StringName = _harvest_resource if _harvest_cargo > 0 else (_harvest_source_kind_2d(_harvest_target) if _harvest_source_valid_2d(_harvest_target) else &"gold")
+	if not _valid_harvest_dropoff_2d(_harvest_dropoff, delivery_kind):
+		_harvest_dropoff = _nearest_harvest_dropoff(delivery_kind)
 		if _harvest_dropoff == null:
 			stop()
 			return
@@ -928,6 +953,7 @@ func _harvest_tick(delta: float) -> void:
 					if owner != null:
 						owner.stone += _harvest_cargo
 				_: GameState.add_gold(team, _harvest_cargo)
+			_harvest_dropoff.note_storage_activity_2d()
 		_harvest_cargo = 0
 		_harvest_returning = false
 		if not _harvest_source_valid_2d(_harvest_target):
@@ -966,7 +992,11 @@ func _harvest_tick(delta: float) -> void:
 		_harvest_accum += float(whole - gathered)
 	if _harvest_cargo >= HARVEST_CARGO_CAPACITY or not _harvest_source_valid_2d(_harvest_target):
 		_harvest_returning = true
-		_plan_custom_path(_harvest_dropoff.world_position_2d())
+		_harvest_dropoff = _nearest_harvest_dropoff(_harvest_resource)
+		if _harvest_dropoff != null:
+			_plan_custom_path(_harvest_dropoff.world_position_2d())
+		else:
+			stop()
 
 
 func working_at_realm_site_2d(site: Node2D) -> bool:
