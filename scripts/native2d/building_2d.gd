@@ -144,7 +144,8 @@ func _make_sprite() -> void:
 		if _sprite != null:
 			add_child(_sprite)
 		return
-	var supplied: Sprite2D = RealmArt.make_building(building_id, Coords.to_pixels(get_footprint()))
+	var variant: int = RealmArt.house_variant_2d(world_position_2d()) if building_id == &"house" else 0
+	var supplied: Sprite2D = RealmArt.make_building(building_id, Coords.to_pixels(get_footprint()), variant)
 	if supplied != null:
 		_sprite = supplied
 		add_child(_sprite)
@@ -212,6 +213,7 @@ static func role_sign_2d(role: StringName) -> String:
 		&"butcher": return "Açougue"
 		&"granary": return "Celeiro"
 		&"warehouse": return "Armazém"
+		&"house": return "Moradia"
 		&"quarry": return "Pedreira"
 		&"forge": return "Forja"
 		&"iron_mine": return "Mina de ferro"
@@ -359,6 +361,10 @@ func _draw_fallback_structure(size: Vector2, profile: Dictionary) -> void:
 		draw_colored_polygon(PackedVector2Array([Vector2(0,peak),Vector2(0.49,-0.04),Vector2(0,0.17)]), roof.darkened(0.25))
 		draw_rect(Rect2(-0.10,0.14,0.20,0.30), outline)
 		match role:
+			&"house":
+				for x in [-0.32, 0.23]:
+					draw_rect(Rect2(x,0.05,0.15,0.17),Color("#e4bf79"))
+					draw_line(Vector2(x+0.075,0.05),Vector2(x+0.075,0.22),outline,0.015)
 			&"farm":
 				for i in range(3):
 					draw_rect(Rect2(-0.42+float(i)*0.29,0.31,0.21,0.12), Color("#bda35d"))
@@ -802,6 +808,8 @@ func training_block_reason(uid: StringName) -> String:
 	var train_cost: int = FactionDB.unit_train_cost(uid)
 	if queue.size() + batch_count > 8:
 		return "Fila sem espaço para %d unidade(s)" % batch_count
+	if not p.has_population_space_2d(batch_count):
+		return "Moradias insuficientes (%d/%d incluindo fila)" % [p.population_used_2d() + p.population_reserved_2d(), p.population_capacity_2d()]
 	if not GameState.can_afford(team, train_cost):
 		return "Ouro insuficiente (faltam %d)" % maxi(0, train_cost - p.gold)
 	return ""
@@ -836,6 +844,10 @@ func _producer_tick(delta: float) -> void:
 	current_train_left = max(0.0, current_train_left - delta * _effective_train_speed_mult())
 	queue_redraw()
 	if current_train_left <= 0.0:
+		var owner = GameState.get_player(team)
+		# Existing paid queues are preserved if homes are lost during training.
+		if owner != null and owner.kind == GameState.HUMAN and owner.population_used_2d() >= owner.population_capacity_2d():
+			return
 		var uid: StringName = queue.pop_front()
 		var squad_tag: StringName = queue_squad_tags.pop_front() if not queue_squad_tags.is_empty() else &""
 		_spawn_unit(uid, squad_tag)

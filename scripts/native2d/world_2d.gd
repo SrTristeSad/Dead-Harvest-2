@@ -586,6 +586,8 @@ func _physics_process(delta: float) -> void:
 		var step: float = _agriculture_accum
 		_agriculture_accum = 0.0
 		tick_agriculture_2d(step)
+		for player in GameState.players.values():
+			player.tick_population_food_2d(step)
 	var pending: Array[Dictionary] = []
 	for entry in _pending_husk_rebirths:
 		entry.left = float(entry.left) - delta
@@ -827,7 +829,7 @@ func _build_overlay() -> void:
 	_status.text = "Ouro · Exército · Trabalhadores"
 	resource_panel.add_child(_status)
 	_notice_label = Label.new()
-	_notice_label.position = Vector2(20, 158)
+	_notice_label.position = Vector2(20, 190)
 	_notice_label.add_theme_font_size_override("font_size", 17)
 	_notice_label.add_theme_color_override("font_outline_color", Color.BLACK)
 	_notice_label.add_theme_constant_override("outline_size", 4)
@@ -1549,7 +1551,9 @@ func _add_build_action(id: StringName, spec: Dictionary) -> void:
 	button.add_theme_constant_override("icon_max_width", 44)
 	var fp: Vector2 = spec.footprint
 	button.tooltip_text = "%s\nVida: %d | Área: %.0f × %.0f\nCusto: %s | Tempo: %.0fs" % [spec.get("display_name", id), int(spec.get("hp", 0)), fp.x, fp.y, GameState.building_cost_text_2d(id), float(spec.get("build_time", 0.0))]
-	if id == &"granary":
+	if id == &"house":
+		button.tooltip_text += "\n+8 vagas para a população"
+	elif id == &"granary":
 		button.tooltip_text += "\n+120 de capacidade para cada tipo de alimento"
 	elif id == &"warehouse":
 		button.tooltip_text += "\nRecebe madeira e pedra dos trabalhadores"
@@ -1701,6 +1705,7 @@ func _refresh_match_hud() -> void:
 		else:
 			army += 1
 	_status.text = "Ouro %d  |  Grãos %d  |  Carne crua %d  |  Farinha %d\nPães %d  |  Carne preparada %d  |  Madeira %d  |  Pedra %d  |  Tábuas %d\nMinério %d  |  Ferro %d  |  Ferramentas %d\nExército %d  |  Trabalhadores %d (%d livres)  |  %02d:%02d  %s" % [p.gold, p.grain, p.meat, p.flour, p.bread, p.prepared_meat, p.wood, p.stone, p.planks, p.iron_ore, p.iron, p.tools, army, workers, idle, int(GameState.match_time) / 60, int(GameState.match_time) % 60, _match_result]
+	_status.text += "\nPopulação %d/%d (+%d na fila)  |  Refeições %d/30s  |  %s" % [p.population_used_2d(), p.population_capacity_2d(), p.population_reserved_2d(), p.food_demand_2d(), ("Alimentados +10%" if p.food_supplied_2d else ("Sem refeições" if p.food_cycle_started_2d else "Primeira refeição pendente"))]
 	if temporary > 0:
 		_status.text += "   |   Invocações %d" % temporary
 	if is_instance_valid(_idle_button):
@@ -1729,12 +1734,16 @@ func _refresh_match_hud() -> void:
 				for i in range(1, b.queue.size()):
 					next.append(String(FactionDB.unit(b.queue[i]).get("display_name", b.queue[i])))
 				_queue_details.text = "Treinando: %s %d%% (%.1fs) | Fila %d/8%s" % [item.get("display_name", b.queue[0]), clampi(progress, 0, 100), b.current_train_left, b.queue.size(), " | Depois: " + ", ".join(next) if not next.is_empty() else ""]
+				if b.current_train_left <= 0.0 and p.kind == GameState.HUMAN and p.population_used_2d() >= p.population_capacity_2d():
+					_queue_details.text += " · Aguardando moradia"
 			elif b.building_id in [&"wheat_field",&"cattle_pen"]:
 				var duration: float = 24.0 if b.building_id == &"wheat_field" else 30.0
 				var resource: StringName = &"grain" if b.building_id == &"wheat_field" else &"meat"
 				var amount: int = 6 if resource == &"grain" else 4
 				var plot_status: String = "Em atividade" if b.agriculture_active else ("Armazenamento cheio" if not p.can_store_food_2d(resource, amount) else "Precisa de fazenda próxima com trabalhador")
 				_queue_details.text = "Produção: %d%% · %s" % [floori(b.agriculture_progress*100.0/duration),plot_status]
+			elif b.building_id == &"house":
+				_queue_details.text = "Moradia: +8 vagas · População %d/%d · Reservadas %d" % [p.population_used_2d(), p.population_capacity_2d(), p.population_reserved_2d()]
 			elif b.building_id == &"granary":
 				_queue_details.text = "Capacidade por alimento: %d · Grãos %d | Carne %d | Farinha %d | Pães %d | Porções %d" % [p.food_capacity_2d(), p.grain, p.meat, p.flour, p.bread, p.prepared_meat]
 			elif b.building_id == &"warehouse":

@@ -97,6 +97,9 @@ func _seed_buildings() -> void:
 	buildings[&"quarry"]["materials"] = {"wood": 18, "stone": 6}
 	_building("forge", "Forja", KIND_ECONOMY, 0, 10.0, 320, [], 0.0, Vector2(4, 4))
 	buildings[&"forge"]["materials"] = {"wood": 14, "stone": 18}
+	_building("house", "Moradia", KIND_ECONOMY, 0, 6.0, 180, [], 0.0, Vector2(3, 3))
+	buildings[&"house"]["materials"] = {"wood": 12, "stone": 4}
+	buildings[&"house"]["harvest_capacity"] = 0
 	# Native physical barriers, paid in materials rather than gold.
 	_building("palisade", "Paliçada horizontal", KIND_BARRIER, 0, 4.0, 200, [], 0.0, Vector2(3, 1))
 	_building("palisade_vertical", "Paliçada vertical", KIND_BARRIER, 0, 4.0, 200, [], 0.0, Vector2(1, 3))
@@ -211,6 +214,7 @@ func placeable_building_ids() -> Array[StringName]:
 		ids.append(&"butcher")
 		ids.append(&"granary")
 		ids.append(&"warehouse")
+		ids.append(&"house")
 		ids.append(&"quarry")
 		ids.append(&"forge")
 		ids.append(&"sawmill")

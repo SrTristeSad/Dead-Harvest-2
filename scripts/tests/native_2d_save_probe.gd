@@ -101,6 +101,11 @@ func _run() -> void:
 	courier._harvest_returning = true
 	courier._harvest_dropoff = warehouse
 	courier.state = Unit.STATE_HARVEST
+	var home = world.spawn_building_2d(&"house", team, Vector2(-40, 25), true)
+	var saved_capacity: int = player.population_capacity_2d()
+	player.food_cycle_elapsed_2d = 14.5
+	player.food_supplied_2d = true
+	player.food_cycle_started_2d = true
 	var snapshot: Dictionary = Save.capture(world)
 	_expect(Save.validate(snapshot).ok, "Snapshot validates")
 	var legacy: Dictionary = snapshot.duplicate(true)
@@ -128,6 +133,8 @@ func _run() -> void:
 	_expect(is_equal_approx(GameState.match_time, 153.25) and restored_player.gold == gold, "Clock and gold")
 	_expect(restored_player.wood == 17 and restored_player.stone == 12 and restored_player.planks == 6, "Wood, stone and planks survive reload")
 	_expect(restored_player.tools == 2, "Tool stock survives reload")
+	_expect(restored_player.population_capacity_2d() == saved_capacity, "Housing capacity restored")
+	_expect(is_equal_approx(restored_player.food_cycle_elapsed_2d,14.5) and restored_player.food_supplied_2d and restored_player.food_cycle_started_2d, "Food cycle and bonus restored without duplicate consumption")
 	var equipped_restored: bool = false
 	for actor in restored_player.units:
 		if actor.harvest_cargo() == 13 and actor.tool_equipped_2d:

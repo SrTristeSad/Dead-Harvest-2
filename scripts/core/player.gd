@@ -17,6 +17,9 @@ var wood: int = 0
 var stone: int = 0
 var planks: int = 0
 var tools: int = 0
+var food_cycle_elapsed_2d: float = 0.0
+var food_supplied_2d: bool = false
+var food_cycle_started_2d: bool = false
 var buildings: Array = []   # Array of Building nodes
 var units: Array = []       # Array of Unit nodes
 var researched_techs: Dictionary = {}  # tech_id:StringName -> true
@@ -30,6 +33,68 @@ var pending_hero_respawns: Array[Dictionary] = []
 const FOOD_RESOURCES_2D := [&"grain", &"meat", &"flour", &"bread", &"prepared_meat"]
 const BASE_FOOD_CAPACITY_2D := 120
 const GRANARY_CAPACITY_2D := 120
+
+
+const KEEP_POPULATION_2D := 40
+const HOUSE_POPULATION_2D := 8
+const FOOD_INTERVAL_2D := 30.0
+const FED_WORK_MULT_2D := 1.10
+
+
+func population_used_2d() -> int:
+	var total: int = 0
+	for unit in units:
+		if not is_instance_valid(unit) or unit.dead or unit.has_meta("temporary_summon") or unit.has_meta("mirage_decoy"):
+			continue
+		total += 1
+	return total
+
+
+func population_reserved_2d() -> int:
+	var total: int = 0
+	for building in buildings:
+		if is_instance_valid(building) and not building.dead and not building.under_construction and "queue" in building:
+			total += building.queue.size()
+	return total
+
+
+func population_capacity_2d() -> int:
+	return count_finished_buildings_of(&"keep") * KEEP_POPULATION_2D + count_finished_buildings_of(&"house") * HOUSE_POPULATION_2D
+
+
+func has_population_space_2d(amount: int) -> bool:
+	# The legacy AI does not yet build houses; preserve its original strategy.
+	return kind != GameState.HUMAN or (amount >= 0 and population_used_2d() + population_reserved_2d() + amount <= population_capacity_2d())
+
+
+func food_demand_2d() -> int:
+	return ceili(float(population_used_2d()) / 8.0)
+
+
+func tick_population_food_2d(delta: float) -> void:
+	if kind != GameState.HUMAN or delta <= 0.0 or not is_finite(delta):
+		return
+	if population_used_2d() == 0:
+		food_cycle_elapsed_2d = 0.0
+		food_supplied_2d = false
+		food_cycle_started_2d = false
+		return
+	food_cycle_elapsed_2d += delta
+	while food_cycle_elapsed_2d >= FOOD_INTERVAL_2D:
+		food_cycle_elapsed_2d -= FOOD_INTERVAL_2D
+		var demand: int = food_demand_2d()
+		food_cycle_started_2d = true
+		# Spend only complete rations. Insufficient supplies never harm units
+		# or consume partial meals without a corresponding benefit.
+		food_supplied_2d = bread + prepared_meat >= demand
+		if food_supplied_2d:
+			var from_bread: int = mini(bread, demand)
+			bread -= from_bread
+			prepared_meat -= demand - from_bread
+
+
+func food_work_multiplier_2d() -> float:
+	return FED_WORK_MULT_2D if kind == GameState.HUMAN and food_supplied_2d else 1.0
 
 
 func food_capacity_2d() -> int:

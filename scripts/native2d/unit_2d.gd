@@ -976,7 +976,7 @@ func _harvest_tick(delta: float) -> void:
 		return
 	_play_animation(&"attack")
 	var natural: bool = _harvest_target.has_method("take_resource_2d")
-	var source_rate: float = _harvest_target.harvest_rate_2d() * natural_tool_multiplier_2d() if natural else _harvest_target.harvest_gold_per_second()
+	var source_rate: float = _harvest_target.harvest_rate_2d() * natural_tool_multiplier_2d() * food_work_multiplier_2d() if natural else _harvest_target.harvest_gold_per_second()
 	if source_rate <= 0.0:
 		return
 	_harvest_accum += source_rate * delta
@@ -1039,10 +1039,14 @@ func _clear_harvest_assignment() -> void:
 	_harvest_returning = false
 	_harvest_accum = 0.0
 
+func food_work_multiplier_2d() -> float:
+	var owner = GameState.get_player(team)
+	return owner.food_work_multiplier_2d() if owner != null else 1.0
+
+
 func _builder_build_speed_multiplier() -> float:
-	if unit_id == &"censurer" and get_faction_id() == &"ashen":
-		return CENSURER_BUILD_SPEED_MULT
-	return 1.0
+	var base: float = CENSURER_BUILD_SPEED_MULT if unit_id == &"censurer" and get_faction_id() == &"ashen" else 1.0
+	return base * food_work_multiplier_2d()
 
 func _make_sprite() -> void:
 	if unit_id == &"walking_oak":

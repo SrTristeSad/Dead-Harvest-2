@@ -6,6 +6,14 @@ const EXPANSION := "res://assets/expansao_reino/sprites/"
 const CELL := Vector2i(192, 192)
 const ANCHOR := Vector2(96, 184)
 const FPS := 8.0
+const HOUSE_FILES := [
+	"moradias/casa_azul_alta.png",
+	"moradias/casa_azul_grande.png",
+	"moradias/casa_azul_media.png",
+	"moradias/casa_palha_grande.png",
+	"moradias/casa_palha_pequena.png",
+	"moradias/casa_vermelha.png",
+]
 const BUILDINGS := {
 	&"quarry": {"file": "construcoes/pedreira_animado.png", "root": EXPANSION, "columns": 4, "rows": 3, "frames": 12},
 	&"forge": {"file": "construcoes/forja_animado.png", "root": EXPANSION, "columns": 4, "rows": 3, "frames": 12},
@@ -27,6 +35,8 @@ static var _textures: Dictionary = {}
 
 
 static func building_spec(id: StringName) -> Dictionary:
+	if id == &"house":
+		return {"file": HOUSE_FILES[0], "root": EXPANSION, "columns": 1, "rows": 1, "frames": 1}
 	return BUILDINGS.get(id, {}).duplicate(true)
 
 
@@ -97,8 +107,14 @@ static func make_barrier_2d(id: StringName, pixel_footprint: Vector2, frame: int
 	return sprite
 
 
+static func house_variant_2d(at: Vector2) -> int:
+	return posmod(roundi(at.x * 7.0) + roundi(at.y * 13.0), HOUSE_FILES.size())
+
+
 static func building_texture(id: StringName, frame: int = 0) -> AtlasTexture:
 	var spec: Dictionary = building_spec(id)
+	if id == &"house":
+		spec.file = HOUSE_FILES[posmod(frame, HOUSE_FILES.size())]
 	if spec.is_empty():
 		return null
 	var texture: Texture2D = _load_texture(String(spec.file), CELL * Vector2i(int(spec.columns), int(spec.rows)), String(spec.get("root", ROOT)))
@@ -123,8 +139,8 @@ static func wheat_texture(stage: int) -> AtlasTexture:
 	return atlas
 
 
-static func make_building(id: StringName, pixel_footprint: Vector2) -> Sprite2D:
-	var atlas: AtlasTexture = wheat_texture(0) if id == &"wheat_field" else building_texture(id)
+static func make_building(id: StringName, pixel_footprint: Vector2, variant: int = 0) -> Sprite2D:
+	var atlas: AtlasTexture = wheat_texture(0) if id == &"wheat_field" else building_texture(id, variant)
 	if atlas == null:
 		return null
 	var sprite := Sprite2D.new()
