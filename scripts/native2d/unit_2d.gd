@@ -21,6 +21,8 @@ const AUTO_ACQUIRE_RANGE_MULT := 1.5
 # Automatic engagements during a march are local; explicit attack orders
 # remain unrestricted. Distances use the same world units as attack range.
 const MARCH_CHASE_MIN := 6.0
+const CAVALRY_INTERCEPT_RADIUS := 6.0
+const CAVALRY_SCREEN_WIDTH := 1.5
 const MARCH_CHASE_RANGE_MULT := 2.0
 const MARCH_REJOIN_SCAN_DELAY := 0.75
 const SUPPORT_ESCORT_MAX_RADIUS := 12.0
@@ -639,6 +641,59 @@ func _wave_siege_supported_2d(defense: Node, origin: Vector2) -> bool:
 	return false
 
 
+func _wave_cavalry_intercept_2d(origin: Vector2, attack_range: float) -> Node2D:
+	# A short opportunistic charge, bounded by the existing march leash.
+	# Only exposed ranged troops with an actual faction matchup bonus
+	# qualify; this is not a new attack type or a damage multiplier.
+	if not NavSystem.is_ready_for_queries():
+		return null
+	var enemy: int = GameState.enemy_team_of(team)
+	var neighbors: Array = _nearby_units_2d(CAVALRY_INTERCEPT_RADIUS + 4.0)
+	var screens: Array[Node] = []
+	var targets: Array[Node] = []
+	for actor in neighbors:
+		if not _is_live_actor(actor) or actor.team != enemy or not actor.can_attack() or actor.can_build() or not _can_see_target(actor):
+			continue
+		var reach: float = float(actor.data.get("attack_range", 0.0))
+		if reach < 4.0 and not actor._is_hard_disabled():
+			screens.append(actor)
+		elif actor.get_archetype() == FactionDB.ARCH_RANGED and not actor.is_hero() and not actor._can_fire_while_attack_moving() and _matchup_damage_2d(actor) > int(data.damage):
+			targets.append(actor)
+	var defenses: Array = []
+	if not targets.is_empty():
+		defenses = get_tree().get_nodes_in_group("buildings_team_%d" % enemy)
+	var best: Node2D
+	var best_distance: float = CAVALRY_INTERCEPT_RADIUS + 0.0001
+	for actor in targets:
+		var at: Vector2 = actor.world_position_2d()
+		var distance: float = origin.distance_to(at)
+		if distance <= attack_range or distance > CAVALRY_INTERCEPT_RADIUS or distance >= best_distance:
+			continue
+		# A blocked straight approach is not an exposed charge lane.
+		if not NavSystem.grid.has_line_of_sight(origin, at):
+			continue
+		var covered: bool = false
+		var direction: Vector2 = (at - origin).normalized()
+		for screen in screens:
+			var point: Vector2 = screen.world_position_2d()
+			var along: float = (point - origin).dot(direction)
+			if (along > 0.0 and along < distance and Geometry2D.get_closest_point_to_segment(point, origin, at).distance_to(point) <= CAVALRY_SCREEN_WIDTH) or point.distance_to(at) <= float(screen.data.get("attack_range", 0.0)) + 0.5:
+				covered = true
+				break
+		if covered:
+			continue
+		for defense in defenses:
+			if not _is_live_actor(defense) or not defense.is_defense() or defense.under_construction or defense.get_effective_damage() <= 0 or not _can_see_target(defense):
+				continue
+			if at.distance_to(defense.world_position_2d()) < defense.get_effective_range():
+				covered = true
+				break
+		if not covered:
+			best = actor
+			best_distance = distance
+	return best
+
+
 func _try_auto_acquire_enemy() -> bool:
 	if not can_attack():
 		return false
@@ -691,6 +746,12 @@ func _try_auto_acquire_enemy() -> bool:
 		best_priority = priority
 		best_distance = distance
 		nearest = actor
+	# Do not abandon any attack already in weapon reach. Only deployed
+	# melee cavalry may widen the acquisition scan for exposed archers.
+	if siege_wave and not moving_fire and not protected_support and attack_range < 4.0 and get_archetype() == FactionDB.ARCH_CAVALRY and best_priority <= 0:
+		var interception: Node2D = _wave_cavalry_intercept_2d(origin, attack_range)
+		if is_instance_valid(interception):
+			nearest = interception
 	# Identify a breach engagement even when the blocking wall was
 	# selected by the ordinary in-range acquisition scan.
 	var barrier: Node2D
