@@ -19,6 +19,7 @@ const KIND_ECONOMY := &"economy"
 const KIND_PRODUCER := &"producer"
 const KIND_DEFENSE := &"defense"
 const KIND_PROP := &"prop"
+const KIND_BARRIER := &"barrier"
 const PRODUCER_UPGRADE_COST := 400
 const PRODUCER_UPGRADE_TIME := 15.0
 const PRODUCER_UPGRADE_HP_MULT := 1.5
@@ -80,6 +81,17 @@ func _seed_buildings() -> void:
 	_building("windmill", "Moinho", KIND_ECONOMY, 120, 8.0, 250, [], 0.0, Vector2(4, 4))
 	_building("iron_mine", "Mina de ferro", KIND_ECONOMY, 160, 8.0, 350, [], 0.0, Vector2(4, 4))
 	_building("iron_smelter", "Fundição de ferro", KIND_ECONOMY, 180, 10.0, 400, [], 0.0, Vector2(4, 4))
+	# Native physical barriers, paid in materials rather than gold.
+	_building("palisade", "Paliçada horizontal", KIND_BARRIER, 0, 4.0, 200, [], 0.0, Vector2(3, 1))
+	_building("palisade_vertical", "Paliçada vertical", KIND_BARRIER, 0, 4.0, 200, [], 0.0, Vector2(1, 3))
+	_building("stone_wall", "Muralha horizontal", KIND_BARRIER, 0, 6.0, 550, [], 0.0, Vector2(3, 1))
+	_building("stone_wall_vertical", "Muralha vertical", KIND_BARRIER, 0, 6.0, 550, [], 0.0, Vector2(1, 3))
+	_building("realm_gate", "Portão de pedra", KIND_BARRIER, 0, 9.0, 700, [], 0.0, Vector2(4, 1.5))
+	for id in [&"palisade", &"palisade_vertical"]:
+		buildings[id]["materials"] = {"wood": 8}
+	for id in [&"stone_wall", &"stone_wall_vertical"]:
+		buildings[id]["materials"] = {"stone": 12}
+	buildings[&"realm_gate"]["materials"] = {"wood": 8, "stone": 16}
 	# Producers — each has a faction-specific unit set, looked up via _producer_units.
 	_building("barracks", "Barracks", KIND_PRODUCER, 200, 10.0, 500, [], 0.0, Vector2(4, 4))
 	_building("archery", "Archery", KIND_PRODUCER, 250, 11.0, 400, [], 0.0, Vector2(4, 4))
@@ -177,6 +189,7 @@ func placeable_building_ids() -> Array[StringName]:
 	if GameState.native_2d_match:
 		ids.append(&"wheat_field")
 		ids.append(&"cattle_pen")
+		ids.append_array([&"palisade", &"palisade_vertical", &"stone_wall", &"stone_wall_vertical", &"realm_gate"])
 		ids.append(&"windmill")
 		ids.append(&"sawmill")
 		ids.append(&"iron_mine")

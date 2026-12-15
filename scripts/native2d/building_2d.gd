@@ -38,6 +38,9 @@ var agriculture_progress: float = 0.0
 var agriculture_active: bool = false
 var _agriculture_art_clock: float = 0.0
 var _owner: String
+var gate_progress: float = 0.0
+var gate_target_open: bool = false
+const GATE_DURATION := 1.0
 const SquadScript := preload("res://scripts/core/squad.gd")
 signal died(building: Node)
 signal build_progress(ratio: float)
@@ -93,6 +96,8 @@ func _ready() -> void:
 	CommandBus.register_node(self, &"building")
 	refresh_effective_max_hp()
 	_make_sprite()
+	if is_gate_2d():
+		_sync_gate_2d()
 	if _sprite != null and under_construction:
 		_sprite.modulate = Color(0.6, 0.6, 0.6, 0.75)
 
@@ -128,6 +133,11 @@ func set_selected(value: bool) -> void:
 
 func _make_sprite() -> void:
 	set_process(false)
+	if data.get("kind", &"") == FactionDB.KIND_BARRIER:
+		_sprite = RealmArt.make_barrier_2d(building_id, Coords.to_pixels(get_footprint()), roundi(gate_progress * 7.0))
+		if _sprite != null:
+			add_child(_sprite)
+		return
 	var supplied: Sprite2D = RealmArt.make_building(building_id, Coords.to_pixels(get_footprint()))
 	if supplied != null:
 		_sprite = supplied
@@ -188,6 +198,7 @@ static func role_sign_2d(role: StringName) -> String:
 		&"farm": return "Fazenda"
 		&"wheat_field": return "Trigo"
 		&"cattle_pen": return "Curral"
+		&"realm_gate": return "Portão"
 		&"windmill": return "Moinho"
 		&"sawmill": return "Serraria"
 		&"iron_mine": return "Mina de ferro"
@@ -216,7 +227,23 @@ func _draw_fallback_structure(size: Vector2, profile: Dictionary) -> void:
 		wall = wall.darkened(0.22)
 		roof = roof.darkened(0.22)
 	draw_set_transform(Vector2.ZERO, 0.0, size)
-	if role == &"wheat_field":
+	if role in [&"palisade", &"palisade_vertical", &"stone_wall", &"stone_wall_vertical", &"realm_gate"]:
+		var wooden: bool = role in [&"palisade", &"palisade_vertical"]
+		var tint: Color = Color("#906038") if wooden else Color("#a19e96")
+		if role == &"realm_gate":
+			for side in [-1.0, 1.0]:
+				draw_rect(Rect2(side*0.41-0.09,-0.65,0.18,1.15),tint)
+				var span: float = 0.32 * (1.0-gate_progress)
+				if span > 0.0:
+					draw_rect(Rect2(-0.32 if side < 0 else 0.32-span,-0.40,span,0.85),Color("#795233"))
+		else:
+			draw_rect(Rect2(-0.5,-0.5,1.0,1.0),tint)
+			var vertical: bool = role in [&"palisade_vertical", &"stone_wall_vertical"]
+			for i in range(1,5):
+				var d: float = -0.5+float(i)*0.2
+				draw_line(Vector2(-0.5,d) if vertical else Vector2(d,-0.5),Vector2(0.5,d) if vertical else Vector2(d,0.5),outline,0.025)
+			draw_rect(Rect2(-0.5,-0.5,1.0,1.0),outline,false,0.025)
+	elif role == &"wheat_field":
 		draw_rect(Rect2(-0.48,-0.35,0.96,0.72),Color("#795635"))
 		var growth: int = clampi(floori(agriculture_progress / 6.0),0,3)
 		for row in range(4):
@@ -348,12 +375,68 @@ func _draw() -> void:
 			draw_rect(Rect2(train_bar.position, Vector2(train_bar.size.x * progress, train_bar.size.y)), Color("#e4c16a"))
 
 
+func is_gate_2d() -> bool:
+	return building_id == &"realm_gate"
+
+
+func gate_passable_2d() -> bool:
+	return is_gate_2d() and not dead and not under_construction and gate_target_open and gate_progress >= 1.0
+
+
+func gate_clear_2d() -> bool:
+	# Conservative margin protects units crossing or standing by the opening.
+	var area := Rect2(world_position_2d() - get_footprint() * 0.5, get_footprint()).grow(0.85)
+	for unit in get_tree().get_nodes_in_group("units"):
+		if is_instance_valid(unit) and not unit.dead and area.has_point(unit.world_position_2d()):
+			return false
+	return true
+
+
+func toggle_gate_2d() -> bool:
+	if not is_gate_2d() or dead or under_construction or not GameState.match_active:
+		return false
+	if gate_target_open and not gate_clear_2d():
+		return false
+	gate_target_open = not gate_target_open
+	_sync_gate_2d()
+	return true
+
+
+func _sync_gate_2d() -> void:
+	if not is_gate_2d() or dead:
+		return
+	var passable: bool = gate_passable_2d()
+	collision_layer = 0 if passable else 1
+	if passable:
+		NavSystem.release_area_2d(_owner)
+	else:
+		NavSystem.reserve_area_2d(_owner, world_position_2d(), get_footprint())
+	if is_instance_valid(_sprite) and _sprite.texture is AtlasTexture:
+		var atlas: AtlasTexture = _sprite.texture as AtlasTexture
+		var index: int = clampi(floori(gate_progress * 8.0), 0, 7)
+		@warning_ignore("integer_division")
+		var row: int = index / 4
+		atlas.region = Rect2((index % 4) * 192, row * 192, 192, 192)
+	queue_redraw()
+
+
+func tick_gate_2d(delta: float) -> void:
+	if not is_gate_2d() or dead or under_construction or delta <= 0.0:
+		return
+	var next: float = move_toward(gate_progress, 1.0 if gate_target_open else 0.0, delta / GATE_DURATION)
+	if not is_equal_approx(next, gate_progress):
+		gate_progress = next
+		_sync_gate_2d()
+
+
 func _physics_process(delta: float) -> void:
 	if dead or not GameState.match_active:
 		return
 	_tick_train_speed_buffs(delta)
 	if under_construction:
 		_construction_tick(delta)
+	elif is_gate_2d():
+		tick_gate_2d(delta)
 	elif upgrading_producer:
 		_producer_upgrade_tick(delta)
 	elif researching_tech:

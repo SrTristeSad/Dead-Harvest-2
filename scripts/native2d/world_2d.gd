@@ -1337,6 +1337,9 @@ func _populate_commands() -> void:
 		var building = Selection.building
 		var p = GameState.get_player(team)
 		if p != null and not building.under_construction:
+			if building.is_gate_2d():
+				_add_action("Fechar portão" if building.gate_target_open else "Abrir portão", _toggle_selected_gate_2d, false, &"gate")
+				return
 			if building.upgrading_producer or building.researching_tech:
 				return
 			if building.can_upgrade_tier():
@@ -1490,6 +1493,8 @@ func _build_icon(id: StringName, team: int) -> Texture2D:
 	if _build_icons.has(key):
 		return _build_icons[key]
 	var supplied: Texture2D = RealmArt.wheat_texture(3) if id == &"wheat_field" else RealmArt.building_texture(id)
+	if supplied == null:
+		supplied = RealmArt.barrier_texture_2d(id)
 	if supplied != null:
 		_build_icons[key] = supplied
 		return supplied
@@ -1527,14 +1532,14 @@ func _build_icon(id: StringName, team: int) -> Texture2D:
 
 
 func _add_build_action(id: StringName, spec: Dictionary) -> void:
-	_add_action("%s\n%d ouro · %.0fs" % [spec.get("display_name", id), spec.get("cost", 0), float(spec.get("build_time", 0.0))], _set_build_mode.bind(id), false, &"build", id)
+	_add_action("%s\n%s · %.0fs" % [spec.get("display_name", id), GameState.building_cost_text_2d(id), float(spec.get("build_time", 0.0))], _set_build_mode.bind(id), false, &"build", id)
 	var button: Button = _command_panel.get_child(_command_panel.get_child_count() - 1)
 	button.custom_minimum_size.x = 190
 	button.icon = _build_icon(id, GameState.human_team)
 	button.expand_icon = true
 	button.add_theme_constant_override("icon_max_width", 44)
 	var fp: Vector2 = spec.footprint
-	button.tooltip_text = "%s\nVida: %d | Área: %.0f × %.0f\nCusto: %d ouro | Tempo: %.0fs" % [spec.get("display_name", id), int(spec.get("hp", 0)), fp.x, fp.y, int(spec.get("cost", 0)), float(spec.get("build_time", 0.0))]
+	button.tooltip_text = "%s\nVida: %d | Área: %.0f × %.0f\nCusto: %s | Tempo: %.0fs" % [spec.get("display_name", id), int(spec.get("hp", 0)), fp.x, fp.y, GameState.building_cost_text_2d(id), float(spec.get("build_time", 0.0))]
 	if BuildingBody.REALM_RECIPES.has(id):
 		var recipe: Dictionary = BuildingBody.REALM_RECIPES[id]
 		button.tooltip_text += "\n%s / %.0fs · 1 trabalhador" % [recipe.label, float(recipe.seconds)]
@@ -1546,8 +1551,9 @@ func build_preview_reason_2d(id: StringName, at: Vector2) -> String:
 	var spec: Dictionary = FactionDB.building(id)
 	if spec.is_empty():
 		return "Estrutura indisponível"
-	if not GameState.can_afford(GameState.human_team, int(spec.get("cost", 0))):
-		return "Ouro insuficiente"
+	var cost_reason: String = GameState.building_cost_block_reason_2d(GameState.human_team, id)
+	if not cost_reason.is_empty():
+		return cost_reason
 	var reason: String = "Selecione um trabalhador apto"
 	for unit in _commandable_units():
 		if not unit.can_build_structure(id):
@@ -1577,6 +1583,14 @@ func _place_selected_building() -> void:
 	if int(result.get("applied", 0)) > 0:
 		_build_mode = &""
 	queue_redraw()
+
+
+func _toggle_selected_gate_2d() -> void:
+	if Selection.has_building() and Selection.building.team == GameState.human_team and Selection.building.is_gate_2d():
+		var result: Dictionary = CommandBus.submit_native_2d(&"toggle_gate", GameState.human_team, [], Selection.building)
+		if not result.get("ok", false):
+			_push_match_notice("gate_occupied", "Não é possível fechar: passagem ocupada.", false)
+		_refresh_commands()
 
 
 func _train_selected(id: StringName) -> void:
@@ -1705,6 +1719,10 @@ func _refresh_match_hud() -> void:
 			elif b.building_id in [&"wheat_field",&"cattle_pen"]:
 				var duration: float = 24.0 if b.building_id == &"wheat_field" else 30.0
 				_queue_details.text = "Produção: %d%% · %s" % [floori(b.agriculture_progress*100.0/duration),"Em atividade" if b.agriculture_active else "Precisa de fazenda próxima com trabalhador"]
+			elif b.is_gate_2d():
+				_queue_details.text = "Portão: %s" % ("Aberto" if b.gate_passable_2d() else ("Abrindo" if b.gate_target_open else ("Fechando" if b.gate_progress > 0.0 else "Fechado")))
+				if b.gate_target_open and not b.gate_clear_2d():
+					_queue_details.text += " · passagem ocupada"
 			elif b.has_realm_recipe_2d():
 				var recipe: Dictionary = b.realm_recipe_2d()
 				var status: String = "Em atividade" if b.agriculture_active else ("Aguardando trabalhador" if not b.realm_worker_present_2d() else "Falta matéria-prima")
@@ -2609,12 +2627,13 @@ func _action_available(kind: StringName, id: StringName) -> bool:
 	if kind == &"build":
 		for actor in Selection.units:
 			if is_instance_valid(actor) and not actor.dead and actor.team == team and actor.can_build_structure(id):
-				return GameState.can_afford(team, int(FactionDB.building(id).get("cost", -1)))
+				return GameState.building_cost_block_reason_2d(team, id).is_empty()
 		return false
 	if not Selection.has_building() or Selection.building.team != team:
 		return false
 	var b = Selection.building
 	match kind:
+		&"gate": return b.is_gate_2d() and not b.under_construction and (not b.gate_target_open or b.gate_clear_2d())
 		&"train": return b.can_enqueue_unit(id)
 		&"tower": return b.can_upgrade_tier() and GameState.can_afford(team, b.next_tier_cost())
 		&"upgrade": return b.can_upgrade_producer() and GameState.can_afford(team, b.next_producer_upgrade_cost())

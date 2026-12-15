@@ -485,6 +485,35 @@ func _run() -> void:
 	lumber.global_position = Coords.to_pixels(sawmill.world_position_2d() + Vector2(1,0))
 	sawmill.tick_realm_production_2d(10.0)
 	_expect(player.wood == 1 and player.planks == 3, "Sawmill consumes wood and produces planks")
+	# Physical barriers use independent material stocks, not gold.
+	player.wood = 8
+	player.stone = 16
+	var gold_before_gate: int = player.gold
+	_expect(GameState.pay_building_cost_2d(team, &"realm_gate"), "Gate costs wood and stone")
+	_expect(player.wood == 0 and player.stone == 0 and player.gold == gold_before_gate, "No gold charged for gate")
+	_expect(not GameState.pay_building_cost_2d(team, &"realm_gate"), "Insufficient material is rejected atomically")
+	GameState.refund_building_cost_2d(team, &"realm_gate")
+	_expect(player.wood == 8 and player.stone == 16, "Refund restores exact materials")
+	var gate_at := Vector2(-2, 24)
+	var gate = world.spawn_building_2d(&"realm_gate", team, gate_at, true)
+	_expect(not gate.gate_passable_2d() and gate.collision_layer == 1 and not NavSystem.grid.is_cell_walkable(NavSystem.grid.world_to_cell(gate_at)), "Closed gate blocks physics and navigation")
+	_expect(CommandBus.submit_native_2d(&"toggle_gate", team, [], gate).ok, "Owner can open gate")
+	gate.tick_gate_2d(0.5)
+	_expect(not gate.gate_passable_2d(), "Opening gate remains blocked")
+	gate.tick_gate_2d(0.5)
+	_expect(gate.gate_passable_2d() and gate.collision_layer == 0, "Fully open gate releases collision")
+	lumber.global_position = gate.global_position
+	_expect(not gate.toggle_gate_2d(), "Closing cannot trap a unit")
+	lumber.global_position = gate.global_position + Coords.to_pixels(Vector2(0,5))
+	_expect(gate.toggle_gate_2d() and not gate.gate_passable_2d() and gate.collision_layer == 1, "Closing re-reserves the obstacle")
+	gate.tick_gate_2d(1.0)
+	_expect(is_zero_approx(gate.gate_progress), "Closing animation reaches closed state")
+	_expect(not CommandBus.submit_native_2d(&"toggle_gate", enemy, [], gate).ok, "Enemy cannot operate gate")
+	var wall_at := Vector2(-6,24)
+	var wall = world.spawn_building_2d(&"stone_wall", team, wall_at, true)
+	_expect(wall.collision_layer == 1 and not NavSystem.grid.is_cell_walkable(NavSystem.grid.world_to_cell(wall_at)), "Wall reserves physical obstacle")
+	wall.apply_damage(wall.hp)
+	_expect(wall.dead and wall.collision_layer == 0, "Destroyed wall releases collision")
 	_expect(_count_3d(world) == 0, "UI and spatial index add no 3D nodes")
 	if failures == 0:
 		print("[PASS] native 2D minimap, HUD and spatial index probe")

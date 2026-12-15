@@ -184,7 +184,7 @@ static func capture(world: Node) -> Dictionary:
 				effects.append(row)
 			units.append({"ref": id, "id": actor.unit_id, "team": actor.team, "at": actor.world_position_2d(), "fields": _fields(actor, UNIT_FIELDS + TACTICAL_FIELDS), "cargo_resource": actor.harvest_resource_2d(), "links": links, "meta": meta, "effects": effects})
 		elif id > 0 and actor.has_method("get_building_id"):
-			buildings.append({"ref": id, "id": actor.building_id, "team": actor.team, "at": actor.world_position_2d(), "fields": _fields(actor, BUILDING_FIELDS), "agriculture_progress": actor.agriculture_progress, "queue": actor.queue.duplicate(), "tags": actor.queue_squad_tags.duplicate()})
+			buildings.append({"ref": id, "id": actor.building_id, "team": actor.team, "at": actor.world_position_2d(), "fields": _fields(actor, BUILDING_FIELDS), "agriculture_progress": actor.agriculture_progress, "gate_progress": actor.gate_progress, "gate_target_open": actor.gate_target_open, "queue": actor.queue.duplicate(), "tags": actor.queue_squad_tags.duplicate()})
 		elif "prop_id" in actor:
 			props.append({"ref": id, "remaining": actor.resource_remaining, "id": actor.prop_id, "at": Coords.to_world(actor.global_position), "scale": actor.size_multiplier, "regrown": actor.is_in_group("regrown_trees"), "team": int(actor.get_meta("team", 0))})
 		elif actor.has_method("available") and actor.is_in_group("corpses") and actor.available():
@@ -348,6 +348,10 @@ static func validate(snapshot: Dictionary) -> Dictionary:
 			else:
 				if FactionDB.building(uid).is_empty() or not row.get("queue") is Array or not row.get("tags") is Array or row.queue.size() != row.tags.size():
 					return _failure("Construção ou fila inválida")
+				if uid == &"realm_gate":
+					var progress: float = float(row.get("gate_progress", 0.0))
+					if not is_finite(progress) or progress < 0.0 or progress > 1.0 or not row.get("gate_target_open", false) is bool:
+						return _failure("Estado de portão inválido")
 				if int(fields.tier) < 1 or int(fields.tier) > 3:
 					return _failure("Nível de torre inválido")
 				for train_id in row.queue:
@@ -420,6 +424,8 @@ static func restore_actors(world: Node, snapshot: Dictionary) -> void:
 		_apply_fields(actor, row.fields, BUILDING_FIELDS)
 		var cycle: float = float(actor.realm_recipe_2d().get("seconds", 24.0 if actor.building_id == &"wheat_field" else 30.0))
 		actor.agriculture_progress = clampf(float(row.get("agriculture_progress", 0.0)), 0.0, cycle - 0.001)
+		actor.gate_progress = clampf(float(row.get("gate_progress", 0.0)), 0.0, 1.0)
+		actor.gate_target_open = bool(row.get("gate_target_open", false))
 		actor.queue.assign(row.queue)
 		actor.queue_squad_tags.assign(row.tags)
 		world.actors.add_child(actor)

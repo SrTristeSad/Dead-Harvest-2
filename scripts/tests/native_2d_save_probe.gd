@@ -84,6 +84,9 @@ func _run() -> void:
 	player.iron = 5
 	var mill = world.spawn_building_2d(&"windmill", team, Vector2(-20, 20), true)
 	mill.agriculture_progress = 7.0
+	var gate = world.spawn_building_2d(&"realm_gate", team, Vector2(-30, 20), true)
+	gate.toggle_gate_2d()
+	gate.tick_gate_2d(1.0)
 	var snapshot: Dictionary = Save.capture(world)
 	_expect(Save.validate(snapshot).ok, "Snapshot validates")
 	var legacy: Dictionary = snapshot.duplicate(true)
@@ -116,6 +119,11 @@ func _run() -> void:
 		if building.building_id == &"windmill":
 			restored_mill = is_equal_approx(building.agriculture_progress, 7.0)
 	_expect(restored_mill, "Industrial batch progress survives reload")
+	var restored_gate: bool = false
+	for building in restored_player.buildings:
+		if building.building_id == &"realm_gate":
+			restored_gate = building.gate_passable_2d() and building.collision_layer == 0
+	_expect(restored_gate, "Open gate remains passable after reload")
 	var loaded_worker: Node2D
 	var loaded_machine: Node2D
 	var loaded_korrin: Node2D

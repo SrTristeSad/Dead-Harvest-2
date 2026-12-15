@@ -2,6 +2,7 @@ extends RefCounted
 ## Native 2D author-supplied building art. The atlas is NOT a collision shape.
 ## Missing optional assets must never prevent a match from loading.
 const ROOT := "res://assets/banners_realm/"
+const EXPANSION := "res://assets/expansao_reino/sprites/"
 const CELL := Vector2i(192, 192)
 const ANCHOR := Vector2(96, 184)
 const FPS := 8.0
@@ -46,6 +47,48 @@ static func frame_region(id: StringName, frame: int) -> Rect2:
 	@warning_ignore("integer_division")
 	var row: int = index / columns
 	return Rect2(Vector2(index % columns, row) * Vector2(CELL), Vector2(CELL))
+
+
+static func barrier_texture_2d(id: StringName, frame: int = 0) -> AtlasTexture:
+	var path: String
+	var region: Rect2
+	if id == &"realm_gate":
+		path = EXPANSION + "construcoes/portao_animado.png"
+		var index: int = clampi(frame, 0, 7)
+		@warning_ignore("integer_division")
+		var row: int = index / 4
+		region = Rect2((index % 4) * 192, row * 192, 192, 192)
+	elif id in [&"stone_wall", &"stone_wall_vertical"]:
+		path = EXPANSION + "muralhas/" + ("vertical.png" if id == &"stone_wall_vertical" else "reta_01.png")
+		region = Rect2(36,35,23,53) if id == &"stone_wall_vertical" else Rect2(18,40,61,48)
+	else:
+		return null
+	if not ResourceLoader.exists(path):
+		return null
+	var tex: Texture2D = load(path) as Texture2D
+	if tex == null or not Rect2(Vector2.ZERO, tex.get_size()).encloses(region):
+		return null
+	var atlas := AtlasTexture.new()
+	atlas.atlas = tex
+	atlas.region = region
+	atlas.filter_clip = true
+	return atlas
+
+
+static func make_barrier_2d(id: StringName, pixel_footprint: Vector2, frame: int = 0) -> Sprite2D:
+	var atlas: AtlasTexture = barrier_texture_2d(id, frame)
+	if atlas == null:
+		return null
+	var sprite := Sprite2D.new()
+	sprite.name = "BuildingSprite"
+	sprite.texture = atlas
+	sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	sprite.centered = false
+	var region: Vector2 = atlas.region.size
+	sprite.offset = -ANCHOR if id == &"realm_gate" else Vector2(-region.x * 0.5, -region.y)
+	sprite.scale = Vector2.ONE * (pixel_footprint.x / (174.0 if id == &"realm_gate" else region.x))
+	sprite.position.y = pixel_footprint.y * 0.5
+	return sprite
 
 
 static func building_texture(id: StringName, frame: int = 0) -> AtlasTexture:

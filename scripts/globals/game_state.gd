@@ -118,6 +118,60 @@ func spend(team: int, cost: int) -> bool:
 	return true
 
 
+func building_cost_text_2d(id: StringName) -> String:
+	var spec: Dictionary = FactionDB.building(id)
+	var parts: Array[String] = []
+	if int(spec.get("cost", 0)) > 0:
+		parts.append("%d ouro" % int(spec.cost))
+	var materials: Dictionary = spec.get("materials", {})
+	for key in ["wood", "stone"]:
+		if int(materials.get(key, 0)) > 0:
+			parts.append("%d %s" % [int(materials[key]), "madeira" if key == "wood" else "pedra"])
+	return " + ".join(parts) if not parts.is_empty() else "Grátis"
+
+
+func building_cost_block_reason_2d(team: int, id: StringName) -> String:
+	var spec: Dictionary = FactionDB.building(id)
+	var player = get_player(team)
+	if spec.is_empty() or player == null:
+		return "Estrutura indisponível"
+	if player.gold < int(spec.get("cost", 0)):
+		return "Ouro insuficiente"
+	var materials: Dictionary = spec.get("materials", {})
+	if player.wood < int(materials.get("wood", 0)):
+		return "Madeira insuficiente"
+	if player.stone < int(materials.get("stone", 0)):
+		return "Pedra insuficiente"
+	return ""
+
+
+func pay_building_cost_2d(team: int, id: StringName) -> bool:
+	if not building_cost_block_reason_2d(team, id).is_empty():
+		return false
+	var player = get_player(team)
+	var spec: Dictionary = FactionDB.building(id)
+	var materials: Dictionary = spec.get("materials", {})
+	player.wood -= int(materials.get("wood", 0))
+	player.stone -= int(materials.get("stone", 0))
+	var gold: int = int(spec.get("cost", 0))
+	if gold > 0:
+		add_gold(team, -gold)
+	return true
+
+
+func refund_building_cost_2d(team: int, id: StringName) -> void:
+	var player = get_player(team)
+	if player == null:
+		return
+	var spec: Dictionary = FactionDB.building(id)
+	var materials: Dictionary = spec.get("materials", {})
+	player.wood += int(materials.get("wood", 0))
+	player.stone += int(materials.get("stone", 0))
+	var gold: int = int(spec.get("cost", 0))
+	if gold > 0:
+		add_gold(team, gold)
+
+
 func record_resources_gathered(team: int, amount: int) -> void:
 	if amount <= 0:
 		return

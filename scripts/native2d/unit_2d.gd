@@ -805,15 +805,14 @@ func _spawn_pending_building() -> void:
 		GameState.notify_placement_denied(team, id, "site blocked")
 		stop()
 		return
-	var cost: int = int(spec.get("cost", 0))
-	# Original rule: spend at arrival, not when the order is dispatched.
-	if cost > 0 and not GameState.spend(team, cost):
-		GameState.notify_placement_denied(team, id, "not enough gold")
+	# Spend atomically at arrival, not when the order is dispatched.
+	if not GameState.pay_building_cost_2d(team, id):
+		GameState.notify_placement_denied(team, id, GameState.building_cost_block_reason_2d(team, id))
 		stop()
 		return
 	_build_spawned = world.spawn_building_2d(id, team, _build_target_pos, false)
 	if _build_spawned == null:
-		GameState.add_gold(team, cost)
+		GameState.refund_building_cost_2d(team, id)
 		stop()
 		return
 	_build_spawned.apply_builder_build_speed(_builder_build_speed_multiplier())
