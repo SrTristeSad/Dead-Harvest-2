@@ -621,6 +621,36 @@ func _ready() -> void:
 	_expect(not save.validate(reform_save).ok, "Invalid saved formation size is rejected")
 	for actor in survivors:
 		actor.apply_damage(actor.hp * 3)
+	# A collapsed infantry screen exposes nearby foot archers, without
+	# penalizing mounted skirmishers or ordering a general retreat.
+	var screen_at := Vector2(25, -12)
+	var screen_goal := Vector2(25, 12)
+	var screened_archer = world.spawn_unit_2d(&"bone_slinger", team, screen_at)
+	var screen_soldier = world.spawn_unit_2d(&"pit_reaver", team, screen_at + Vector2(1, 0))
+	var mobile_archer = world.spawn_unit_2d(&"horse_archer", team, screen_at + Vector2(-1, 0))
+	var screen_wave: Array[Node] = [screened_archer, screen_soldier, mobile_archer]
+	_expect(ai._native_begin_wave(screen_wave, screen_goal) == 3, "Mixed offensive deploys with an infantry screen")
+	var screen_foe = world.spawn_unit_2d(&"thornblade", GameState.human_team, screen_at + Vector2(2, 0))
+	var screen_foe_b = world.spawn_unit_2d(&"thornblade", GameState.human_team, screen_at + Vector2(2, 0.5))
+	var screen_foe_c = world.spawn_unit_2d(&"thornblade", GameState.human_team, screen_at + Vector2(2, -0.5))
+	var screen_foe_d = world.spawn_unit_2d(&"thornblade", GameState.human_team, screen_at + Vector2(2, 1))
+	world.invalidate_unit_spatial_index()
+	var screen_vision: Array[Vector3] = ai._native_recon_sources()
+	_expect(ai._native_foot_ranged(screened_archer) and not ai._native_foot_ranged(mobile_archer), "Mounted fire and stationary archers retain distinct tactics")
+	_expect(not ai._native_ranged_exposed(screened_archer, screen_vision), "Living infantry between archer and threats provides protection")
+	screen_soldier.apply_damage(screen_soldier.hp * 3)
+	world.invalidate_unit_spatial_index()
+	_expect(ai._native_ranged_exposed(screened_archer, screen_vision), "Close melee pressure exposes archer after screen is lost")
+	var no_screen_vision: Array[Vector3] = []
+	_expect(not ai._native_ranged_exposed(screened_archer, no_screen_vision), "Unobserved foes cannot trigger tactical retreat")
+	var exposed_wave: Array[Node] = [screened_archer, mobile_archer]
+	var archer_hp: int = screened_archer.hp
+	_expect(ai._native_withdraw_exposed_ranged(exposed_wave) == 1, "Only exposed foot archer receives withdrawal")
+	_expect(ai._native_is_withdrawing(screened_archer) and not screened_archer.has_meta("ai_wave_objective") and screened_archer.state == Unit.STATE_MOVE and screened_archer.hp == archer_hp, "Archer uses ordinary retreat movement without healing")
+	_expect(mobile_archer.has_meta("ai_wave_objective") and mobile_archer.state == Unit.STATE_ATTACK_MOVE, "Mounted skirmisher keeps offensive order")
+	_expect(ai._native_withdraw_exposed_ranged(exposed_wave) == 0, "Retreat does not repeat for extracted archer")
+	for actor in [screened_archer, mobile_archer, screen_foe, screen_foe_b, screen_foe_c, screen_foe_d]:
+		actor.apply_damage(actor.hp * 3)
 	# Recovery waves retain military support after arriving, but only
 	# for a bounded period or until the tower is rebuilt.
 	var occupation_at := evaluation_at + Vector2(0, 10)

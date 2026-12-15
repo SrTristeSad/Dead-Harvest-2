@@ -1495,6 +1495,8 @@ const WAVE_REINFORCEMENT_RADIUS: float = 12.0
 const WAVE_REFORM_MIN_SIZE: int = 4
 const WAVE_REFORM_LOSS_RATIO: float = 0.25
 const WAVE_REFORM_MIN_LOSSES: int = 2
+const RANGED_SCREEN_RADIUS: float = 6.0
+const RANGED_SCREEN_PRESSURE: float = 0.55
 const WAVE_FLANK_DISTANCE: float = 14.0
 const WAVE_FLANK_MAX_UNITS: int = 24
 
@@ -1745,6 +1747,67 @@ func _native_hold_recovered_site(units: Array[Node], objective: Vector2) -> bool
 	return GameState.match_time < deadline
 
 
+func _native_foot_ranged(actor: Node) -> bool:
+	return _is_ai_unit(actor) and not actor.dead and actor.can_attack() and not actor.can_build() and not actor.is_hero() and actor.get_archetype() == FactionDB.ARCH_RANGED and float(actor.data.get("attack_range", 0.0)) >= 4.0 and not actor._can_fire_while_attack_moving()
+
+
+func _native_ranged_exposed(unit: Node, sources: Array[Vector3]) -> bool:
+	if not _native_foot_ranged(unit) or not _native_wave_member(unit) or unit.has_meta("ai_wave_rally") or _native_is_guard(unit) or unit._is_hard_disabled():
+		return false
+	var origin: Vector2 = unit.world_position_2d()
+	var world: Node = get_tree().get_first_node_in_group("native_rts_world")
+	var neighbors: Array = world.nearby_units_2d(origin, RANGED_SCREEN_RADIUS) if is_instance_valid(world) else get_tree().get_nodes_in_group("units")
+	var screen: Array[Node] = []
+	var threats: Array[Node] = []
+	var firepower: float = _native_combat_strength(unit)
+	for actor in neighbors:
+		if not is_instance_valid(actor) or actor == unit or actor.dead or not actor.can_attack() or actor.can_build() or actor._is_hard_disabled():
+			continue
+		var at: Vector2 = actor.world_position_2d()
+		if at.distance_to(origin) > RANGED_SCREEN_RADIUS:
+			continue
+		var reach: float = float(actor.data.get("attack_range", 0.0))
+		if actor.team == team:
+			if _native_is_withdrawing(actor) or actor.has_meta("ai_wave_rally"):
+				continue
+			if reach < 4.0 and not actor.is_hero():
+				screen.append(actor)
+			elif reach >= 4.0:
+				firepower += _native_combat_strength(actor)
+		elif actor.team == GameState.enemy_team_of(team) and reach < 4.0 and at.distance_to(origin) <= minf(3.5, reach + 1.25) and _native_recon_sees(at, sources):
+			threats.append(actor)
+	var pressure: float = 0.0
+	for foe in threats:
+		var at: Vector2 = foe.world_position_2d()
+		var direction: Vector2 = (at - origin).normalized()
+		var covered: bool = false
+		for ally in screen:
+			var ally_at: Vector2 = ally.world_position_2d()
+			# A soldier behind the archer or pursuing a different distant
+			# target is not an effective screen against this attacker.
+			if ally.state == Unit.STATE_ATTACK and is_instance_valid(ally.target) and ally.target == foe and ally._combat_distance_to_2d(foe, ally_at) <= float(ally.data.attack_range):
+				covered = true
+			elif (ally_at - origin).dot(direction) > 0.25 and Geometry2D.get_closest_point_to_segment(ally_at, origin, at).distance_to(ally_at) <= 1.5:
+				covered = true
+			if covered:
+				break
+		if not covered:
+			pressure += _native_combat_strength(foe)
+	# Do not flee a lone weak enemy against a strong firing line.
+	# This is a decision threshold, never a damage or defense modifier.
+	return pressure > 0.0 and pressure >= firepower * RANGED_SCREEN_PRESSURE
+
+
+func _native_withdraw_exposed_ranged(units: Array[Node]) -> int:
+	var sources: Array[Vector3] = _native_recon_sources()
+	var exposed: Array[Node] = []
+	# Evaluate the whole local situation before changing any orders.
+	for unit in units:
+		if _native_ranged_exposed(unit, sources):
+			exposed.append(unit)
+	return _native_withdraw_wave(exposed) if not exposed.is_empty() else 0
+
+
 func _native_reform_wave(units: Array[Node], objective: Vector2, center: Vector2, hostile: float) -> int:
 	# Repack vacant formation slots after substantial attrition, but
 	# only between engagements. Never reset a soldier's active attack.
@@ -1819,6 +1882,13 @@ func _manage_native_waves() -> int:
 			changed += _native_withdraw_wave(units)
 			continue
 		if not rally.is_finite():
+			# Only exposed foot archers fall back; surviving infantry and
+			# mounted skirmishers retain their own offensive assignment.
+			if float(local.hostile) > 0.0:
+				var extracted: int = _native_withdraw_exposed_ranged(units)
+				if extracted > 0:
+					changed += extracted
+					continue
 			var reformed: int = _native_reform_wave(units, objective, center, float(local.hostile))
 			if reformed > 0:
 				changed += reformed
