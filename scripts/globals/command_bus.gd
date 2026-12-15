@@ -581,20 +581,14 @@ func _apply_move(actors: Array[Node], world_pos: Vector3, attack_move: bool, for
 	return applied
 
 
-const NATIVE_SUPPORT_POWER_KINDS := ["heal", "heal_buff_damage", "repair_burst", "buff_damage", "buff_damage_speed", "overdrive", "move_speed_aura", "calibrate"]
-
-
 func _native_formation_role(actor: Node) -> int:
 	if actor.can_build():
 		return 3
 	# Local support powers work best from a protected middle rank.
 	# Classify by the hero's unlocked abilities rather than faction
 	# or a hardcoded roster; assault heroes keep their normal reach role.
-	if actor.is_hero():
-		for power_id in FactionDB.powers_for_hero(actor.unit_id):
-			var spec: Dictionary = FactionDB.power(power_id)
-			if int(spec.get("level_required", 1)) <= actor.level and NATIVE_SUPPORT_POWER_KINDS.has(String(spec.get("kind", ""))):
-				return 1
+	if actor.support_radius_2d() > 0.0:
+		return 1
 	if float(actor.data.get("attack_range", 0.0)) >= 4.0:
 		return 2
 	return 0

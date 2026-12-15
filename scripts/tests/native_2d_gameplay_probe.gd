@@ -168,6 +168,47 @@ func _ready() -> void:
 	scanner._attack_tick(0.016)
 	_expect(scanner.patrol_active and scanner.state == scanner.STATE_ATTACK_MOVE and scanner.move_target == march_goal, "Patrol resumes its current leg")
 	scanner.stop()
+	# Support heroes preserve the protection provided by an actual
+	# fighting escort without changing direct attack orders.
+	var support_at := Vector2(52, 52)
+	var support_hero = world.spawn_unit_2d(&"captain_lieutenant", team, support_at)
+	var escort = world.spawn_unit_2d(&"footguard", team, support_at + Vector2(1.5, 0))
+	var support_enemy = world.spawn_unit_2d(&"pit_reaver", enemy, support_at + Vector2(2.6, 0))
+	var support_goal := support_at + Vector2(10, 0)
+	var support_group: Array[Node] = [support_hero, escort]
+	support_hero.attack_move_to_2d(support_goal)
+	escort.attack_move_to_2d(support_goal + Vector2(0, 2))
+	CommandBus._coordinate_native_march(support_group)
+	world.invalidate_unit_spatial_index()
+	_expect(support_hero.support_radius_2d() > 0.0 and escort.support_radius_2d() == 0.0, "Shared support classification follows hero abilities")
+	_expect(support_hero._try_auto_acquire_enemy() and support_hero.target == support_enemy, "Hero can engage normally before escort reaches combat")
+	escort.target = support_enemy
+	escort.state = escort.STATE_ATTACK
+	_expect(support_hero._support_escort_engaged_2d(), "Nearby fighting infantry provides cover")
+	support_hero._attack_tick(0.016)
+	_expect(support_hero.state == support_hero.STATE_ATTACK_MOVE and support_hero.target == null and support_hero._attack_move_goal == support_goal, "Support hero abandons distant chase while preserving offensive")
+	support_hero._acquire_left = 0.0
+	support_hero._attack_move_tick(0.016)
+	_expect(support_hero.state == support_hero.STATE_ATTACK_MOVE and support_hero.target == null and support_hero.velocity == Vector2.ZERO, "Support hero waits behind fighting infantry")
+	support_enemy.position = Coords.to_pixels(support_at + Vector2(1, 0))
+	world.invalidate_unit_spatial_index()
+	_expect(support_hero._try_auto_acquire_enemy() and support_hero.target == support_enemy, "Protected support still defends itself in weapon range")
+	support_enemy.position = Coords.to_pixels(support_at + Vector2(2.6, 0))
+	world.invalidate_unit_spatial_index()
+	support_hero._attack_tick(0.016)
+	escort._finish_engagement_2d()
+	_expect(not support_hero._support_escort_engaged_2d(), "Disengaged escort no longer holds hero")
+	_expect(support_hero._try_auto_acquire_enemy() and support_hero.target == support_enemy, "Hero resumes ordinary engagement when cover ends")
+	escort.target = support_enemy
+	escort.state = escort.STATE_ATTACK
+	_expect(support_hero.attack_target_2d(support_enemy), "Explicit hero attack is accepted")
+	support_hero._attack_tick(0.016)
+	_expect(support_hero.state == support_hero.STATE_ATTACK and support_hero.target == support_enemy and not support_hero._support_escort_engaged_2d(), "Explicit attack is never restricted by support policy")
+	support_hero.stop()
+	escort.stop()
+	for actor in [support_hero, escort, support_enemy]:
+		actor.set_meta("temporary_summon", true)
+		actor.apply_damage(actor.hp * 3)
 	# Automatic combat prioritizes armed enemies already within reach,
 	# without forcing a chase or overriding an explicitly ordered target.
 	scanner.position = Coords.to_pixels(scan_at)

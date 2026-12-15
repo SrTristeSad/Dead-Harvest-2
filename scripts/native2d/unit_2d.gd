@@ -23,6 +23,8 @@ const AUTO_ACQUIRE_RANGE_MULT := 1.5
 const MARCH_CHASE_MIN := 6.0
 const MARCH_CHASE_RANGE_MULT := 2.0
 const MARCH_REJOIN_SCAN_DELAY := 0.75
+const SUPPORT_ESCORT_MAX_RADIUS := 12.0
+const SUPPORT_POWER_KINDS := ["heal", "heal_buff_damage", "repair_burst", "buff_damage", "buff_damage_speed", "overdrive", "move_speed_aura", "calibrate"]
 const BUILD_ARRIVE_RADIUS := 3.0
 const REPAIR_RANGE := 4.0
 const REPAIR_RATE := 30.0  # HP per second restored to a damaged building
@@ -482,11 +484,7 @@ func _physics_process(delta: float) -> void:
 			if _travel_to(move_target, delta):
 				stop()
 		STATE_ATTACK_MOVE:
-			if not _scan_for_enemy(delta) and _travel_to(_attack_move_goal, delta):
-				if patrol_active:
-					_patrol_next_leg()
-				else:
-					stop()
+			_attack_move_tick(delta)
 		STATE_ATTACK: _attack_tick(delta)
 		STATE_BUILD: _build_tick(delta)
 		STATE_REPAIR: _repair_tick(delta)
@@ -504,6 +502,59 @@ func get_faction_id() -> StringName:
 
 func is_hero() -> bool:
 	return get_archetype() == FactionDB.ARCH_HERO
+
+
+func support_radius_2d() -> float:
+	if not is_hero():
+		return 0.0
+	var radius: float = 0.0
+	for power_id in FactionDB.powers_for_hero(unit_id):
+		var spec: Dictionary = FactionDB.power(power_id)
+		if int(spec.get("level_required", 1)) <= level and SUPPORT_POWER_KINDS.has(String(spec.get("kind", ""))):
+			radius = maxf(radius, _power_radius(spec))
+	return radius
+
+
+func _support_escort_engaged_2d() -> bool:
+	# Only group attack-move orders use the support policy. Individual
+	# attacks, patrols and ordinary movement retain their original rules.
+	if _march_group.is_empty() or not _resume_attack_move or patrol_active or not is_hero():
+		return false
+	var radius: float = minf(support_radius_2d(), SUPPORT_ESCORT_MAX_RADIUS)
+	if radius <= 0.0:
+		return false
+	var origin: Vector2 = world_position_2d()
+	for member in _march_group.members:
+		var peer: Node = member.get_ref()
+		if not is_instance_valid(peer) or peer == self or peer.dead or peer.state != STATE_ATTACK:
+			continue
+		if peer._march_group.get("token") != _march_group.token or peer._is_hard_disabled():
+			continue
+		var reach: float = float(peer.data.get("attack_range", 0.0))
+		if reach >= 4.0 or not peer.can_attack() or peer.support_radius_2d() > 0.0:
+			continue
+		var at: Vector2 = peer.world_position_2d()
+		if at.distance_to(origin) > radius or not peer._is_live_actor(peer.target):
+			continue
+		# A soldier merely chasing an unreachable target is not cover.
+		if peer._combat_distance_to_2d(peer.target, at) <= reach:
+			return true
+	return false
+
+
+func _attack_move_tick(delta: float) -> void:
+	if _scan_for_enemy(delta):
+		return
+	if _support_escort_engaged_2d():
+		velocity = Vector2.ZERO
+		if _attack_anim_left <= 0.0:
+			_play_animation(&"idle")
+		return
+	if _travel_to(_attack_move_goal, delta):
+		if patrol_active:
+			_patrol_next_leg()
+		else:
+			stop()
 
 
 func _is_live_actor(actor: Node) -> bool:
@@ -558,7 +609,8 @@ func _try_auto_acquire_enemy() -> bool:
 	var nearest: Node2D
 	var moving_fire: bool = state == STATE_ATTACK_MOVE and _can_fire_while_attack_moving()
 	var attack_range: float = float(data.get("attack_range", 0.0))
-	var acquire_range: float = attack_range * (1.0 if moving_fire or holding_position else AUTO_ACQUIRE_RANGE_MULT)
+	var protected_support: bool = _support_escort_engaged_2d()
+	var acquire_range: float = attack_range * (1.0 if moving_fire or holding_position or protected_support else AUTO_ACQUIRE_RANGE_MULT)
 	var best_distance: float = INF
 	var best_priority: int = -1
 	var origin: Vector2 = world_position_2d()
@@ -596,7 +648,7 @@ func _try_auto_acquire_enemy() -> bool:
 	# Identify a breach engagement even when the blocking wall was
 	# selected by the ordinary in-range acquisition scan.
 	var barrier: Node2D
-	if nearest == null or nearest.has_method("blocks_siege_cell_2d"):
+	if not protected_support and (nearest == null or nearest.has_method("blocks_siege_cell_2d")):
 		barrier = _blocked_march_barrier_2d()
 	if nearest == null:
 		nearest = barrier
@@ -717,6 +769,9 @@ func _attack_tick(delta: float) -> void:
 	if _combat_distance_to_2d(target, world_position_2d()) > attack_range:
 		if holding_position:
 			_finish_engagement_2d()
+			return
+		if _support_escort_engaged_2d():
+			_finish_engagement_2d(MARCH_REJOIN_SCAN_DELAY)
 			return
 		if _resume_attack_move:
 			var origin: Vector2 = _march_engagement_origin
