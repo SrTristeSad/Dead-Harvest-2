@@ -49,6 +49,14 @@ var _idle_worker_cursor: int = -1
 var _idle_button: Button
 var auto_collect_enabled_2d: bool = false
 var _auto_collect_left: float = 0.0
+const AUTO_BALANCED_2D := 0
+const AUTO_MATERIALS_2D := 1
+const AUTO_WORKSHOPS_2D := 2
+const AUTO_NATURAL_RADIUS_2D := 24.0
+const AUTO_ROUTE_CANDIDATES_2D := 6
+const AUTO_WORKER_ATTEMPTS_2D := 8
+var auto_collect_mode_2d: int = AUTO_BALANCED_2D
+var _auto_worker_cursor_2d: int = 0
 var _agriculture_accum: float = 0.0
 var _queue_details: Label
 var _hud_refresh_left: float = 0.0
@@ -659,40 +667,101 @@ func tick_agriculture_2d(delta: float) -> void:
 				building.tick_realm_production_2d(delta)
 
 
-func assign_idle_harvesters_2d(limit: int = 4) -> int:
-	# Opt-in civilian assistance only. Never recruit, attack, spend money,
-	# interrupt a worker's current orders, or touch the enemy economy.
-	if not auto_collect_enabled_2d or not GameState.match_active or MultiplayerState.has_multiplayer_match():
-		return 0
-	var player = GameState.get_player(GameState.human_team)
-	if player == null:
-		return 0
+func _auto_economy_sources_2d(player: Object) -> Array[Node2D]:
 	var sources: Array[Node2D] = []
-	for building in player.buildings:
-		if is_instance_valid(building) and building.is_harvest_source():
+	if auto_collect_mode_2d != AUTO_MATERIALS_2D:
+		for building in player.buildings:
+			if not is_instance_valid(building) or not building.is_harvest_source():
+				continue
+			if building.has_realm_recipe_2d() and (not building.realm_material_ready_2d() or not building.realm_output_space_2d()):
+				continue
 			sources.append(building)
-	var assigned: int = 0
-	for worker in player.units:
-		if assigned >= clampi(limit, 0, 8):
-			break
-		if not is_instance_valid(worker) or worker.dead or not worker.can_build() or worker.state != UnitBody.STATE_IDLE or worker.holding_position or worker.has_meta("temporary_summon") or worker.has_meta("mirage_decoy"):
+	if auto_collect_mode_2d != AUTO_WORKSHOPS_2D:
+		for source in get_tree().get_nodes_in_group("natural_resources_2d"):
+			if not is_instance_valid(source) or not source.is_harvest_source():
+				continue
+			if is_instance_valid(fog) and not fog.point_visible(source.world_position_2d()):
+				continue
+			sources.append(source)
+	return sources
+
+
+func _auto_job_candidates_2d(worker: Node2D, player: Object, sources: Array[Node2D]) -> Array[Dictionary]:
+	var shortlist: Array[Dictionary] = []
+	var at: Vector2 = worker.world_position_2d()
+	for source in sources:
+		if not is_instance_valid(source) or not source.is_harvest_source() or not source.can_accept_harvester(worker):
 			continue
-		var at: Vector2 = worker.world_position_2d()
-		var best: Node2D
-		var distance: float = INF
-		for source in sources:
-			if not source.can_accept_harvester(worker):
+		var distance: float = at.distance_to(source.world_position_2d())
+		var score: float = maxf(distance, 0.25)
+		if source.has_method("resource_kind_2d"):
+			if auto_collect_mode_2d == AUTO_WORKSHOPS_2D or distance > AUTO_NATURAL_RADIUS_2D:
+				continue
+			if is_instance_valid(fog) and not fog.point_visible(source.world_position_2d()):
+				continue
+			if auto_collect_mode_2d == AUTO_BALANCED_2D:
+				var stock: int = int(player.get(String(source.resource_kind_2d())))
+				# Prefer a nearby scarce material without sending workers
+				# across the whole map solely because a stock is empty.
+				if stock < 24:
+					score *= 0.55
+				elif stock < 60:
+					score *= 0.8
+		else:
+			if auto_collect_mode_2d == AUTO_MATERIALS_2D:
 				continue
 			if source.has_realm_recipe_2d() and (not source.realm_material_ready_2d() or not source.realm_output_space_2d()):
 				continue
-			var d: float = at.distance_squared_to(source.world_position_2d())
-			if d < distance:
-				distance = d
-				best = source
-		if best != null and worker.start_harvest(best):
-			assigned += 1
-	return assigned
+		var entry := {"source": source, "score": score, "distance": distance}
+		var insert_at: int = shortlist.size()
+		for i in range(shortlist.size()):
+			if score < float(shortlist[i].score):
+				insert_at = i
+				break
+		if insert_at >= AUTO_ROUTE_CANDIDATES_2D:
+			continue
+		shortlist.insert(insert_at, entry)
+		if shortlist.size() > AUTO_ROUTE_CANDIDATES_2D:
+			shortlist.pop_back()
+	return shortlist
 
+
+func assign_idle_harvesters_2d(limit: int = 4) -> int:
+	# Opt-in civilian assistance only. Never recruit, attack, build, spend,
+	# interrupt current orders, or touch the enemy economy.
+	if not auto_collect_enabled_2d or not GameState.match_active or _leaving_match or MultiplayerState.has_multiplayer_match():
+		return 0
+	var player = GameState.get_player(GameState.human_team)
+	var budget: int = clampi(limit, 0, 8)
+	if player == null or player.units.is_empty() or budget == 0:
+		return 0
+	var sources: Array[Node2D] = _auto_economy_sources_2d(player)
+	var assigned: int = 0
+	var attempted: int = 0
+	var count: int = player.units.size()
+	var visited: int = 0
+	_auto_worker_cursor_2d = posmod(_auto_worker_cursor_2d, count)
+	while visited < count and assigned < budget and attempted < AUTO_WORKER_ATTEMPTS_2D:
+		var worker = player.units[_auto_worker_cursor_2d]
+		_auto_worker_cursor_2d = (_auto_worker_cursor_2d + 1) % count
+		visited += 1
+		if not is_instance_valid(worker) or not worker.can_auto_harvest_2d():
+			continue
+		attempted += 1
+		# Cargo from a cancelled or exhausted job must be delivered first.
+		# Never mix material types or lock a new source while carrying old cargo.
+		if worker.harvest_cargo() > 0:
+			if worker.start_cargo_delivery_2d():
+				assigned += 1
+			continue
+		for entry in _auto_job_candidates_2d(worker, player, sources):
+			var source: Node2D = entry.source
+			if not is_finite(worker.harvest_route_length_2d(source)):
+				continue
+			if worker.start_harvest(source):
+				assigned += 1
+				break
+	return assigned
 
 func can_place_2d(id: StringName, team: int, at: Vector2, builder: Node = null, ignore_keep_radius: bool = false) -> bool:
 	return placement_block_reason_2d(id, team, at, builder, ignore_keep_radius).is_empty()
@@ -2551,14 +2620,31 @@ func _build_minimap_panel(layer: CanvasLayer) -> void:
 	home.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	home.pressed.connect(_focus_home_keep)
 	row.add_child(home)
+	var auto_row := HBoxContainer.new()
+	column.add_child(auto_row)
 	var automatic := CheckButton.new()
-	automatic.text = "Coleta automática"
+	automatic.text = "Automação"
 	automatic.button_pressed = false
-	automatic.tooltip_text = "Opcional: envia trabalhadores ociosos a fontes próprias com vagas. Não controla tropas. Use manter posição para deixar um trabalhador parado."
+	automatic.tooltip_text = "Opcional: apenas trabalhadores ociosos. Use Manter posição (H) para excluir um trabalhador. Desligar não interrompe serviços já iniciados."
 	automatic.toggled.connect(func(enabled: bool):
 		auto_collect_enabled_2d = enabled
 		_auto_collect_left = 0.0)
-	column.add_child(automatic)
+	auto_row.add_child(automatic)
+	var mode := OptionButton.new()
+	mode.name = "NativeAutoCollectMode"
+	mode.fit_to_longest_item = false
+	mode.clip_text = true
+	mode.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	mode.add_theme_font_size_override("font_size", 14)
+	mode.add_item("Equilibrada", AUTO_BALANCED_2D)
+	mode.add_item("Materiais", AUTO_MATERIALS_2D)
+	mode.add_item("Oficinas", AUTO_WORKSHOPS_2D)
+	mode.select(auto_collect_mode_2d)
+	mode.tooltip_text = "Equilibrada: madeira, pedra, ouro e produção. Materiais: árvores e rochas visíveis. Oficinas: fazendas, ouro e produção. Cargas pendentes são entregues em qualquer modo."
+	mode.item_selected.connect(func(index: int):
+		auto_collect_mode_2d = mode.get_item_id(index)
+		_auto_collect_left = 0.0)
+	auto_row.add_child(mode)
 
 
 func center_camera_2d(at: Vector2) -> void:

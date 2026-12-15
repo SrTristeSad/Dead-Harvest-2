@@ -896,7 +896,44 @@ func _valid_harvest_dropoff_2d(site: Variant, resource: StringName) -> bool:
 	return is_instance_valid(site) and site is Node2D and not site.dead and site.team == team and site.has_method("accepts_harvest_delivery_2d") and site.accepts_harvest_delivery_2d(resource)
 
 
-func _nearest_harvest_dropoff(resource: StringName = &"gold") -> Node2D:
+func can_auto_harvest_2d() -> bool:
+	return not dead and team == GameState.human_team and can_build() and state == STATE_IDLE and not holding_position and not has_meta("temporary_summon") and not has_meta("mirage_decoy") and not _is_hard_disabled() and _knockback_left <= 0.0
+
+
+func harvest_route_length_2d(site: Node2D, delivery: bool = false) -> float:
+	if not is_instance_valid(site):
+		return INF
+	var edge: float = site.harvest_edge_radius_2d() if site.has_method("harvest_edge_radius_2d") else _building_edge_radius(site)
+	var reach: float = (HARVEST_DROPOFF_RANGE if delivery else HARVEST_RANGE) + edge
+	var at: Vector2 = world_position_2d()
+	var goal: Vector2 = site.world_position_2d()
+	var direct: float = at.distance_to(goal)
+	if direct <= reach:
+		return direct
+	var route: Array[Vector2] = NavSystem.find_path_2d(at, goal)
+	if route.is_empty() or route[-1].distance_to(goal) > reach:
+		return INF
+	var length: float = at.distance_to(route[0])
+	for i in range(1, route.size()):
+		length += route[i - 1].distance_to(route[i])
+	return length
+
+
+func start_cargo_delivery_2d() -> bool:
+	if not can_auto_harvest_2d() or _harvest_cargo <= 0:
+		return false
+	var site: Node2D = _nearest_harvest_dropoff(_harvest_resource, true)
+	if site == null:
+		return false
+	_cancel_orders()
+	_harvest_dropoff = site
+	_harvest_returning = true
+	state = STATE_HARVEST
+	_plan_custom_path(site.world_position_2d())
+	return true
+
+
+func _nearest_harvest_dropoff(resource: StringName = &"gold", reachable_only: bool = false) -> Node2D:
 	var player = GameState.get_player(team)
 	var candidates: Array[Node2D] = []
 	if player == null:
@@ -904,8 +941,10 @@ func _nearest_harvest_dropoff(resource: StringName = &"gold") -> Node2D:
 	for building in player.buildings:
 		if _valid_harvest_dropoff_2d(building, resource):
 			candidates.append(building)
-	if candidates.size() <= 1:
-		return candidates[0] if not candidates.is_empty() else null
+	if candidates.is_empty():
+		return null
+	if candidates.size() == 1 and not reachable_only:
+		return candidates[0]
 	# Compare reachable path lengths at assignment and departure, not every frame.
 	var best: Node2D
 	var fallback: Node2D
@@ -917,18 +956,11 @@ func _nearest_harvest_dropoff(resource: StringName = &"gold") -> Node2D:
 		if d < fallback_distance:
 			fallback = building
 			fallback_distance = d
-		if d <= HARVEST_DROPOFF_RANGE + _building_edge_radius(building):
-			return building
-		var route: Array[Vector2] = NavSystem.find_path_2d(at, building.world_position_2d())
-		if route.is_empty() or route[-1].distance_to(building.world_position_2d()) > HARVEST_DROPOFF_RANGE + _building_edge_radius(building):
-			continue
-		var length: float = at.distance_to(route[0])
-		for i in range(1, route.size()):
-			length += route[i - 1].distance_to(route[i])
+		var length: float = harvest_route_length_2d(building, true)
 		if length < best_distance:
 			best_distance = length
 			best = building
-	return best if best != null else fallback
+	return best if best != null or reachable_only else fallback
 
 
 func _harvest_tick(delta: float) -> void:

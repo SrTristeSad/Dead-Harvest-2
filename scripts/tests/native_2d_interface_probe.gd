@@ -673,6 +673,43 @@ func _run() -> void:
 		if ResourceLoader.exists(RealmArt.EXPANSION + "trabalhadores/%s.png" % role):
 			var pose_frames: SpriteFrames = RealmArt.worker_frames_2d(role)
 			_expect(pose_frames != null and pose_frames.get_frame_count(&"work") == (2 if role == &"construtor" else 4), "Installed work poses load without locomotion fabrication")
+	# Economic automation is opt-in, mode-limited and respects manual orders.
+	for actor in player.units:
+		if is_instance_valid(actor) and not actor.dead and actor.can_build():
+			actor.hold_position_2d()
+	var auto_worker = world.spawn_unit_2d(&"grovekeeper", team, own_keep.world_position_2d() + Vector2(7,6))
+	var auto_tree_at: Vector2 = auto_worker.world_position_2d() + Vector2(1,0)
+	world._spawn_prop({"id": "tree", "pos": [auto_tree_at.x,0,auto_tree_at.y], "scale": 1.0})
+	var auto_tree = world.actors.get_child(world.actors.get_child_count() - 1)
+	auto_tree.resource_remaining = 5
+	world.fog.add_reveal(team, auto_tree_at, 10.0, 10.0)
+	world.auto_collect_mode_2d = world.AUTO_MATERIALS_2D
+	_expect(world.assign_idle_harvesters_2d() == 0 and auto_worker.state == UnitBody.STATE_IDLE, "Disabled automation does not collect natural resources")
+	world.auto_collect_enabled_2d = true
+	var natural_jobs: Array[Node2D] = world._auto_economy_sources_2d(player)
+	_expect(natural_jobs.has(auto_tree) and not natural_jobs.has(forge), "Material mode only exposes visible natural resources")
+	var gold_before_auto: int = player.gold
+	_expect(world.assign_idle_harvesters_2d(1) == 1 and auto_worker.state == UnitBody.STATE_HARVEST, "Material mode sends idle worker to natural source")
+	_expect(is_instance_valid(auto_worker._harvest_target) and auto_worker._harvest_target.has_method("resource_kind_2d"), "Automatic material job cannot select workshop")
+	var manual_target: Vector2 = auto_worker.world_position_2d() + Vector2(0,4)
+	auto_worker.move_to_2d(manual_target)
+	_expect(world.assign_idle_harvesters_2d(8) == 0 and auto_worker.state == UnitBody.STATE_MOVE and auto_worker.move_target == manual_target, "Automation preserves explicit movement")
+	_expect(player.gold == gold_before_auto, "Automation does not spend gold")
+	auto_worker.stop()
+	auto_worker._harvest_cargo = 4
+	auto_worker._harvest_resource = &"wood"
+	auto_worker.global_position = own_keep.global_position + Coords.to_pixels(Vector2(3,0))
+	world.auto_collect_mode_2d = world.AUTO_WORKSHOPS_2D
+	var workshop_jobs: Array[Node2D] = world._auto_economy_sources_2d(player)
+	_expect(not workshop_jobs.has(auto_tree), "Workshop mode excludes natural resources")
+	_expect(world.assign_idle_harvesters_2d(1) == 1 and auto_worker._harvest_returning and auto_worker._harvest_target == null, "Idle cargo delivered before reserving a new job")
+	var auto_wood_before: int = player.wood
+	auto_worker._harvest_tick(0.1)
+	_expect(player.wood == auto_wood_before + 4 and auto_worker.harvest_cargo() == 0, "Automatic delivery credits original material exactly once")
+	auto_worker.hold_position_2d()
+	_expect(world.assign_idle_harvesters_2d(8) == 0 and auto_worker.holding_position, "Hold remains an explicit opt-out")
+	world.auto_collect_enabled_2d = false
+	world.auto_collect_mode_2d = world.AUTO_BALANCED_2D
 	_expect(_count_3d(world) == 0, "UI and spatial index add no 3D nodes")
 	if failures == 0:
 		print("[PASS] native 2D minimap, HUD and spatial index probe")
