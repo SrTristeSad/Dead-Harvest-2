@@ -2314,7 +2314,7 @@ func _award_kill_xp(victim: Node2D) -> void:
 		return
 	var best: Node2D
 	var radius: float = 30.0
-	for actor in get_tree().get_nodes_in_group("team_%d" % team):
+	for actor in _units_in_radius(team, victim.world_position_2d(), radius):
 		if not _is_live_actor(actor) or not actor.has_method("is_hero") or not actor.is_hero():
 			continue
 		var dist: float = actor.world_position_2d().distance_to(victim.world_position_2d())
@@ -2444,8 +2444,10 @@ func _nearest_enemy_at(at: Vector2, radius: float) -> Node:
 		return null
 	var best: Node
 	var distance: float = radius + 0.0001
-	for group in ["team_%d" % enemy, "buildings_team_%d" % enemy]:
-		for actor in get_tree().get_nodes_in_group(group):
+	# Retain the original epsilon, strict comparison and unit-first
+	# tie order even when candidates come from spatial buckets.
+	for candidates in [_units_in_radius(enemy, at, distance), _area_buildings_2d(enemy, at, distance)]:
+		for actor in candidates:
 			if not _is_live_actor(actor) or not _can_see_target(actor):
 				continue
 			var d: float = actor.world_position_2d().distance_to(at)
@@ -2705,8 +2707,8 @@ func _tick_vrenn_ice_aura() -> void:
 func _apply_hammerfall_2d(at: Vector2, radius: float, amount: int) -> void:
 	var enemy: int = GameState.enemy_team_of(team)
 	# Original Hammerfall applies direct damage, not the splash-immunity rule.
-	for group in ["team_%d" % enemy, "buildings_team_%d" % enemy]:
-		for victim in get_tree().get_nodes_in_group(group):
+	for candidates in [_units_in_radius(enemy, at, radius), _area_buildings_2d(enemy, at, radius)]:
+		for victim in candidates:
 			if not _is_live_actor(victim) or victim.world_position_2d().distance_to(at) > radius:
 				continue
 			_apply_direct_damage(victim, amount)
@@ -2724,13 +2726,18 @@ func _apply_strike_line_2d(at: Vector2, radius: float, amount: int, spec: Dictio
 		if victim != null:
 			_apply_strike_hit_2d(victim, amount, spec)
 		return
-	var direction: Vector2 = (at - world_position_2d()).normalized()
+	var origin: Vector2 = world_position_2d()
+	var direction: Vector2 = (at - origin).normalized()
 	if direction == Vector2.ZERO:
 		direction = Vector2.DOWN
-	for actor in get_tree().get_nodes_in_group("team_%d" % GameState.enemy_team_of(team)):
+	# The enclosing circle includes the far corners of the original
+	# rectangular strike. The exact longitudinal and lateral tests below
+	# remain authoritative, so this broadphase cannot shorten the strike.
+	var bound: float = Vector2(radius, width).length() + 0.001
+	for actor in _units_in_radius(GameState.enemy_team_of(team), origin, bound):
 		if not _is_live_actor(actor):
 			continue
-		var offset: Vector2 = actor.world_position_2d() - world_position_2d()
+		var offset: Vector2 = actor.world_position_2d() - origin
 		var along: float = offset.dot(direction)
 		if along >= 0.0 and along <= radius and (offset - direction * along).length() <= width:
 			_apply_strike_hit_2d(actor, amount, spec)

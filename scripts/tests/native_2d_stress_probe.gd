@@ -14,7 +14,11 @@ func _ready() -> void:
 
 func _run() -> void:
 	var army_size: int = DEFAULT_ARMY_SIZE
+	var frame_count: int = FRAMES
 	for arg in OS.get_cmdline_user_args():
+		if arg == "--extended":
+			frame_count = 720
+			continue
 		if not arg.begins_with("--army="):
 			continue
 		var requested: String = arg.trim_prefix("--army=")
@@ -25,6 +29,10 @@ func _run() -> void:
 		army_size = int(requested)
 	var pair_goal: int = army_size / 2
 	var scale_mode: bool = army_size != DEFAULT_ARMY_SIZE
+	if frame_count != FRAMES and not scale_mode:
+		push_error("Extended probe requires --army=400 or --army=800")
+		get_tree().quit(1)
+		return
 	MapSession.clear()
 	var world = load("res://scenes/game_2d.tscn").instantiate()
 	world.enable_ai = false
@@ -80,7 +88,7 @@ func _run() -> void:
 	var peak_physics_ms: float = 0.0
 	var steady_samples: Array[float] = []
 	var peak_memory: float = memory_before
-	for tick in range(FRAMES):
+	for tick in range(frame_count):
 		await get_tree().physics_frame
 		var physics_ms: float = Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0
 		peak_physics_ms = maxf(peak_physics_ms, physics_ms)
@@ -110,8 +118,10 @@ func _run() -> void:
 	_expect(moved > 0 or changed > pair_goal, "Combatants move or resolve close combat")
 	if scale_mode:
 		_expect(damaged_by_side[0] > 0 and damaged_by_side[1] > 0, "Both armed armies inflict and receive real combat damage")
+		if frame_count > FRAMES:
+			_expect(alive < units.size(), "Extended battle includes actual unit deaths and target release")
 	_expect(GameState.match_active, "Large battle leaves match simulation active")
-	print("[STRESS] actors=%d frames=%d survivors=%d damaged_or_dead=%d moved_alive=%d elapsed_ms=%.2f peak_physics_ms=%.3f static_memory_before_mib=%.2f peak_static_memory_mib=%.2f nodes=%d" % [units.size(), FRAMES, alive, changed, moved, elapsed_ms, peak_physics_ms, memory_before / 1048576.0, peak_memory / 1048576.0, Performance.get_monitor(Performance.OBJECT_NODE_COUNT)])
+	print("[STRESS] actors=%d frames=%d survivors=%d damaged_or_dead=%d moved_alive=%d elapsed_ms=%.2f peak_physics_ms=%.3f static_memory_before_mib=%.2f peak_static_memory_mib=%.2f nodes=%d" % [units.size(), frame_count, alive, changed, moved, elapsed_ms, peak_physics_ms, memory_before / 1048576.0, peak_memory / 1048576.0, Performance.get_monitor(Performance.OBJECT_NODE_COUNT)])
 	steady_samples.sort()
 	if not steady_samples.is_empty():
 		var mid: int = floori(float(steady_samples.size() - 1) * 0.5)
@@ -121,9 +131,12 @@ func _run() -> void:
 	if scale_mode:
 		# Separate fresh-process workloads from the local regression
 		# fixtures below, which rely on the original sparse 200-unit map.
-		print("[STRESS SCALE] actors=%d pairs=%d frames=%d human_damaged_or_dead=%d enemy_damaged_or_dead=%d wall_ms_per_frame=%.3f peak_static_memory_mib=%.2f" % [units.size(), pairs, FRAMES, damaged_by_side[0], damaged_by_side[1], elapsed_ms / float(FRAMES), peak_memory / 1048576.0])
+		print("[STRESS SCALE] actors=%d pairs=%d frames=%d human_damaged_or_dead=%d enemy_damaged_or_dead=%d wall_ms_per_frame=%.3f peak_static_memory_mib=%.2f" % [units.size(), pairs, frame_count, damaged_by_side[0], damaged_by_side[1], elapsed_ms / float(frame_count), peak_memory / 1048576.0])
 		if failures == 0:
-			print("[PASS] native 2D scale probe: %d additional armed units" % army_size)
+			if frame_count > FRAMES:
+				print("[PASS] native 2D extended scale probe: %d units / %d frames" % [army_size, frame_count])
+			else:
+				print("[PASS] native 2D scale probe: %d additional armed units" % army_size)
 		get_tree().quit(0 if failures == 0 else 1)
 		return
 	# Compare actual tower acquisition to the previous exhaustive scan.
@@ -232,6 +245,40 @@ func _run() -> void:
 		_expect(actor.hp == int(unaffected_health[actor]), "Splash leaves excluded targets and outside building centers unchanged")
 	var limited: Array = splash_caster._apply_limited_area_damage(splash_at, 3.0, 5, splash_primary, 1)
 	_expect(limited == [splash_near], "Limited cleave preserves nearest eligible target and hit limit")
+	# Remote single-target power searches retain unit/building order,
+	# visibility and the original strict distance threshold.
+	for center in [splash_at, splash_at + Vector2(2, 0), splash_at + Vector2(12, 0)]:
+		for radius in [0.0, 1.0, 4.0, 999.0]:
+			var nearest: Node
+			var distance: float = radius + 0.0001
+			for group in ["team_%d" % enemy, "buildings_team_%d" % enemy]:
+				for actor in get_tree().get_nodes_in_group(group):
+					if not is_instance_valid(actor) or actor.dead or not world.can_target_2d(human, actor):
+						continue
+					var d: float = center.distance_to(actor.world_position_2d())
+					if d < distance:
+						distance = d
+						nearest = actor
+			_expect(splash_caster._nearest_enemy_at(center, radius) == nearest, "Indexed power targeting matches exhaustive search")
+	var immune_hp: int = splash_immune.hp
+	splash_caster._apply_hammerfall_2d(splash_at, 1.0, 5)
+	_expect(splash_immune.hp < immune_hp, "Hammerfall remains direct damage against splash-immune units")
+	# The line uses a rectangular hit region, including the far corner
+	# outside the radius of the length alone.
+	var line_at := Vector2(40, -10)
+	var line_caster = world.spawn_unit_2d(&"axe_caster", human, line_at)
+	var line_corner = world.spawn_unit_2d(&"drudge", enemy, line_at + Vector2(6, 2))
+	var line_outside = world.spawn_unit_2d(&"drudge", enemy, line_at + Vector2(6, 3))
+	var line_behind = world.spawn_unit_2d(&"drudge", enemy, line_at + Vector2(-1, 0))
+	var line_tower = world.spawn_building_2d(&"tower", enemy, line_at + Vector2(4, 0), true)
+	world.invalidate_unit_spatial_index()
+	var corner_hp: int = line_corner.hp
+	var side_hp: int = line_outside.hp
+	var behind_hp: int = line_behind.hp
+	var line_tower_hp: int = line_tower.hp
+	line_caster._apply_strike_line_2d(line_at + Vector2(6, 0), 6.0, 5, {"line_width": 2.0})
+	_expect(line_corner.hp < corner_hp, "Line strike includes far rectangular corner")
+	_expect(line_outside.hp == side_hp and line_behind.hp == behind_hp and line_tower.hp == line_tower_hp, "Line excludes lateral, rear and building targets")
 	# Reaping Tithe retains both-team behavior and recipient-specific reach.
 	var reap_at := Vector2(-45, 45)
 	var ashen_near = world.spawn_unit_2d(&"husk_bearer", human, reap_at + Vector2(12, 0))

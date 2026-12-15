@@ -143,6 +143,13 @@ jobs:
             if grep -E 'SCRIPT ERROR:|Parse Error:|Failed to load script' "$log"; then exit 1; fi
             grep -F "[PASS] native 2D scale probe: $army additional armed units" "$log"
           done
+      - name: Run sustained 800-unit battle (720 physics frames)
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 180 /tmp/godot/godot --headless --path . --scene res://scenes/tests/native_2d_stress_probe.tscn -- --army=800 --extended 2>&1 | tee /tmp/nativearmy-extended.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Failed to load script' /tmp/nativearmy-extended.log; then exit 1; fi
+          grep -F "[PASS] native 2D extended scale probe: 800 units / 720 frames" /tmp/nativearmy-extended.log
       - name: Run native 2D extended AI-vs-AI economy and outcome probe
         shell: bash
         run: |
