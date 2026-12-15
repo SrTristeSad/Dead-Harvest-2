@@ -145,6 +145,29 @@ func _ready() -> void:
 	_expect(scanner.attack_target_2d(scan_target), "Attack order accepted without eager route")
 	_expect(int(NavSystem.grid.path_stats().queries) == path_count, "Attack order defers route to approach planner")
 	scanner.stop()
+	# An enemy fleeing an automatic engagement must not pull a marching
+	# soldier indefinitely away from the assigned destination.
+	var march_goal: Vector2 = scan_at + Vector2(-8, 0)
+	scanner.attack_move_to_2d(march_goal)
+	_expect(scanner._try_auto_acquire_enemy() and scanner.target == scan_target, "March acquires nearby enemy")
+	_expect(scanner._march_engagement_origin == scan_at, "March records local engagement origin")
+	scan_target.position = Coords.to_pixels(scan_at + Vector2(0, 25))
+	scanner._attack_tick(0.016)
+	_expect(scanner.state == scanner.STATE_ATTACK_MOVE and scanner.target == null and scanner.move_target == march_goal, "Fleeing enemy releases march to original destination")
+	_expect(scanner._march_engagement_origin == null and scanner._acquire_left >= 0.7, "March resumes with a short reacquisition delay")
+	_expect(scanner.attack_target_2d(scan_target), "Direct attack can pursue distant target")
+	scanner._attack_tick(0.016)
+	_expect(scanner.state == scanner.STATE_ATTACK and scanner.target == scan_target, "Direct attack is not restricted by march leash")
+	scanner.stop()
+	scanner.position = Coords.to_pixels(scan_at)
+	scan_target.position = Coords.to_pixels(scan_at + Vector2(1, 0))
+	world.invalidate_unit_spatial_index()
+	scanner.patrol_to_2d(march_goal)
+	_expect(scanner._try_auto_acquire_enemy(), "Patrol engages nearby enemy")
+	scan_target.position = Coords.to_pixels(scan_at + Vector2(0, 25))
+	scanner._attack_tick(0.016)
+	_expect(scanner.patrol_active and scanner.state == scanner.STATE_ATTACK_MOVE and scanner.move_target == march_goal, "Patrol resumes its current leg")
+	scanner.stop()
 	# Reserve a complete divider to create an unreachable target in an
 	# isolated grid, then release it and verify automatic recovery.
 	var saved_grid = NavSystem.grid

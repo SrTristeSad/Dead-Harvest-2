@@ -76,6 +76,11 @@ func _run() -> void:
 	var patrol_unit = world.spawn_unit_2d(&"brassguard", team, Vector2(-25, 15))
 	patrol_unit.patrol_to_2d(Vector2(-25, 20))
 	patrol_unit._patrol_next_leg()
+	# Simulate a saved patrol engagement with an existing attack target.
+	var patrol_enemy = world.spawn_unit_2d(&"pit_reaver", foe, Vector2(-24, 15))
+	patrol_unit.target = patrol_enemy
+	patrol_unit.state = Unit.STATE_ATTACK
+	patrol_unit._march_engagement_origin = Vector2(-25, 15)
 	player.wood = 17
 	player.stone = 12
 	player.planks = 6
@@ -193,6 +198,7 @@ func _run() -> void:
 	for actor in restored_player.units:
 		if actor.unit_id == &"brassguard" and actor.patrol_active:
 			loaded_patrol = actor.patrol_returning and actor.patrol_origin == Vector2(-25, 15) and actor.patrol_destination == Vector2(-25, 20)
+			_expect(actor._march_engagement_origin == Vector2(-25, 15) and is_instance_valid(actor.target), "March engagement origin and target survive reload")
 	_expect(loaded_patrol, "Patrol route and direction survive reload")
 	if loaded_barracks != null:
 		_expect(loaded_barracks.under_construction and is_equal_approx(loaded_barracks.build_time_left, left), "Construction progress")

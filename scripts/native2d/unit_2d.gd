@@ -18,6 +18,11 @@ const STATE_BUILD := 5
 const STATE_REPAIR := 6
 const STATE_HARVEST := 7
 const AUTO_ACQUIRE_RANGE_MULT := 1.5
+# Automatic engagements during a march are local; explicit attack orders
+# remain unrestricted. Distances use the same world units as attack range.
+const MARCH_CHASE_MIN := 6.0
+const MARCH_CHASE_RANGE_MULT := 2.0
+const MARCH_REJOIN_SCAN_DELAY := 0.75
 const BUILD_ARRIVE_RADIUS := 3.0
 const REPAIR_RANGE := 4.0
 const REPAIR_RATE := 30.0  # HP per second restored to a damaged building
@@ -88,6 +93,7 @@ var target: Node2D
 var attack_cooldown_left: float = 0.0
 var _attack_move_goal: Vector2 = Vector2.ZERO
 var _resume_attack_move: bool = false
+var _march_engagement_origin: Variant = null
 # Shared order-local pace state; weak references do not retain dead units.
 var _march_group: Dictionary = {}
 var holding_position: bool = false
@@ -295,6 +301,7 @@ func _cancel_orders() -> void:
 	_repair_accum = 0.0
 	target = null
 	_resume_attack_move = false
+	_march_engagement_origin = null
 	_path.clear()
 	_waypoint = 0
 	_empty_path_retry_left = 0.0
@@ -571,34 +578,55 @@ func _try_auto_acquire_enemy() -> bool:
 		# A moving volley does not reserve a stationary attack slot.
 		target = null
 		return false
+	if _resume_attack_move:
+		_march_engagement_origin = world_position_2d()
+		if not _march_group.is_empty():
+			_march_group["tick"] = -1
 	state = STATE_ATTACK
 	# Defer approach planning to the attack tick, even on auto-acquisition.
 	return true
 
 
+func _finish_engagement_2d(rejoin_delay: float = 0.0) -> void:
+	target = null
+	_approach_goal = Vector2.INF
+	_approach_target_at = Vector2.INF
+	_approach_refresh_left = 0.0
+	_march_engagement_origin = null
+	velocity = Vector2.ZERO
+	if holding_position:
+		state = STATE_IDLE
+	elif _resume_attack_move:
+		state = STATE_ATTACK_MOVE
+		if not _march_group.is_empty():
+			_march_group["tick"] = -1
+		_acquire_left = maxf(_acquire_left, rejoin_delay)
+		_plan_custom_path(_attack_move_goal)
+	else:
+		stop()
+
+
 func _attack_tick(delta: float) -> void:
 	if not _is_live_actor(target) or not _can_see_target(target):
-		target = null
-		_approach_goal = Vector2.INF
-		_approach_target_at = Vector2.INF
-		_approach_refresh_left = 0.0
-		if holding_position:
-			state = STATE_IDLE
-			velocity = Vector2.ZERO
-		elif _resume_attack_move:
-			state = STATE_ATTACK_MOVE
-			_plan_custom_path(_attack_move_goal)
-		else:
-			stop()
+		_finish_engagement_2d()
 		return
 	var at: Vector2 = target.world_position_2d()
-	var reach: float = float(data.attack_range) + _building_edge_radius(target)
+	var edge: float = _building_edge_radius(target)
+	var reach: float = float(data.attack_range) + edge
+	# Old snapshots have no engagement origin. Initialize it at the
+	# restored position rather than invalidating the existing order.
+	if _resume_attack_move and _march_engagement_origin == null:
+		_march_engagement_origin = world_position_2d()
 	if world_position_2d().distance_to(at) > reach:
 		if holding_position:
-			target = null
-			state = STATE_IDLE
-			velocity = Vector2.ZERO
+			_finish_engagement_2d()
 			return
+		if _resume_attack_move:
+			var origin: Vector2 = _march_engagement_origin
+			var leash: float = maxf(MARCH_CHASE_MIN, float(data.attack_range) * MARCH_CHASE_RANGE_MULT)
+			if origin.distance_to(at) - edge > leash:
+				_finish_engagement_2d(MARCH_REJOIN_SCAN_DELAY)
+				return
 		_approach_refresh_left -= delta
 		if not _approach_goal.is_finite() or _approach_refresh_left <= 0.0 or _approach_target_at.distance_to(at) > 0.75:
 			_approach_goal = attack_approach_goal_2d(target, reach)

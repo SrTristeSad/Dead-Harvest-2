@@ -23,7 +23,7 @@ const UNIT_FIELDS := [
 	"_cold_endurance_idle_time", "_cold_endurance_heal_accum",
 	"_censurer_chant_damage_accum", "_censurer_chant_regen_idle_time", "_censurer_chant_regen_accum",
 ]
-const TACTICAL_FIELDS := ["holding_position", "patrol_active", "patrol_origin", "patrol_destination", "patrol_returning"]
+const TACTICAL_FIELDS := ["holding_position", "patrol_active", "patrol_origin", "patrol_destination", "patrol_returning", "_march_engagement_origin"]
 const UNIT_LINKS := ["target", "_build_spawned", "_repair_target", "_harvest_target", "_harvest_dropoff"]
 const UNIT_META := ["temporary_summon", "temporary_lifetime", "mirage_decoy", "husk_rebirthed", "reanimated_husk", "walking_oak_path_blocker", "ai_withdraw_until", "ai_scout_until", "ai_guard_site", "ai_guard_goal", "ai_evac_until", "ai_wave_objective", "ai_wave_rally", "ai_wave_deadline"]
 const BUILDING_FIELDS := [
@@ -349,6 +349,9 @@ static func validate(snapshot: Dictionary) -> Dictionary:
 					if key in ["patrol_origin", "patrol_destination"]:
 						if not fields[key] is Vector2 or not fields[key].is_finite():
 							return _failure("Posição de patrulha inválida")
+					elif key == "_march_engagement_origin":
+						if fields[key] != null and (not fields[key] is Vector2 or not fields[key].is_finite()):
+							return _failure("Origem de combate inválida")
 					elif not fields[key] is bool:
 						return _failure("Ordem tática inválida")
 				if int(fields.state) < 0 or int(fields.state) > 7 or int(fields.state) == UnitBody.STATE_DEAD:
