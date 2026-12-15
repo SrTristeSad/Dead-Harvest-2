@@ -74,6 +74,8 @@ func _seed_buildings() -> void:
 	_building("keep", "Keep", KIND_KEEP, 0, 0.0, 1500, [], 0.0, Vector2(6, 6))
 	_building("farm", "Farm", KIND_ECONOMY, 100, 5.0, 250, [], 5.0, Vector2(3, 3))
 	_building("mine", "Mine", KIND_ECONOMY, 250, 8.0, 400, [], 10.0, Vector2(3, 3))
+	_building("wheat_field", "Campo de trigo", KIND_ECONOMY, 40, 4.0, 100, [], 0.0, Vector2(3, 3))
+	_building("cattle_pen", "Curral", KIND_ECONOMY, 85, 6.0, 180, [], 0.0, Vector2(3, 3))
 	# Producers — each has a faction-specific unit set, looked up via _producer_units.
 	_building("barracks", "Barracks", KIND_PRODUCER, 200, 10.0, 500, [], 0.0, Vector2(4, 4))
 	_building("archery", "Archery", KIND_PRODUCER, 250, 11.0, 400, [], 0.0, Vector2(4, 4))
@@ -167,7 +169,11 @@ func unit(id: StringName) -> Dictionary:
 
 
 func placeable_building_ids() -> Array[StringName]:
-	return FactionCatalogScript.placeable_building_ids()
+	var ids: Array[StringName] = FactionCatalogScript.placeable_building_ids()
+	if GameState.native_2d_match:
+		ids.append(&"wheat_field")
+		ids.append(&"cattle_pen")
+	return ids
 
 
 func building(id: StringName) -> Dictionary:

@@ -184,7 +184,7 @@ static func capture(world: Node) -> Dictionary:
 				effects.append(row)
 			units.append({"ref": id, "id": actor.unit_id, "team": actor.team, "at": actor.world_position_2d(), "fields": _fields(actor, UNIT_FIELDS + TACTICAL_FIELDS), "links": links, "meta": meta, "effects": effects})
 		elif id > 0 and actor.has_method("get_building_id"):
-			buildings.append({"ref": id, "id": actor.building_id, "team": actor.team, "at": actor.world_position_2d(), "fields": _fields(actor, BUILDING_FIELDS), "queue": actor.queue.duplicate(), "tags": actor.queue_squad_tags.duplicate()})
+			buildings.append({"ref": id, "id": actor.building_id, "team": actor.team, "at": actor.world_position_2d(), "fields": _fields(actor, BUILDING_FIELDS), "agriculture_progress": actor.agriculture_progress, "queue": actor.queue.duplicate(), "tags": actor.queue_squad_tags.duplicate()})
 		elif "prop_id" in actor:
 			props.append({"id": actor.prop_id, "at": Coords.to_world(actor.global_position), "scale": actor.size_multiplier, "regrown": actor.is_in_group("regrown_trees"), "team": int(actor.get_meta("team", 0))})
 		elif actor.has_method("available") and actor.is_in_group("corpses") and actor.available():
@@ -194,7 +194,7 @@ static func capture(world: Node) -> Dictionary:
 	var players: Array = []
 	for key in GameState.players:
 		var player = GameState.get_player(int(key))
-		players.append({"team": player.team, "kind": player.kind, "faction": player.faction_id, "gold": player.gold, "techs": player.researched_techs.duplicate(true), "respawns": player.pending_hero_respawns.duplicate(true)})
+		players.append({"team": player.team, "kind": player.kind, "faction": player.faction_id, "gold": player.gold, "grain": player.grain, "meat": player.meat, "techs": player.researched_techs.duplicate(true), "respawns": player.pending_hero_respawns.duplicate(true)})
 	var groups: Dictionary = {}
 	for key in Selection.groups:
 		groups[key] = _ref_array(Selection.groups[key], refs)
@@ -367,6 +367,8 @@ static func restore_players(snapshot: Dictionary) -> void:
 		var faction: StringName = StringName(row.faction)
 		GameState.register_player(team, int(row.kind), faction, int(row.gold))
 		var player = GameState.get_player(team)
+		player.grain = maxi(0,int(row.get("grain",0)))
+		player.meat = maxi(0,int(row.get("meat",0)))
 		player.researched_techs = row.techs.duplicate(true)
 		player.pending_hero_respawns.assign(row.respawns)
 		if team == GameState.human_team:
@@ -396,6 +398,7 @@ static func restore_actors(world: Node, snapshot: Dictionary) -> void:
 		actor.setup(StringName(row.id), int(row.team), not bool(row.fields.under_construction))
 		actor.position = Coords.to_pixels(row.at)
 		_apply_fields(actor, row.fields, BUILDING_FIELDS)
+		actor.agriculture_progress = clampf(float(row.get("agriculture_progress",0.0)),0.0,23.999 if actor.building_id == &"wheat_field" else 29.999)
 		actor.queue.assign(row.queue)
 		actor.queue_squad_tags.assign(row.tags)
 		world.actors.add_child(actor)

@@ -75,7 +75,7 @@ static func wheat_texture(stage: int) -> AtlasTexture:
 
 
 static func make_building(id: StringName, pixel_footprint: Vector2) -> Sprite2D:
-	var atlas: AtlasTexture = building_texture(id)
+	var atlas: AtlasTexture = wheat_texture(0) if id == &"wheat_field" else building_texture(id)
 	if atlas == null:
 		return null
 	var sprite := Sprite2D.new()
@@ -83,8 +83,9 @@ static func make_building(id: StringName, pixel_footprint: Vector2) -> Sprite2D:
 	sprite.texture = atlas
 	sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	sprite.centered = false
-	sprite.offset = -ANCHOR
-	sprite.scale = Vector2.ONE * (maxf(pixel_footprint.x, pixel_footprint.y) * 1.12 / float(CELL.x))
+	sprite.offset = -WHEAT_ANCHOR if id == &"wheat_field" else -ANCHOR
+	var width: float = float(WHEAT_CELL.x if id == &"wheat_field" else CELL.x)
+	sprite.scale = Vector2.ONE * (maxf(pixel_footprint.x, pixel_footprint.y) * 1.12 / width)
 	sprite.position.y = pixel_footprint.y * 0.28
 	# No faction shader: the provided workers and animals are baked into art.
 	sprite.set_meta("realm_art", id)

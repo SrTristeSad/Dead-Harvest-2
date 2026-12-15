@@ -27,6 +27,9 @@ var selected: bool = false
 var _in_fog: bool = false
 var _construction_fx_left: float = 0.0
 var _sprite: Sprite2D
+var agriculture_progress: float = 0.0
+var agriculture_active: bool = false
+var _agriculture_art_clock: float = 0.0
 var _owner: String
 const SquadScript := preload("res://scripts/core/squad.gd")
 signal died(building: Node)
@@ -117,10 +120,13 @@ func set_selected(value: bool) -> void:
 
 
 func _make_sprite() -> void:
+	set_process(false)
 	var supplied: Sprite2D = RealmArt.make_building(building_id, Coords.to_pixels(get_footprint()))
 	if supplied != null:
 		_sprite = supplied
 		add_child(_sprite)
+		set_process(building_id == &"cattle_pen")
+		refresh_agriculture_art_2d()
 		return
 	var role: StringName = Art.role_for(building_id, FactionDB.base_producer_for(building_id))
 	var spec: Dictionary = Art.asset_spec(role, team)
@@ -146,11 +152,30 @@ func _make_sprite() -> void:
 	add_child(_sprite)
 
 
+func refresh_agriculture_art_2d() -> void:
+	if building_id == &"wheat_field" and is_instance_valid(_sprite) and _sprite.has_meta("realm_art"):
+		var atlas: AtlasTexture = _sprite.texture as AtlasTexture
+		var stage: int = clampi(floori(agriculture_progress / 6.0),0,3)
+		if atlas != null:
+			atlas.region = Rect2(stage*64,0,64,64)
+	queue_redraw()
+
+
+func _process(delta: float) -> void:
+	if building_id != &"cattle_pen" or _in_fog or not is_instance_valid(_sprite):
+		return
+	if not under_construction and GameState.match_active:
+		_agriculture_art_clock = fposmod(_agriculture_art_clock+delta,10.0)
+	RealmArt.update_frame(_sprite,building_id,_agriculture_art_clock,not under_construction)
+
+
 static func role_sign_2d(role: StringName) -> String:
 	match role:
 		&"barracks": return "Quartel"
 		&"archery": return "Arqueiros"
 		&"farm": return "Fazenda"
+		&"wheat_field": return "Trigo"
+		&"cattle_pen": return "Curral"
 		&"stable", &"wind_stables": return "Estábulo"
 		&"monastery": return "Mosteiro"
 		_: return ""
@@ -175,7 +200,22 @@ func _draw_fallback_structure(size: Vector2, profile: Dictionary) -> void:
 		wall = wall.darkened(0.22)
 		roof = roof.darkened(0.22)
 	draw_set_transform(Vector2.ZERO, 0.0, size)
-	if role == &"mine":
+	if role == &"wheat_field":
+		draw_rect(Rect2(-0.48,-0.35,0.96,0.72),Color("#795635"))
+		var growth: int = clampi(floori(agriculture_progress / 6.0),0,3)
+		for row in range(4):
+			for col in range(5):
+				var at := Vector2(-0.37+float(col)*0.18,-0.27+float(row)*0.17)
+				if growth > 0:
+					draw_line(at,at-Vector2(0,0.04*float(growth)),Color("#d7b353") if growth == 3 else Color("#849e43"),0.025)
+		draw_rect(Rect2(-0.48,-0.35,0.96,0.72),outline,false,0.025)
+	elif role == &"cattle_pen":
+		draw_rect(Rect2(-0.48,-0.33,0.96,0.66),Color("#74824c"))
+		draw_rect(Rect2(-0.48,-0.33,0.96,0.66),Color("#795334"),false,0.05)
+		for x in [-0.22,0.18]:
+			draw_rect(Rect2(x-0.09,-0.10,0.22,0.16),Color("#e0c9a7"))
+			draw_circle(Vector2(x+0.13,-0.04),0.07,Color("#76503c"))
+	elif role == &"mine":
 		draw_colored_polygon(PackedVector2Array([Vector2(-0.48,0.35), Vector2(-0.35,-0.28), Vector2(-0.10,-0.48), Vector2(0.35,-0.33), Vector2(0.47,0.34)]), Color("#777d80"))
 		draw_arc(Vector2(0,0.28), 0.20, PI, TAU, 12, outline, 0.10)
 		for i in range(3):

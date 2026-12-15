@@ -49,6 +49,7 @@ var _idle_worker_cursor: int = -1
 var _idle_button: Button
 var auto_collect_enabled_2d: bool = false
 var _auto_collect_left: float = 0.0
+var _agriculture_accum: float = 0.0
 var _queue_details: Label
 var _hud_refresh_left: float = 0.0
 var _attack_move_mode: bool = false
@@ -580,6 +581,11 @@ func _physics_process(delta: float) -> void:
 		if _auto_collect_left <= 0.0:
 			_auto_collect_left = 1.0
 			assign_idle_harvesters_2d()
+	_agriculture_accum += delta
+	if _agriculture_accum >= 1.0:
+		var step: float = _agriculture_accum
+		_agriculture_accum = 0.0
+		tick_agriculture_2d(step)
 	var pending: Array[Dictionary] = []
 	for entry in _pending_husk_rebirths:
 		entry.left = float(entry.left) - delta
@@ -597,6 +603,49 @@ func _physics_process(delta: float) -> void:
 			husk.hp = maxi(1, roundi(float(husk.max_hp) * float(entry.hp_ratio)))
 	_pending_husk_rebirths = pending
 
+
+
+func tick_agriculture_2d(delta: float) -> void:
+	if not GameState.match_active or delta <= 0.0:
+		return
+	# A staffed farm supports one field and one pen within 10 world units.
+	# Each plot is allocated once, so overlapping farm radii never double output.
+	for player in GameState.players.values():
+		var farms: Array[Node2D] = []
+		var plots: Array[Node2D] = []
+		for building in player.buildings:
+			if not is_instance_valid(building) or building.dead or building.under_construction:
+				continue
+			if building.building_id == &"farm" and building.active_harvester_count() > 0:
+				farms.append(building)
+			elif building.building_id in [&"wheat_field",&"cattle_pen"]:
+				building.agriculture_active = false
+				plots.append(building)
+		var allocated: Dictionary = {}
+		for plot in plots:
+			var best: Node2D
+			var distance: float = 10.0
+			for farm in farms:
+				var key: String = "%d:%s" % [farm.get_instance_id(),plot.building_id]
+				if allocated.has(key):
+					continue
+				var d: float = plot.world_position_2d().distance_to(farm.world_position_2d())
+				if d <= distance:
+					distance = d
+					best = farm
+			if best == null:
+				continue
+			allocated["%d:%s" % [best.get_instance_id(),plot.building_id]] = true
+			plot.agriculture_active = true
+			plot.agriculture_progress += delta
+			var cycle: float = 24.0 if plot.building_id == &"wheat_field" else 30.0
+			while plot.agriculture_progress >= cycle:
+				plot.agriculture_progress -= cycle
+				if plot.building_id == &"wheat_field":
+					player.grain += 6
+				else:
+					player.meat += 4
+			plot.refresh_agriculture_art_2d()
 
 
 func assign_idle_harvesters_2d(limit: int = 4) -> int:
@@ -1410,7 +1459,7 @@ func _build_icon(id: StringName, team: int) -> Texture2D:
 	var key: String = "%d:%s" % [team, id]
 	if _build_icons.has(key):
 		return _build_icons[key]
-	var supplied: Texture2D = RealmArt.building_texture(id)
+	var supplied: Texture2D = RealmArt.wheat_texture(3) if id == &"wheat_field" else RealmArt.building_texture(id)
 	if supplied != null:
 		_build_icons[key] = supplied
 		return supplied
@@ -1591,7 +1640,7 @@ func _refresh_match_hud() -> void:
 				idle += 1
 		else:
 			army += 1
-	_status.text = "Ouro %d   |   Exército %d   |   Trabalhadores %d (%d livres)   |   %02d:%02d   %s" % [p.gold, army, workers, idle, int(GameState.match_time) / 60, int(GameState.match_time) % 60, _match_result]
+	_status.text = "Ouro %d  |  Grãos %d  |  Carne %d  |  Exército %d  |  Trabalhadores %d (%d livres)  |  %02d:%02d  %s" % [p.gold, p.grain, p.meat, army, workers, idle, int(GameState.match_time) / 60, int(GameState.match_time) % 60, _match_result]
 	if temporary > 0:
 		_status.text += "   |   Invocações %d" % temporary
 	if is_instance_valid(_idle_button):
@@ -1620,6 +1669,9 @@ func _refresh_match_hud() -> void:
 				for i in range(1, b.queue.size()):
 					next.append(String(FactionDB.unit(b.queue[i]).get("display_name", b.queue[i])))
 				_queue_details.text = "Treinando: %s %d%% (%.1fs) | Fila %d/8%s" % [item.get("display_name", b.queue[0]), clampi(progress, 0, 100), b.current_train_left, b.queue.size(), " | Depois: " + ", ".join(next) if not next.is_empty() else ""]
+			elif b.building_id in [&"wheat_field",&"cattle_pen"]:
+				var duration: float = 24.0 if b.building_id == &"wheat_field" else 30.0
+				_queue_details.text = "Produção: %d%% · %s" % [floori(b.agriculture_progress*100.0/duration),"Em atividade" if b.agriculture_active else "Precisa de fazenda próxima com trabalhador"]
 			elif b.is_harvest_source():
 				_queue_details.text = "Coleta: %.1f ouro/s por trabalhador | Vagas %d/%d" % [b.harvest_gold_per_second(), b.active_harvester_count(), b.harvest_worker_capacity()]
 		var active_research: Array[String] = []

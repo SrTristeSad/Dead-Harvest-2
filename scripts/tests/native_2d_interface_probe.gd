@@ -408,6 +408,21 @@ func _run() -> void:
 	_expect(worker.holding_position and worker.state == UnitBody.STATE_IDLE, "Civilian automation respects hold position")
 	world.auto_collect_enabled_2d = false
 	_expect(world.assign_idle_harvesters_2d() == 0, "Disabling automation stops new job assignments")
+	var farm = world.spawn_building_2d(&"farm", team, Vector2(-15,35), true)
+	var field = world.spawn_building_2d(&"wheat_field", team, Vector2(-10,35), true)
+	var pen = world.spawn_building_2d(&"cattle_pen", team, Vector2(-15,40), true)
+	var old_grain: int = player.grain
+	var old_meat: int = player.meat
+	world.tick_agriculture_2d(30.0)
+	_expect(player.grain == old_grain and player.meat == old_meat, "Unstaffed farm does not produce food")
+	var farmer = world.spawn_unit_2d(&"grovekeeper", team, Vector2(-14,35))
+	_expect(farmer.start_harvest(farm), "Agricultural farm can be staffed")
+	world.tick_agriculture_2d(30.0)
+	_expect(player.grain == old_grain+6 and player.meat == old_meat+4, "Staffed farm produces grain and meat from nearby plots")
+	_expect(is_equal_approx(field.agriculture_progress,6.0) and is_zero_approx(pen.agriculture_progress), "Food cycles retain remaining time")
+	farmer.stop()
+	world.tick_agriculture_2d(30.0)
+	_expect(player.grain == old_grain+6 and player.meat == old_meat+4, "Food production pauses when farm loses worker")
 	_expect(_count_3d(world) == 0, "UI and spatial index add no 3D nodes")
 	if failures == 0:
 		print("[PASS] native 2D minimap, HUD and spatial index probe")
