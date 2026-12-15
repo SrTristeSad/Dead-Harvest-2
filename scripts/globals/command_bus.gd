@@ -643,9 +643,16 @@ func native_formation_destinations(actors: Array[Node], center: Vector2) -> Arra
 		var br: int = _native_formation_role(actors[b])
 		if ar != br:
 			return ar < br
+		# Assign the foremost soldiers to the foremost rank of their role.
+		# Sorting every rank by lateral position alone would force units
+		# from the rear of a column to cross the front of the formation.
+		var af: float = actors[a].world_position_2d().dot(forward)
+		var bf: float = actors[b].world_position_2d().dot(forward)
+		if af != bf:
+			return af > bf
 		var ax: float = actors[a].world_position_2d().dot(side)
 		var bx: float = actors[b].world_position_2d().dot(side)
-		return a < b if is_equal_approx(ax, bx) else ax < bx
+		return a < b if ax == bx else ax < bx
 	)
 	# Each role owns complete ranks. A worker must never share the front
 	# rank just because a mixed group contains fewer melee units than columns.
@@ -665,6 +672,13 @@ func native_formation_destinations(actors: Array[Node], center: Vector2) -> Arra
 	var occupied: Array[Vector2] = []
 	for row in range(ranks.size()):
 		var rank: Array = ranks[row]
+		# Preserve lateral order inside each rank to avoid unnecessary
+		# crossing while retaining melee/ranged/worker role separation.
+		rank.sort_custom(func(a: int, b: int) -> bool:
+			var ax: float = actors[a].world_position_2d().dot(side)
+			var bx: float = actors[b].world_position_2d().dot(side)
+			return a < b if ax == bx else ax < bx
+		)
 		for col in range(rank.size()):
 			var ideal: Vector2 = center + side * (float(col) - float(rank.size() - 1) * 0.5) * spacing
 			ideal += forward * (float(ranks.size() - 1) * 0.5 - float(row)) * spacing

@@ -168,6 +168,19 @@ func _run() -> void:
 		unit.stop()
 		unit.queue_free()
 
+	# Two ranks of the same role keep their front/back and lateral order,
+	# even when the selection array is shuffled.
+	var rear_left = world.spawn_unit_2d(&"thornblade", team, Vector2(-48, -45))
+	var rear_right = world.spawn_unit_2d(&"thornblade", team, Vector2(-48, -41))
+	var front_left = world.spawn_unit_2d(&"thornblade", team, Vector2(-44, -45))
+	var front_right = world.spawn_unit_2d(&"thornblade", team, Vector2(-44, -41))
+	var ranks: Array[Node] = [rear_right, front_left, rear_left, front_right]
+	var ranked_slots: Array[Vector2] = CommandBus.native_formation_destinations(ranks, Vector2(-30, -43))
+	_expect(ranked_slots[1].x > ranked_slots[2].x and ranked_slots[3].x > ranked_slots[0].x, "Front and rear soldiers retain their respective ranks")
+	_expect(ranked_slots[1].y < ranked_slots[3].y and ranked_slots[2].y < ranked_slots[0].y, "Each rank retains lateral order")
+	for unit in ranks:
+		unit.queue_free()
+
 	# Stress the broadphase with separated groups, without a graphics benchmark.
 	for i in range(120):
 		var at := Vector2(-55.0 + float(i % 12) * 2.0, -55.0 + float(i / 12) * 2.0)
