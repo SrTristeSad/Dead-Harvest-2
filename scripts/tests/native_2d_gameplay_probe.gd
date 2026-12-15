@@ -266,6 +266,44 @@ func _ready() -> void:
 	_expect(scanner._path.is_empty(), "Enemy wall blocks invasion route")
 	_expect(scanner._blocked_march_barrier_2d() == breach_wall, "Blocked attack-move identifies the enemy wall beyond acquisition range")
 	_expect(scanner._try_auto_acquire_enemy() and scanner.target == breach_wall and scanner._resume_attack_move, "Breach order preserves invasion objective")
+	_expect(scanner._breach_engagement, "Automatic breach is distinguished from direct attacks")
+	var before_recheck: int = int(isolated.path_stats().queries)
+	for i in range(10):
+		_expect(not scanner._try_resume_breach_2d(), "Unchanged defense keeps current breach order")
+	_expect(int(isolated.path_stats().queries) == before_recheck, "Breach route is not searched again without topology change")
+	# Replace part of the divider with an actual closed gate. A topology
+	# change that leaves the route blocked must not cancel the siege.
+	var alternate_gate = world.spawn_building_2d(&"realm_gate", enemy, Vector2(-5, 0), true)
+	isolated.reserve_area("breach-left-edge", Vector2(-9, 0), Vector2(3, 1))
+	isolated.release_area("breach-left")
+	_expect(not scanner._try_resume_breach_2d() and scanner.target == breach_wall, "Closed alternate gate does not cancel siege")
+	var ally_breacher = world.spawn_unit_2d(&"thornblade", team, Vector2(0, 5.5))
+	ally_breacher.attack_move_to_2d(Vector2(0, -6))
+	_expect(ally_breacher._try_auto_acquire_enemy() and ally_breacher._breach_engagement, "Second soldier joins blocked offensive")
+	var siege_group: Array[Node] = [scanner, ally_breacher]
+	# The two actors already share the invasion objective; record health
+	# before opening the alternate route to ensure no further wall hit.
+	var intact_hp: int = breach_wall.hp
+	_expect(alternate_gate.toggle_gate_2d(), "Alternate gate opens")
+	alternate_gate.tick_gate_2d(1.0)
+	for soldier in siege_group:
+		soldier._attack_tick(0.016)
+		_expect(soldier.state == soldier.STATE_ATTACK_MOVE and not soldier._path.is_empty() and not soldier._breach_engagement, "Soldier resumes invasion when another route opens")
+	_expect(breach_wall.hp == intact_hp, "No unnecessary damage to original wall after opening")
+	_expect(scanner.attack_target_2d(breach_wall), "Explicit wall attack remains available")
+	scanner._attack_tick(0.016)
+	_expect(scanner.target == breach_wall and scanner.state == scanner.STATE_ATTACK and not scanner._breach_engagement, "Explicit siege does not abandon its target for alternate path")
+	scanner.stop()
+	ally_breacher.stop()
+	ally_breacher.queue_free()
+	alternate_gate.apply_damage(alternate_gate.hp)
+	isolated.release_area("breach-left-edge")
+	isolated.reserve_area("breach-left", Vector2(-7, 0), Vector2(8, 1))
+	scanner.position = Coords.to_pixels(invasion_start)
+	world._building_index_revision = -1
+	world.invalidate_unit_spatial_index()
+	scanner.attack_move_to_2d(invasion_goal)
+	_expect(scanner._try_auto_acquire_enemy() and scanner.target == breach_wall, "Closed route requires breach again")
 	scanner.position = Coords.to_pixels(Vector2(0, 1.75))
 	breach_wall.hp = 1
 	scanner.attack_cooldown_left = 0.0

@@ -94,6 +94,8 @@ var attack_cooldown_left: float = 0.0
 var _attack_move_goal: Vector2 = Vector2.ZERO
 var _resume_attack_move: bool = false
 var _march_engagement_origin: Variant = null
+var _breach_engagement: bool = false
+var _breach_checked_revision: int = -1
 # Shared order-local pace state; weak references do not retain dead units.
 var _march_group: Dictionary = {}
 var holding_position: bool = false
@@ -302,6 +304,8 @@ func _cancel_orders() -> void:
 	target = null
 	_resume_attack_move = false
 	_march_engagement_origin = null
+	_breach_engagement = false
+	_breach_checked_revision = -1
 	_path.clear()
 	_waypoint = 0
 	_empty_path_retry_left = 0.0
@@ -589,12 +593,19 @@ func _try_auto_acquire_enemy() -> bool:
 		best_priority = priority
 		best_distance = distance
 		nearest = actor
+	# Identify a breach engagement even when the blocking wall was
+	# selected by the ordinary in-range acquisition scan.
+	var barrier: Node2D
+	if nearest == null or nearest.has_method("blocks_siege_cell_2d"):
+		barrier = _blocked_march_barrier_2d()
 	if nearest == null:
-		nearest = _blocked_march_barrier_2d()
-		if nearest == null:
-			return false
-		# A mounted archer must approach a blocking wall if it cannot
-		# advance or fire at it yet; its original march still survives.
+		nearest = barrier
+	if nearest == null:
+		return false
+	_breach_engagement = barrier != null and nearest == barrier
+	_breach_checked_revision = NavSystem.get_revision() if _breach_engagement else -1
+	if _breach_engagement:
+		# Mounted archers must stop and approach a blocking defense.
 		moving_fire = false
 	# Cached approach slots belong to the previous target, not the order.
 	if target != nearest:
@@ -656,6 +667,8 @@ func _finish_engagement_2d(rejoin_delay: float = 0.0) -> void:
 	_approach_target_at = Vector2.INF
 	_approach_refresh_left = 0.0
 	_march_engagement_origin = null
+	_breach_engagement = false
+	_breach_checked_revision = -1
 	velocity = Vector2.ZERO
 	if holding_position:
 		state = STATE_IDLE
@@ -669,9 +682,28 @@ func _finish_engagement_2d(rejoin_delay: float = 0.0) -> void:
 		stop()
 
 
+func _try_resume_breach_2d() -> bool:
+	# Other troops may destroy a different section, or a gate may open.
+	# Only automatic breach orders reconsider their destination. Do not
+	# run a second A* search on every combat tick.
+	if not _breach_engagement or not _resume_attack_move or not NavSystem.is_ready_for_queries():
+		return false
+	var revision: int = NavSystem.get_revision()
+	if _breach_checked_revision == revision:
+		return false
+	_breach_checked_revision = revision
+	var route: Array[Vector2] = NavSystem.find_path_2d(world_position_2d(), _attack_move_goal)
+	if route.is_empty():
+		return false
+	_finish_engagement_2d(MARCH_REJOIN_SCAN_DELAY)
+	return true
+
+
 func _attack_tick(delta: float) -> void:
 	if not _is_live_actor(target) or not _can_see_target(target):
 		_finish_engagement_2d()
+		return
+	if _try_resume_breach_2d():
 		return
 	var at: Vector2 = target.world_position_2d()
 	var attack_range: float = float(data.attack_range)

@@ -90,6 +90,13 @@ func _run() -> void:
 	patrol_unit.target = patrol_enemy
 	patrol_unit.state = Unit.STATE_ATTACK
 	patrol_unit._march_engagement_origin = Vector2(-25, 15)
+	var siege_unit = world.spawn_unit_2d(&"hammerwright", team, Vector2(-45, 15))
+	var siege_wall = world.spawn_building_2d(&"stone_wall", foe, Vector2(-45, 10), true)
+	siege_unit.attack_move_to_2d(Vector2(-45, 5))
+	siege_unit.target = siege_wall
+	siege_unit.state = Unit.STATE_ATTACK
+	siege_unit._march_engagement_origin = Vector2(-45, 15)
+	siege_unit._breach_engagement = true
 	player.wood = 17
 	player.stone = 12
 	player.planks = 6
@@ -220,6 +227,11 @@ func _run() -> void:
 			loaded_patrol_member = actor
 			loaded_patrol = actor.patrol_returning and actor.patrol_origin == Vector2(-25, 15) and actor.patrol_destination == Vector2(-25, 20)
 			_expect(actor._march_engagement_origin == Vector2(-25, 15) and is_instance_valid(actor.target), "March engagement origin and target survive reload")
+	var loaded_breach: bool = false
+	for actor in restored_player.units:
+		if actor.unit_id == &"hammerwright" and actor._breach_engagement:
+			loaded_breach = actor._resume_attack_move and actor._attack_move_goal == Vector2(-45, 5) and actor._breach_checked_revision == -1 and is_instance_valid(actor.target) and actor.target.building_id == &"stone_wall"
+	_expect(loaded_breach, "Saved siege resumes route checking against restored defenses")
 	_expect(loaded_patrol, "Patrol route and direction survive reload")
 	_expect(loaded_patrol_member != null and loaded_march_fast != null and loaded_march_slow != null, "March members restored")
 	if loaded_patrol_member != null and loaded_march_fast != null and loaded_march_slow != null:
