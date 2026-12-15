@@ -683,7 +683,9 @@ func native_formation_destinations(actors: Array[Node], center: Vector2, formati
 		previous_role = role
 	if not current.is_empty():
 		ranks.append(current)
-	var occupied: Array[Vector2] = []
+	# Temporary spatial buckets belong to this command only. A candidate
+	# can conflict only with reservations in its own or adjacent buckets.
+	var occupied: Dictionary = {}
 	for row in range(ranks.size()):
 		var rank: Array = ranks[row]
 		# Preserve lateral order inside each rank to avoid unnecessary
@@ -699,11 +701,36 @@ func native_formation_destinations(actors: Array[Node], center: Vector2, formati
 			var chosen: Vector2 = _native_formation_slot(ideal, occupied, spacing)
 			result[int(rank[col])] = chosen
 			if chosen.is_finite():
-				occupied.append(chosen)
+				_native_formation_reserve_slot(chosen, occupied, spacing)
 	return result
 
 
-func _native_formation_slot(ideal: Vector2, occupied: Array[Vector2], spacing: float) -> Vector2:
+func _native_formation_bucket(point: Vector2, spacing: float) -> Vector2i:
+	return Vector2i(floori(point.x / spacing), floori(point.y / spacing))
+
+
+func _native_formation_reserve_slot(point: Vector2, occupied: Dictionary, spacing: float) -> void:
+	var key: Vector2i = _native_formation_bucket(point, spacing)
+	if not occupied.has(key):
+		occupied[key] = []
+	occupied[key].append(point)
+
+
+func _native_formation_slot_clear(point: Vector2, occupied: Dictionary, spacing: float) -> bool:
+	var key: Vector2i = _native_formation_bucket(point, spacing)
+	var minimum_squared: float = spacing * spacing * 0.81
+	for y in range(-1, 2):
+		for x in range(-1, 2):
+			var neighbor: Vector2i = key + Vector2i(x, y)
+			if not occupied.has(neighbor):
+				continue
+			for used in occupied[neighbor]:
+				if point.distance_squared_to(used) < minimum_squared:
+					return false
+	return true
+
+
+func _native_formation_slot(ideal: Vector2, occupied: Dictionary, spacing: float) -> Vector2:
 	if not NavSystem.is_ready_for_queries():
 		return ideal
 	var cell: Vector2i = NavSystem.grid.world_to_cell(ideal)
@@ -722,12 +749,7 @@ func _native_formation_slot(ideal: Vector2, occupied: Array[Vector2], spacing: f
 				var distance: float = point.distance_squared_to(ideal)
 				if distance >= best_distance:
 					continue
-				var clear: bool = true
-				for used in occupied:
-					if point.distance_squared_to(used) < spacing * spacing * 0.81:
-						clear = false
-						break
-				if clear:
+				if _native_formation_slot_clear(point, occupied, spacing):
 					best = point
 					best_distance = distance
 		if best_distance < INF and float(ring) > sqrt(best_distance) + 1.0:

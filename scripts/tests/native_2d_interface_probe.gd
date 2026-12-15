@@ -215,9 +215,36 @@ func _run() -> void:
 		unit.queue_free()
 
 	# Stress the broadphase with separated groups, without a graphics benchmark.
+	var army: Array[Node] = []
 	for i in range(120):
 		var at := Vector2(-55.0 + float(i % 12) * 2.0, -55.0 + float(i / 12) * 2.0)
-		world.spawn_unit_2d(&"thornblade", team, at)
+		army.append(world.spawn_unit_2d(&"thornblade", team, at))
+	# Test large selections in an isolated navigation grid, with a central
+	# obstacle. Compare every pair against the old exact spacing rule.
+	var live_grid = NavSystem.grid
+	var formation_grid = preload("res://scripts/native2d/nav_grid_2d.gd").new()
+	formation_grid.build_grid(80, 80)
+	formation_grid.reserve_area("army-obstacle", Vector2.ZERO, Vector2(5, 7))
+	NavSystem.grid = formation_grid
+	var base_spacing: float = 1.5
+	for actor in army:
+		base_spacing = maxf(base_spacing, actor.body_radius_2d() * 2.0 + 0.5)
+	for mode in [&"compact", &"line", &"column"]:
+		var planned: Array[Vector2] = CommandBus.native_formation_destinations(army, Vector2.ZERO, mode)
+		var spacing: float = base_spacing if mode == &"compact" else ceilf(base_spacing)
+		var valid: bool = planned.size() == army.size()
+		var separated: bool = true
+		for i in range(planned.size()):
+			if not planned[i].is_finite() or not formation_grid.is_cell_walkable(formation_grid.world_to_cell(planned[i])):
+				valid = false
+				continue
+			for j in range(i):
+				if planned[j].is_finite() and planned[i].distance_squared_to(planned[j]) < spacing * spacing * 0.81:
+					separated = false
+		_expect(valid, "120 soldiers receive walkable slots: " + String(mode))
+		_expect(separated, "120 soldiers preserve exact minimum spacing: " + String(mode))
+		_expect(planned == CommandBus.native_formation_destinations(army, Vector2.ZERO, mode), "Large formation remains deterministic: " + String(mode))
+	NavSystem.grid = live_grid
 	var query := Vector2(-52, -52)
 	var radius: float = 4.0
 	var nearby: Array = world.nearby_units_2d(query, radius)
