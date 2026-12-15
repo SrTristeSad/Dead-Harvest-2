@@ -635,20 +635,31 @@ func _run() -> void:
 		_expect(player.has_population_space_2d(room), "Exact remaining population slots available")
 	housing_probe.apply_damage(housing_probe.hp)
 	_expect(player.population_capacity_2d() == base_cap and player.population_used_2d() == used, "Destroyed housing_probe reduces cap without killing residents")
-	var demand: int = player.food_demand_2d()
-	player.bread = maxi(0, demand - 1)
-	player.prepared_meat = 1
-	player.food_cycle_elapsed_2d = 0.0
-	player.food_cycle_started_2d = false
-	player.food_supplied_2d = false
-	player.tick_population_food_2d(29.0)
-	_expect(not player.food_supplied_2d, "Food is consumed only on completed interval")
-	player.tick_population_food_2d(1.0)
-	_expect(player.bread == 0 and player.prepared_meat == 0 and player.food_supplied_2d, "Complete ration consumes prepared food")
-	_expect(is_equal_approx(lumber.food_work_multiplier_2d(), 1.10), "Fed worker gains ten percent work bonus")
-	var hp_before: int = lumber.hp
-	player.tick_population_food_2d(30.0)
-	_expect(not player.food_supplied_2d and lumber.hp == hp_before and is_equal_approx(lumber.food_work_multiplier_2d(), 1.0), "Food shortage has no damage or baseline penalty")
+	# Military food is global, independent of distance from the castle.
+	var ration_soldier = world.spawn_unit_2d(&"thornblade", team, Vector2(52,-48))
+	var ration_probe := Player.new()
+	ration_probe.units = [ration_soldier, lumber]
+	ration_probe.grain = 1
+	_expect(ration_probe.food_demand_2d() == 1, "Workers do not increase troop rations")
+	ration_probe.tick_population_food_2d(29.0)
+	_expect(ration_probe.grain == 1, "Food is consumed only on completed interval")
+	ration_probe.tick_population_food_2d(1.0)
+	_expect(ration_probe.grain == 0 and ration_probe.food_supplied_2d, "Raw harvested grain feeds distant soldiers")
+	var ration_hp: int = ration_soldier.hp
+	var ration_worker_hp: int = lumber.hp
+	ration_probe.flour = 10
+	ration_probe.tick_population_food_2d(90.0)
+	_expect(ration_soldier.hp == ration_hp and ration_probe.food_shortage_cycles_2d == 3, "Three missed rations allow time to recover")
+	ration_probe.tick_population_food_2d(30.0)
+	_expect(ration_soldier.hp == ration_hp - ceili(float(ration_soldier.max_hp) * 0.05), "Sustained hunger damages soldier health")
+	_expect(lumber.hp == ration_worker_hp and ration_probe.flour == 10 and is_equal_approx(lumber.food_work_multiplier_2d(), 1.0), "Workers and flour unaffected; no civilian food bonus")
+	var ration_hurt_hp: int = ration_soldier.hp
+	ration_probe.meat = 1
+	ration_probe.tick_population_food_2d(30.0)
+	_expect(ration_probe.food_supplied_2d and ration_probe.food_shortage_cycles_2d == 0 and ration_soldier.hp == ration_hurt_hp, "Food stops starvation without free healing")
+	ration_soldier.hp = 1
+	ration_probe.tick_population_food_2d(120.0)
+	_expect(ration_soldier.dead and lumber.hp == ration_worker_hp, "Starvation can kill soldiers but not workers")
 	_expect(RealmArt.HOUSE_FILES.size() == 6 and RealmArt.house_variant_2d(Vector2(-2,3)) == RealmArt.house_variant_2d(Vector2(-2,3)), "Six deterministic housing_probe variants")
 	for variant_index in range(RealmArt.HOUSE_FILES.size()):
 		if ResourceLoader.exists(RealmArt.EXPANSION + RealmArt.HOUSE_FILES[variant_index]):

@@ -662,7 +662,15 @@ func _physics_process(delta: float) -> void:
 		_agriculture_accum = 0.0
 		tick_agriculture_2d(step)
 		for player in GameState.players.values():
+			var previous_shortage: int = player.food_shortage_cycles_2d
 			player.tick_population_food_2d(step)
+			if player.team == GameState.human_team:
+				if previous_shortage == 0 and player.food_shortage_cycles_2d > 0:
+					_push_match_notice("food_shortage", "Faltam rações para as tropas! Produza alimentos.", true)
+				elif previous_shortage <= Player.FOOD_GRACE_CYCLES_2D and player.food_shortage_cycles_2d > Player.FOOD_GRACE_CYCLES_2D:
+					_push_match_notice("food_starvation", "FOME: os soldados estão perdendo vida!", true)
+				elif previous_shortage > 0 and player.food_supplied_2d:
+					_push_match_notice("food_restored", "Abastecimento das tropas restabelecido.")
 	var pending: Array[Dictionary] = []
 	for entry in _pending_husk_rebirths:
 		entry.left = float(entry.left) - delta
@@ -1960,7 +1968,18 @@ func _refresh_match_hud() -> void:
 	_status.text = "Pop. %d/%d (+%d)  |  Tropas %d  |  Trabalhadores %d (%d livres)  |  %02d:%02d" % [p.population_used_2d(), p.population_capacity_2d(), p.population_reserved_2d(), army, workers, idle, minutes, int(GameState.match_time) % 60]
 	if temporary > 0:
 		_status.text += "  |  Invoc. %d" % temporary
-	_status.text += "\nAlimentos: %d/30s · Estoque máx. %d por tipo · %s" % [p.food_demand_2d(), p.food_capacity_2d(), ("Alimentados +10%" if p.food_supplied_2d else ("Sem refeições" if p.food_cycle_started_2d else "1ª refeição pendente"))]
+	var supply_state: String = "Abastecimento normal"
+	var demand: int = p.food_demand_2d()
+	if demand == 0:
+		supply_state = "Sem tropas"
+	elif p.food_shortage_cycles_2d > Player.FOOD_GRACE_CYCLES_2D:
+		supply_state = "FOME: tropas perdendo vida"
+	elif p.food_shortage_cycles_2d > 0:
+		var left: float = float(Player.FOOD_GRACE_CYCLES_2D + 1 - p.food_shortage_cycles_2d) * Player.FOOD_INTERVAL_2D - p.food_cycle_elapsed_2d
+		supply_state = "Falta comida · dano em %ds" % maxi(0, ceili(left))
+	elif p.edible_stock_2d() < demand:
+		supply_state = "Estoque insuficiente"
+	_status.text += "\nRações %d · Tropas consomem %d/30s · %s\nEstoque máx. %d por tipo" % [p.edible_stock_2d(), demand, supply_state, p.food_capacity_2d()]
 	if not _match_result.is_empty():
 		_status.text += "\n" + _match_result
 	if is_instance_valid(_idle_button):

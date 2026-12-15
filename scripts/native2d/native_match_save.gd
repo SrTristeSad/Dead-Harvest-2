@@ -194,7 +194,7 @@ static func capture(world: Node) -> Dictionary:
 	var players: Array = []
 	for key in GameState.players:
 		var player = GameState.get_player(int(key))
-		players.append({"team": player.team, "kind": player.kind, "faction": player.faction_id, "gold": player.gold, "grain": player.grain, "meat": player.meat, "flour": player.flour, "bread": player.bread, "prepared_meat": player.prepared_meat, "iron_ore": player.iron_ore, "iron": player.iron, "wood": player.wood, "stone": player.stone, "planks": player.planks, "tools": player.tools, "food_elapsed": player.food_cycle_elapsed_2d, "food_supplied": player.food_supplied_2d, "food_started": player.food_cycle_started_2d, "techs": player.researched_techs.duplicate(true), "respawns": player.pending_hero_respawns.duplicate(true)})
+		players.append({"team": player.team, "kind": player.kind, "faction": player.faction_id, "gold": player.gold, "grain": player.grain, "meat": player.meat, "flour": player.flour, "bread": player.bread, "prepared_meat": player.prepared_meat, "iron_ore": player.iron_ore, "iron": player.iron, "wood": player.wood, "stone": player.stone, "planks": player.planks, "tools": player.tools, "food_elapsed": player.food_cycle_elapsed_2d, "food_supplied": player.food_supplied_2d, "food_started": player.food_cycle_started_2d, "food_shortage_cycles": player.food_shortage_cycles_2d, "techs": player.researched_techs.duplicate(true), "respawns": player.pending_hero_respawns.duplicate(true)})
 	var groups: Dictionary = {}
 	for key in Selection.groups:
 		groups[key] = _ref_array(Selection.groups[key], refs)
@@ -302,6 +302,9 @@ static func validate(snapshot: Dictionary) -> Dictionary:
 		var food_elapsed: float = float(row.get("food_elapsed", 0.0))
 		if not is_finite(food_elapsed) or food_elapsed < 0.0 or food_elapsed >= 30.0 or not row.get("food_supplied", false) is bool or not row.get("food_started", false) is bool:
 			return _failure("Ciclo alimentar inválido")
+		var shortage_cycles: Variant = row.get("food_shortage_cycles", 0)
+		if not shortage_cycles is int or int(shortage_cycles) < 0 or int(shortage_cycles) > Player.FOOD_GRACE_CYCLES_2D + 1:
+			return _failure("Estado de fome inválido")
 		teams[team] = true
 	if not teams.has(int(snapshot.get("human_team", 0))) or not teams.has(int(snapshot.get("ai_team", 0))):
 		return _failure("Equipes ausentes")
@@ -401,6 +404,7 @@ static func restore_players(snapshot: Dictionary) -> void:
 		player.food_cycle_elapsed_2d = float(row.get("food_elapsed", 0.0))
 		player.food_supplied_2d = bool(row.get("food_supplied", false))
 		player.food_cycle_started_2d = bool(row.get("food_started", false))
+		player.food_shortage_cycles_2d = int(row.get("food_shortage_cycles", 0))
 		player.researched_techs = row.techs.duplicate(true)
 		player.pending_hero_respawns.assign(row.respawns)
 		if team == GameState.human_team:

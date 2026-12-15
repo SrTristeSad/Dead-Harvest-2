@@ -500,11 +500,14 @@ func _ready() -> void:
 	var realm_demand: int = p.food_demand_2d()
 	p.bread = realm_demand
 	p.prepared_meat = 0
+	p.grain = 0
+	p.meat = 0
 	p.food_cycle_elapsed_2d = 0.0
+	p.food_shortage_cycles_2d = 0
 	p.tick_population_food_2d(30.0)
-	_expect(p.bread == 0 and p.food_supplied_2d and is_equal_approx(p.food_work_multiplier_2d(), 1.10), "AI consumes real prepared food under the same rules")
+	_expect(realm_demand > 0 and p.bread == 0 and p.food_supplied_2d and is_equal_approx(p.food_work_multiplier_2d(), 1.0), "AI consumes troop rations under the same rules")
 	p.tick_population_food_2d(30.0)
-	_expect(not p.food_supplied_2d, "AI cannot keep bonus without another ration")
+	_expect(not p.food_supplied_2d and p.food_shortage_cycles_2d == 1, "AI has the same starvation grace")
 	# Industrial development follows the civilian food chain, pays real
 	# ingredients and never equips a soldier or consumes a second tool.
 	realm_worker.stop()

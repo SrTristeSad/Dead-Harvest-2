@@ -704,6 +704,14 @@ func _perform_attack() -> void:
 		_award_kill_xp(victim)
 
 
+func apply_starvation_damage_2d(ratio: float) -> void:
+	if dead or can_build() or not can_attack() or has_meta("temporary_summon") or has_meta("mirage_decoy") or ratio <= 0.0 or not is_finite(ratio):
+		return
+	# Hunger is not an attack: shields, armor and dodge do not feed troops.
+	# Normal death handling still releases the unit and population slot.
+	_apply_status_damage(maxi(1, ceili(float(max_hp) * ratio)))
+
+
 func apply_damage(amount: int, source: Object = null) -> void:
 	apply_piercing_damage(amount, 0.0, source)
 
@@ -1015,7 +1023,7 @@ func _harvest_tick(delta: float) -> void:
 		return
 	_play_animation(&"attack")
 	var natural: bool = _harvest_target.has_method("take_resource_2d")
-	var source_rate: float = _harvest_target.harvest_rate_2d() * natural_tool_multiplier_2d() * food_work_multiplier_2d() if natural else _harvest_target.harvest_gold_per_second()
+	var source_rate: float = _harvest_target.harvest_rate_2d() * natural_tool_multiplier_2d() if natural else _harvest_target.harvest_gold_per_second()
 	if source_rate <= 0.0:
 		return
 	_harvest_accum += source_rate * delta
@@ -1085,7 +1093,7 @@ func food_work_multiplier_2d() -> float:
 
 func _builder_build_speed_multiplier() -> float:
 	var base: float = CENSURER_BUILD_SPEED_MULT if unit_id == &"censurer" and get_faction_id() == &"ashen" else 1.0
-	return base * food_work_multiplier_2d()
+	return base
 
 func _make_sprite() -> void:
 	if unit_id == &"walking_oak":

@@ -390,8 +390,11 @@ func _think() -> void:
 	# 1) Make sure we have at least one builder in the pipeline.
 	_train_builder_if_low()
 
-	# 2) Reserve housing before the last recruitment slots are filled.
-	var built: bool = native_2d and _try_native_realm_development_2d(true)
+	# 2) Food sustains the army. Secure a basic food plot before optional
+	# industry, while keeping the original faction military build order.
+	var built: bool = native_2d and _try_native_basic_food_2d()
+	if not built:
+		built = native_2d and _try_native_realm_development_2d(true)
 	if not built:
 		built = _try_next_build_step()
 
@@ -2391,6 +2394,36 @@ func _native_plot_site_2d(id: StringName, builder: Node, player: Object) -> Vari
 				if not path.is_empty() and path[-1].distance_to(at) <= 1.0:
 					return at
 	return null
+
+
+func _try_native_basic_food_2d() -> bool:
+	if not native_2d or not GameState.match_active or GameState.match_time < 30.0 or not is_instance_valid(_keep) or _keep.dead or _native_base_threat() != null:
+		return false
+	var player = GameState.get_player(team)
+	if player == null or player.food_demand_2d() <= 0 or player.edible_stock_2d() >= player.food_demand_2d() * 2 or player.count_finished_buildings_of(&"farm") == 0:
+		return false
+	# One normal paid plot is enough to start feeding soldiers; processing
+	# and warehouses are not prerequisites for military survival.
+	var id: StringName = &""
+	for plot in [&"wheat_field", &"cattle_pen"]:
+		if _native_pending_count(player, plot) > 0 or player.count_buildings_of(plot) > player.count_finished_buildings_of(plot):
+			return false
+		if player.count_finished_buildings_of(plot) == 0:
+			id = plot
+			break
+	if id == &"":
+		return false
+	var cost: int = int(FactionDB.building(id).get("cost", 0))
+	if not GameState.can_afford(team, cost + _native_pending_cost()) or not GameState.building_cost_block_reason_2d(team, id).is_empty():
+		return false
+	var builder: Node = _native_realm_builder_2d(player)
+	if builder == null:
+		return false
+	var at: Variant = _native_plot_site_2d(id, builder, player)
+	if at == null:
+		return false
+	var result: Dictionary = CommandBus.submit_native_2d(&"build_structure", team, [builder], null, at, {"building_id": String(id)})
+	return int(result.get("applied", 0)) > 0
 
 
 func _native_realm_next_build_2d(player: Object) -> StringName:
