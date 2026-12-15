@@ -46,6 +46,8 @@ const KIND_BUILD_STRUCTURE := &"build_structure"
 const KIND_HERO_POWER := &"hero_power"
 const KIND_FACTION_POWER := &"faction_power"
 const KIND_GATE := &"toggle_gate"
+const KIND_RELOCATE := &"relocate_structure"
+const KIND_DEMOLISH := &"demolish_structure"
 const KIND_EQUIP_TOOL := &"equip_tool"
 
 const SUPPORTED_KINDS: Array[StringName] = [
@@ -66,6 +68,8 @@ const SUPPORTED_KINDS: Array[StringName] = [
 	KIND_HERO_POWER,
 	KIND_FACTION_POWER,
 	KIND_GATE,
+	KIND_RELOCATE,
+	KIND_DEMOLISH,
 	KIND_EQUIP_TOOL,
 ]
 
@@ -141,7 +145,7 @@ func submit_move_2d(team: int, actors: Array, world_pos: Vector2) -> Dictionary:
 
 func submit_native_2d(kind: StringName, team: int, actors: Array = [], target: Node = null, pos: Vector2 = Vector2.ZERO, data: Dictionary = {}) -> Dictionary:
 	# Global faction powers now dispatch through GameState native adapters.
-	if kind in [&"train_unit", &"rally", &"upgrade_tower", &"upgrade_producer", &"research_tech", &"hero_power", &"toggle_gate"]:
+	if kind in [&"train_unit", &"rally", &"upgrade_tower", &"upgrade_producer", &"research_tech", &"hero_power", &"toggle_gate", &"relocate_structure", &"demolish_structure"]:
 		if not is_instance_valid(target) or not ("team" in target) or int(target.get("team")) != team:
 			return {"ok": false, "applied": 0, "reason": "foreign building"}
 	return submit_local_command(kind, team, actors, target, Vector3(pos.x, 0.0, pos.y), data)
@@ -247,6 +251,12 @@ func apply_command(command: Dictionary) -> Dictionary:
 				for actor in actors:
 					if actor.has_method("equip_tool_2d") and actor.equip_tool_2d():
 						result["applied"] += 1
+		KIND_RELOCATE:
+			if GameState.native_2d_match and GameState.match_active and is_instance_valid(target) and target.has_method("relocate_2d") and target.team == team:
+				result["applied"] = 1 if target.relocate_2d(Vector2(world_pos.x, world_pos.z)) else 0
+		KIND_DEMOLISH:
+			if GameState.native_2d_match and GameState.match_active and is_instance_valid(target) and target.has_method("demolish_2d") and target.team == team:
+				result["applied"] = 1 if target.demolish_2d() else 0
 		KIND_GATE:
 			if GameState.native_2d_match and GameState.match_active and is_instance_valid(target) and target.has_method("toggle_gate_2d") and target.team == team:
 				result["applied"] = 1 if target.toggle_gate_2d() else 0

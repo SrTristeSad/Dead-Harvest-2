@@ -9,7 +9,11 @@ on:
       - 'scripts/**'
       - 'scenes/**'
       - 'project.godot'
-      - 'assets/tiny_swords_cc0/**'
+      - 'assets/banners_realm/**'
+      - 'assets/banners_tropas/**'
+      - 'assets/banners_militar/**'
+      - 'assets/expansao_reino/**'
+      - 'docs/ORIGINAL_ART_REQUIRED.txt'
 permissions:
   contents: read
 concurrency:
@@ -23,6 +27,18 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      - name: Require original artwork before exporting
+        shell: bash
+        run: |
+          set -euo pipefail
+          missing=0
+          while IFS= read -r asset; do
+            if [ ! -s "$asset" ]; then
+              echo "::error::Missing original asset: $asset"
+              missing=1
+            fi
+          done < docs/ORIGINAL_ART_REQUIRED.txt
+          test "$missing" = 0
       - name: Install Godot and export templates
         shell: bash
         run: |

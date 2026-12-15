@@ -141,9 +141,7 @@ var _surface_world: Node
 
 func _make_art() -> void:
 	var variant: int = posmod(roundi(position.x * 0.31) * 31 + roundi(position.y * 0.19), 4)
-	if not _try_bundled_art(variant):
-		if not _try_art(variant) and variant != 0:
-			_try_art(0)
+	# Preserve the native procedural scenery until original prop art is available.
 	set_process(prop_id in [&"water_pool", &"lava_pool"] and DisplayServer.get_name() != "headless")
 	_water_phase = float(variant) * 0.8
 	_surface_variant = variant

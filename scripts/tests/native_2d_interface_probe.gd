@@ -77,6 +77,40 @@ func _run() -> void:
 	_expect(world.tutorial.next_lesson() == &"" and world.tutorial.completed.size() == 6, "All tutorial goals complete")
 	world.tutorial._toggle_guide()
 	_expect(not world.tutorial._body.visible, "Tutorial can be collapsed during play")
+	world._start_plain_move()
+	world.issue_minimap_order_2d(Vector2(-30, 25))
+	_expect(worker.state == UnitBody.STATE_MOVE and not world._attack_move_mode, "Explicit Move button sends ordinary movement")
+	var sites: Array[Vector2] = []
+	for y in range(-8, 9, 4):
+		for x in range(-8, 9, 4):
+			var point: Vector2 = own_keep.world_position_2d() + Vector2(x, y)
+			if world.placement_block_reason_2d(&"house", team, point).is_empty():
+				var clear: bool = true
+				for actor in get_tree().get_nodes_in_group("units"):
+					if actor.world_position_2d().distance_to(point) < 4.0:
+						clear = false
+				if clear and (sites.is_empty() or sites[0].distance_to(point) >= 5.0):
+					sites.append(point)
+	_expect(sites.size() >= 2, "Found two clear construction sites")
+	if sites.size() >= 2:
+		var movable = world.spawn_building_2d(&"house", team, sites[0], true)
+		var house_hp: int = movable.hp
+		var gold_before: int = player.gold
+		Selection.select_building(movable)
+		world._refresh_commands()
+		_expect(world._action_available(&"relocate", &"") and world._action_available(&"demolish", &""), "Owned building exposes management actions")
+		_expect(not CommandBus.submit_native_2d(&"relocate_structure", enemy, [], movable, sites[1]).ok, "Foreign relocation rejected")
+		_expect(not CommandBus.submit_native_2d(&"demolish_structure", enemy, [], movable).ok, "Foreign demolition rejected")
+		_expect(not CommandBus.submit_native_2d(&"relocate_structure", team, [], movable, own_keep.world_position_2d()).ok, "Occupied relocation rejected")
+		world._start_relocation_2d()
+		_expect(world._finish_relocation_2d(sites[1]), "Move construction uses actual command")
+		_expect(movable.world_position_2d().is_equal_approx(sites[1]) and movable.hp == house_hp and player.gold == gold_before, "Relocation retains health and stock")
+		_expect(not NavSystem.grid.is_reserved_by(movable._owner, NavSystem.grid.world_to_cell(sites[0])) and NavSystem.grid.is_reserved_by(movable._owner, NavSystem.grid.world_to_cell(sites[1])), "Relocation replaces navigation reservation")
+		world._demolish_target = movable
+		world._confirm_demolition_2d()
+		_expect(movable.dead and not NavSystem.grid.is_reserved_by(movable._owner, NavSystem.grid.world_to_cell(sites[1])), "Demolition releases navigation and removes structure")
+		_expect(player.gold == gold_before and not player.buildings.has(movable), "Demolition has no resource exploit")
+	_expect(not CommandBus.submit_native_2d(&"demolish_structure", team, [], own_keep).ok and not CommandBus.submit_native_2d(&"relocate_structure", team, [], own_keep, own_keep.world_position_2d() + Vector2(10,0)).ok, "Keep protected from both commands")
 	Selection.select_building(own_keep)
 	world.issue_minimap_order_2d(Vector2(-30, 30))
 	_expect(own_keep.has_rally and own_keep.rally_point.is_equal_approx(Vector2(-30, 30)), "Minimap rally")

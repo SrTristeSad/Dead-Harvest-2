@@ -264,28 +264,8 @@ func _make_sprite() -> void:
 		set_process(int(RealmArt.building_spec(building_id).get("frames", 1)) > 1)
 		refresh_agriculture_art_2d()
 		return
-	var role: StringName = Art.role_for(building_id, FactionDB.base_producer_for(building_id))
-	var spec: Dictionary = Art.asset_spec(role, team)
-	if spec.is_empty():
-		return
-	var tex: Texture2D = Art.texture_for_spec(spec)
-	if tex == null:
-		return
-	var region: Rect2 = spec.rect
-	var atlas := AtlasTexture.new()
-	atlas.atlas = tex
-	atlas.region = region
-	atlas.filter_clip = true
-	_sprite = Sprite2D.new()
-	_sprite.name = "BuildingSprite"
-	_sprite.texture = atlas
-	if role != &"mine":
-		_sprite.material = FactionPalette.material_for(get_faction_id(), team)
-	_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	_sprite.scale = Vector2.ONE * (maxf(get_footprint().x, get_footprint().y) * Coords.PIXELS_PER_UNIT * 1.12 / region.size.x)
-	_sprite.offset.y = -region.size.y * 0.5
-	_sprite.position.y = get_footprint().y * Coords.PIXELS_PER_UNIT * 0.28
-	add_child(_sprite)
+	# An unillustrated structure retains its native procedural drawing.
+	# Never silently substitute a third-party sprite in the 2D game.
 
 
 func refresh_agriculture_art_2d() -> void:
@@ -302,7 +282,7 @@ func _process(delta: float) -> void:
 		return
 	# Living cattle can move independently of the meat production cycle.
 	_storage_art_left = maxf(0.0, _storage_art_left - delta)
-	var active: bool = not dead and not under_construction and GameState.match_active and (building_id == &"cattle_pen" or agriculture_active or _storage_art_left > 0.0)
+	var active: bool = not dead and not under_construction and GameState.match_active and (building_id == &"cattle_pen" or agriculture_active or _storage_art_left > 0.0 or (building_id == &"barracks" and not queue.is_empty()))
 	if active:
 		var frames: int = int(RealmArt.building_spec(building_id).get("frames", 1))
 		_agriculture_art_clock = fposmod(_agriculture_art_clock + delta, float(frames) / RealmArt.FPS)
@@ -708,6 +688,57 @@ func _tower_tick(delta: float) -> void:
 			world.spawn_combat_fx_2d(self, nearest, true, Color("#f2c67e"))
 		nearest.apply_damage(get_effective_damage(), self)
 		_tower_cd_left = float(data.attack_cooldown)
+
+
+func can_demolish_2d() -> bool:
+	return GameState.match_active and not dead and not is_keep()
+
+
+func demolish_2d() -> bool:
+	if not can_demolish_2d():
+		return false
+	apply_damage(hp)
+	return dead
+
+
+func relocation_state_reason_2d() -> String:
+	if not can_demolish_2d():
+		return "Estrutura protegida ou indisponível"
+	if under_construction or upgrading_producer or researching_tech or not queue.is_empty() or active_harvester_count() > 0:
+		return "Conclua a construção, produção ou trabalho antes de mover"
+	if building_id == &"verdant_tree" or not FactionDB.placeable_building_ids().has(FactionDB.base_producer_for(building_id)):
+		return "Esta estrutura não pode ser movida"
+	if is_gate_2d() and (gate_target_open or gate_progress > 0.0):
+		return "Feche o portão antes de mover"
+	var world: Node = get_tree().get_first_node_in_group("native_rts_world")
+	if not is_instance_valid(world):
+		return "Mapa indisponível"
+	for actor in get_tree().get_nodes_in_group("units"):
+		if not is_instance_valid(actor) or actor.dead:
+			continue
+		if actor._repair_target == self or actor._build_spawned == self:
+			return "Há trabalhadores usando esta estrutura"
+		if Rect2(world_position_2d() - get_footprint() * 0.5, get_footprint()).grow(actor.body_radius_2d()).has_point(actor.world_position_2d()):
+			return "Há unidades na área da construção"
+	return ""
+
+
+func relocate_2d(at: Vector2) -> bool:
+	var world: Node = get_tree().get_first_node_in_group("native_rts_world")
+	if not is_instance_valid(world) or not world.relocation_block_reason_2d(self, at).is_empty():
+		return false
+	# Keep the existing entity, health, improvements, rally and owner.
+	# Updating the reservation refreshes paths and the building index.
+	NavSystem.release_area_2d(_owner)
+	global_position = Coords.to_pixels(at)
+	NavSystem.reserve_area_2d(_owner, at, get_footprint())
+	if is_gate_2d():
+		_sync_gate_2d()
+	if is_stone_wall_2d():
+		refresh_wall_damage_2d()
+		_request_wall_layout_2d()
+	queue_redraw()
+	return true
 
 
 func apply_damage(amount: int, source: Node = null) -> void:

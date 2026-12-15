@@ -3,6 +3,7 @@ extends RefCounted
 ## Missing optional assets must never prevent a match from loading.
 const ROOT := "res://assets/banners_realm/"
 const EXPANSION := "res://assets/expansao_reino/sprites/"
+const MILITARY := "res://assets/banners_militar/sprites/"
 const CELL := Vector2i(192, 192)
 const ANCHOR := Vector2(96, 184)
 const FPS := 8.0
@@ -15,6 +16,8 @@ const HOUSE_FILES := [
 	"moradias/casa_vermelha.png",
 ]
 const BUILDINGS := {
+	&"barracks": {"file": "construcoes/quartel_animado.png", "root": MILITARY, "columns": 4, "rows": 3, "frames": 12},
+	&"tower": {"file": "construcoes/torre_animado.png", "root": MILITARY, "columns": 4, "rows": 3, "frames": 12},
 	&"quarry": {"file": "construcoes/pedreira_animado.png", "root": EXPANSION, "columns": 4, "rows": 3, "frames": 12},
 	&"forge": {"file": "construcoes/forja_animado.png", "root": EXPANSION, "columns": 4, "rows": 3, "frames": 12},
 	&"granary": {"file": "construcoes/celeiro_animado.png", "root": EXPANSION, "columns": 4, "rows": 3, "frames": 12},

@@ -39,6 +39,5 @@ Thumbs.db
 # Optional local rendering profile
 /override.cfg
 
-# Optional local author artwork; redistribute only after rights are verified.
-/assets/banners_realm/
-/assets/banners_tropas/
+# Author-supplied Banners artwork belongs to the project and must be
+# present in alpha exports; do not ignore its runtime asset directories.

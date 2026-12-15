@@ -5,6 +5,7 @@ extends CharacterBody2D
 ## Remaining hero passives and unsupported powers are migrated separately.
 const Coords := preload("res://scripts/native2d/world_coords.gd")
 const UnitArt := preload("res://scripts/visual/tiny_swords_unit.gd")
+const OriginalTroops := preload("res://scripts/visual/original_troops_art.gd")
 const RealmWorkerArt := preload("res://scripts/visual/realm_art_2d.gd")
 const FactionArt := preload("res://scripts/data/faction_catalog.gd")
 const FactionPalette := preload("res://scripts/visual/faction_palette_2d.gd")
@@ -1409,23 +1410,23 @@ func _make_sprite() -> void:
 		return # Distinct original procedural oak; final art remains pending.
 	var role: String = UnitArt.role_for(unit_id, get_archetype(), bool(data.get("mounted_visual", false)))
 	var hero: bool = get_archetype() == &"hero"
-	var frames: SpriteFrames
+	var frames: SpriteFrames = OriginalTroops.frames_for(unit_id, get_archetype(), role)
+	var authored: bool = frames != null
 	var pixel_scale: float = 0.022 * Coords.PIXELS_PER_UNIT
 	var feet_offset: float = -40.0
-	if role in ["mounted", "mounted_archer"]:
+	if not authored and role in ["mounted", "mounted_archer"]:
 		frames = MountedArt.frames_for(unit_id, team, role == "mounted_archer", hero)
 		pixel_scale = MountedArt.PIXEL_SIZE * Coords.PIXELS_PER_UNIT
 		feet_offset = -float(MountedArt.FEET) + float(MountedArt.HEIGHT) * 0.5
-	else:
-		frames = UnitArt.frames_for(role, team)
 	if frames == null:
 		return
 	_sprite = AnimatedSprite2D.new()
 	_sprite.name = "UnitSprite"
 	_sprite.set_meta("role", role)
 	_sprite.sprite_frames = frames
-	if role not in ["mounted", "mounted_archer"]:
-		_sprite.material = FactionPalette.material_for(get_faction_id(), team)
+	if authored:
+		_sprite.material = FactionPalette.material_for(get_faction_id(), team, true)
+		_sprite.set_meta("original_art", true)
 	_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_sprite.scale = UnitArt.silhouette_scale_2d(get_archetype(), int(data.get("hp", 0)), role) * pixel_scale * (1.12 if hero else 1.0)
 	_sprite.offset.y = feet_offset

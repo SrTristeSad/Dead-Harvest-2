@@ -28,6 +28,7 @@ var _ambient_weather_left: float = 0.0
 var _ambient_weather_index: int = 0
 
 const RecruitArt := preload("res://scripts/visual/tiny_swords_unit.gd")
+const OriginalTroops := preload("res://scripts/visual/original_troops_art.gd")
 const RecruitMounted := preload("res://scripts/visual/original_mounted_pixel_art.gd")
 const RecruitFaction := preload("res://scripts/data/faction_catalog.gd")
 var _recruit_icons: Dictionary = {}
@@ -63,6 +64,10 @@ var _agriculture_accum: float = 0.0
 var _queue_details: Label
 var _hud_refresh_left: float = 0.0
 var _attack_move_mode: bool = false
+var _plain_move_mode: bool = false
+var _relocating: Node2D
+var _demolish_target: Node2D
+var _demolish_confirm: ConfirmationDialog
 var _formation_mode_2d: StringName = &"compact"
 const FORMATION_MODES_2D := [&"compact", &"line", &"column"]
 var _patrol_mode: bool = false
@@ -249,17 +254,9 @@ func _build_terrain(map: Dictionary, extent: Vector2) -> void:
 	var catalog: Dictionary = MapCatalog.builtin_map(String(map.get("id", "")))
 	var climate: String = String(catalog.get("climate", "forest"))
 	landscape_profile = LandscapeStyle.profile_for(climate)
-	var palettes := {"forest": 1, "lowland": 2, "marsh": 3, "alpine": 4, "oceanic": 5}
-	var palette: int = int(palettes.get(climate, 0))
-	var path: String = "res://assets/tiny_swords_local/Terrain/Tileset/Tilemap_color%d.png" % palette
+	# Native procedural terrain until an original tileset is supplied.
 	var texture: Texture2D = null
-	var coord := Vector2i(1, 1)
-	var bundled_path: String = "res://assets/tiny_swords_cc0/terrain/ground.png"
-	if ResourceLoader.exists(bundled_path):
-		texture = load(bundled_path) as Texture2D
-		coord = Vector2i(6, 1) if climate in ["desert", "ash"] else Vector2i(1, 1)
-	elif palette != 0 and ResourceLoader.exists(path):
-		texture = load(path) as Texture2D
+	var coord := Vector2i.ZERO
 	if texture == null:
 		var image := Image.create_empty(256, 64, false, Image.FORMAT_RGBA8)
 		var ground: Dictionary = map.get("ground", {})
@@ -844,7 +841,7 @@ func can_place_2d(id: StringName, team: int, at: Vector2, builder: Node = null, 
 	return placement_block_reason_2d(id, team, at, builder, ignore_keep_radius).is_empty()
 
 
-func placement_block_reason_2d(id: StringName, team: int, at: Vector2, builder: Node = null, ignore_keep_radius: bool = false) -> String:
+func placement_block_reason_2d(id: StringName, team: int, at: Vector2, builder: Node = null, ignore_keep_radius: bool = false, moving: Node = null) -> String:
 	if not at.is_finite():
 		return "Posição inválida"
 	var spec: Dictionary = FactionDB.building(id)
@@ -852,7 +849,7 @@ func placement_block_reason_2d(id: StringName, team: int, at: Vector2, builder: 
 		return "Estrutura indisponível"
 	var size: Array = map_data.get("size", [140, 140])
 	var extent := Vector2(float(size[0]), float(size[1]))
-	var fp: Vector2 = spec.footprint
+	var fp: Vector2 = moving.get_footprint() if is_instance_valid(moving) else spec.footprint
 	var rect := Rect2(at - fp * 0.5, fp)
 	if not Rect2(-extent * 0.5, extent).encloses(rect):
 		return "Fora dos limites do mapa"
@@ -867,7 +864,7 @@ func placement_block_reason_2d(id: StringName, team: int, at: Vector2, builder: 
 	if not within_radius and not ignore_keep_radius:
 		return "Fora da área de construção do castelo"
 	for building in get_tree().get_nodes_in_group("buildings"):
-		if not is_instance_valid(building) or not building is Node2D or building.dead:
+		if building == moving or not is_instance_valid(building) or not building is Node2D or building.dead:
 			continue
 		var other: Vector2 = building.get_footprint()
 		if rect.intersects(Rect2(building.world_position_2d() - other * 0.5, other)):
@@ -1193,12 +1190,20 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not GameState.match_active:
 		return
 	if event is InputEventMouseButton:
+		if is_instance_valid(_relocating) and event.pressed:
+			if event.button_index == MOUSE_BUTTON_LEFT:
+				_finish_relocation_2d(Coords.to_world(get_global_mouse_position()))
+				return
+			if event.button_index == MOUSE_BUTTON_RIGHT:
+				_relocating = null
+				queue_redraw()
+				return
 		if _attack_move_mode and event.pressed:
 			if event.button_index == MOUSE_BUTTON_LEFT:
 				if _patrol_mode:
 					issue_patrol_order_2d(Coords.to_world(get_global_mouse_position()))
 				else:
-					issue_ground_order_2d(Coords.to_world(get_global_mouse_position()), true)
+					issue_ground_order_2d(Coords.to_world(get_global_mouse_position()), not _plain_move_mode)
 				_attack_move_mode = false
 				_patrol_mode = false
 				queue_redraw()
@@ -1258,6 +1263,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif key == KEY_HOME:
 			_focus_home_keep()
 		elif key == KEY_ESCAPE:
+			_relocating = null
 			_attack_move_mode = false
 			_patrol_mode = false
 			_clear_power_mode()
@@ -1524,6 +1530,7 @@ func _refresh_commands() -> void:
 					context = "worker"
 					break
 	if context != _command_context:
+		_relocating = null
 		_active_command_category = &""
 		if is_instance_valid(_command_scroll_2d):
 			_command_scroll_2d.scroll_horizontal = 0
@@ -1554,6 +1561,7 @@ func _populate_commands() -> void:
 			elif hero.get_power_cooldown(power_id) > 0.0:
 				label += "\n%ds" % ceili(hero.get_power_cooldown(power_id))
 			_add_action(label, _set_power_mode.bind(power_id), not hero.can_use_power(power_id), &"", &"", &"powers")
+		_add_action("Mover", _start_plain_move)
 		_add_action("Ataque-mover", _start_attack_move)
 		_add_action("Manter posição (H)", _hold_selected)
 		_add_action("Patrulhar (P)", _start_patrol)
@@ -1567,6 +1575,7 @@ func _populate_commands() -> void:
 					var spec: Dictionary = FactionDB.building(id)
 					_add_build_action(id, spec)
 			_add_action("Equipar ferramenta\n+25% coleta natural", _equip_selected_tools_2d, false, &"equip_tool")
+			_add_action("Mover", _start_plain_move)
 			_add_action("Ataque-mover", _start_attack_move)
 			_add_action("Manter posição (H)", _hold_selected)
 			_add_action("Patrulhar (P)", _start_patrol)
@@ -1575,6 +1584,9 @@ func _populate_commands() -> void:
 			return
 	if Selection.has_building() and Selection.building.team == team:
 		var building = Selection.building
+		if building.can_demolish_2d():
+			_add_action("Mover construção", _start_relocation_2d, false, &"relocate")
+			_add_action("Demolir", _request_demolition_2d, false, &"demolish")
 		var p = GameState.get_player(team)
 		if p != null and not building.under_construction:
 			if building.is_gate_2d():
@@ -1598,6 +1610,7 @@ func _populate_commands() -> void:
 			for id in FactionDB.producer_units(p.faction_id, building.building_id):
 				_add_recruit_action(id, building)
 	elif not Selection.units.is_empty():
+		_add_action("Mover", _start_plain_move)
 		_add_action("Ataque-mover", _start_attack_move)
 		_add_action("Manter posição (H)", _hold_selected)
 		_add_action("Patrulhar (P)", _start_patrol)
@@ -1660,11 +1673,9 @@ func _recruit_icon(id: StringName, team: int) -> Texture2D:
 	var spec: Dictionary = FactionDB.unit(id)
 	var archetype: StringName = spec.get("archetype", &"")
 	var role: String = RecruitArt.role_for(id, archetype, bool(spec.get("mounted_visual", false)))
-	var frames: SpriteFrames
-	if role in ["mounted", "mounted_archer"]:
+	var frames: SpriteFrames = OriginalTroops.frames_for(id, archetype, role)
+	if frames == null and role in ["mounted", "mounted_archer"]:
 		frames = RecruitMounted.frames_for(id, team, role == "mounted_archer", archetype == &"hero")
-	else:
-		frames = RecruitArt.frames_for(role, team)
 	var icon: Texture2D
 	if frames != null and frames.has_animation(&"idle") and frames.get_frame_count(&"idle") > 0:
 		icon = RecruitArt.portrait_for(frames)
@@ -1788,16 +1799,7 @@ func _build_icon(id: StringName, team: int) -> Texture2D:
 		_build_icons[key] = supplied
 		return supplied
 	var role: StringName = BuildArt.role_for(id, FactionDB.base_producer_for(id))
-	var art: Dictionary = BuildArt.asset_spec(role, team)
 	var icon: Texture2D
-	if not art.is_empty():
-		var texture: Texture2D = BuildArt.texture_for_spec(art)
-		if texture != null:
-			var atlas := AtlasTexture.new()
-			atlas.atlas = texture
-			atlas.region = art.rect
-			atlas.filter_clip = true
-			icon = atlas
 	if icon == null:
 		var player = GameState.get_player(team)
 		var faction: Dictionary = RecruitFaction.faction(player.faction_id) if player != null else {}
@@ -1869,7 +1871,77 @@ func build_preview_reason_2d(id: StringName, at: Vector2) -> String:
 	return reason
 
 
+func relocation_block_reason_2d(building: Node, at: Vector2) -> String:
+	if not is_instance_valid(building) or not building.has_method("relocation_state_reason_2d"):
+		return "Selecione uma construção"
+	var reason: String = building.relocation_state_reason_2d()
+	if not reason.is_empty():
+		return reason
+	if building.world_position_2d().distance_to(at) < 0.5:
+		return "Escolha uma nova posição"
+	reason = placement_block_reason_2d(FactionDB.base_producer_for(building.building_id), building.team, at, null, false, building)
+	if not reason.is_empty():
+		return reason
+	var fp: Vector2 = building.get_footprint()
+	var area := Rect2(at - fp * 0.5, fp)
+	for unit in get_tree().get_nodes_in_group("units"):
+		if is_instance_valid(unit) and not unit.dead and area.grow(unit.body_radius_2d()).has_point(unit.world_position_2d()):
+			return "Local ocupado por unidades"
+	return ""
+
+
+func _start_relocation_2d() -> void:
+	if not _action_available(&"relocate", &""):
+		return
+	_attack_move_mode = false
+	_patrol_mode = false
+	_build_mode = &""
+	_clear_power_mode()
+	_relocating = Selection.building
+	queue_redraw()
+
+
+func _finish_relocation_2d(at: Vector2) -> bool:
+	if not is_instance_valid(_relocating) or not Selection.has_building() or Selection.building != _relocating:
+		_relocating = null
+		return false
+	_placement_feedback = relocation_block_reason_2d(_relocating, at)
+	if not _placement_feedback.is_empty():
+		return false
+	var result: Dictionary = CommandBus.submit_native_2d(&"relocate_structure", GameState.human_team, [], _relocating, at)
+	if int(result.get("applied", 0)) <= 0:
+		return false
+	_relocating = null
+	_refresh_commands()
+	queue_redraw()
+	return true
+
+
+func _request_demolition_2d() -> void:
+	if not _action_available(&"demolish", &""):
+		return
+	_relocating = null
+	_demolish_target = Selection.building
+	if not is_instance_valid(_demolish_confirm):
+		_demolish_confirm = ConfirmationDialog.new()
+		_demolish_confirm.title = "Demolir construção"
+		_demolish_confirm.ok_button_text = "Demolir"
+		add_child(_demolish_confirm)
+		_demolish_confirm.confirmed.connect(_confirm_demolition_2d)
+	_demolish_confirm.dialog_text = "Destruir %s? Os materiais gastos não serão devolvidos." % building_name_2d(_demolish_target.building_id)
+	_demolish_confirm.popup_centered()
+
+
+func _confirm_demolition_2d() -> void:
+	var target: Node = _demolish_target
+	_demolish_target = null
+	if is_instance_valid(target) and target.team == GameState.human_team:
+		CommandBus.submit_native_2d(&"demolish_structure", GameState.human_team, [], target)
+	_refresh_commands()
+
+
 func _set_build_mode(id: StringName) -> void:
+	_relocating = null
 	_attack_move_mode = false
 	_patrol_mode = false
 	_clear_power_mode()
@@ -1962,7 +2034,9 @@ func _process(delta: float) -> void:
 		_attack_move_mode = false
 		_patrol_mode = false
 		queue_redraw()
-	if _build_mode != &"" or _faction_power_mode != &"" or _attack_move_mode:
+	if is_instance_valid(_relocating) and (not Selection.has_building() or Selection.building != _relocating or not GameState.match_active):
+		_relocating = null
+	if _build_mode != &"" or _faction_power_mode != &"" or _attack_move_mode or is_instance_valid(_relocating):
 		queue_redraw()
 	_hud_refresh_left -= delta
 	if _hud_refresh_left > 0.0:
@@ -2113,8 +2187,11 @@ func _refresh_match_hud() -> void:
 						_details.text += " · Ferramenta equipada"
 		else:
 			_details.text = "Selecione uma unidade ou construção"
-	if _attack_move_mode:
-		_queue_details.text = "PATRULHA: escolha destino; direito cancela." if _patrol_mode else "ATAQUE-MOVER: escolha destino com o esquerdo; direito cancela."
+	if is_instance_valid(_relocating):
+		var reason: String = relocation_block_reason_2d(_relocating, Coords.to_world(get_global_mouse_position()))
+		_queue_details.text = "MOVER CONSTRUÇÃO: " + ("Clique no destino; direito cancela." if reason.is_empty() else reason + " — direito cancela.")
+	elif _attack_move_mode:
+		_queue_details.text = "PATRULHA: escolha destino; direito cancela." if _patrol_mode else ("MOVER: escolha destino; direito cancela." if _plain_move_mode else "ATAQUE-MOVER: escolha destino com o esquerdo; direito cancela.")
 	elif _build_mode != &"":
 		var reason: String = build_preview_reason_2d(_build_mode, Coords.to_world(get_global_mouse_position()))
 		_queue_details.text = "CONSTRUÇÃO: " + ("Local disponível — clique para ordenar; direito cancela." if reason.is_empty() else reason + " — direito cancela.")
@@ -2127,6 +2204,15 @@ func _refresh_match_hud() -> void:
 
 
 func _draw() -> void:
+	if is_instance_valid(_relocating):
+		var mouse_at: Vector2 = get_global_mouse_position()
+		var size: Vector2 = Coords.to_pixels(_relocating.get_footprint())
+		var rect := Rect2(to_local(mouse_at) - size * 0.5, size)
+		var valid: bool = relocation_block_reason_2d(_relocating, Coords.to_world(mouse_at)).is_empty()
+		var tint := Color("#90e998") if valid else Color("#f16a66")
+		draw_rect(rect, Color(tint, 0.22))
+		draw_rect(rect, tint, false, 2.0)
+		return
 	if _attack_move_mode:
 		var at: Vector2 = to_local(get_global_mouse_position())
 		draw_arc(at, 18.0, 0.0, TAU, 24, Color("#f08d6f"), 2.0)
@@ -2930,7 +3016,14 @@ func select_idle_worker_2d() -> void:
 			return
 
 
+func _start_plain_move() -> void:
+	_start_attack_move()
+	_plain_move_mode = _attack_move_mode
+
+
 func _start_attack_move() -> void:
+	_plain_move_mode = false
+	_relocating = null
 	if not GameState.match_active or _commandable_units().is_empty():
 		return
 	_build_mode = &""
@@ -2982,6 +3075,10 @@ func _show_ground_order_2d(units: Array, attack_move: bool) -> void:
 
 
 func issue_minimap_order_2d(at: Vector2) -> void:
+	if is_instance_valid(_relocating):
+		_relocating = null
+		queue_redraw()
+		return
 	if _build_mode != &"" or _power_mode != &"" or _faction_power_mode != &"":
 		_build_mode = &""
 		_clear_power_mode()
@@ -2989,7 +3086,7 @@ func issue_minimap_order_2d(at: Vector2) -> void:
 	if _patrol_mode:
 		issue_patrol_order_2d(at)
 	else:
-		issue_ground_order_2d(at, _attack_move_mode)
+		issue_ground_order_2d(at, _attack_move_mode and not _plain_move_mode)
 	_attack_move_mode = false
 	_patrol_mode = false
 	queue_redraw()
@@ -3018,6 +3115,8 @@ func _action_available(kind: StringName, id: StringName) -> bool:
 		return false
 	var b = Selection.building
 	match kind:
+		&"relocate": return b.relocation_state_reason_2d().is_empty()
+		&"demolish": return b.can_demolish_2d()
 		&"gate": return b.is_gate_2d() and not b.under_construction and (not b.gate_target_open or b.gate_clear_2d())
 		&"train": return b.can_enqueue_unit(id)
 		&"tower": return b.can_upgrade_tier() and GameState.can_afford(team, b.next_tier_cost())
