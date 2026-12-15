@@ -76,6 +76,9 @@ func _run() -> void:
 	var patrol_unit = world.spawn_unit_2d(&"brassguard", team, Vector2(-25, 15))
 	patrol_unit.patrol_to_2d(Vector2(-25, 20))
 	patrol_unit._patrol_next_leg()
+	player.wood = 17
+	player.stone = 12
+	player.planks = 6
 	player.flour = 13
 	player.iron_ore = 9
 	player.iron = 5
@@ -106,6 +109,7 @@ func _run() -> void:
 	add_child(restored)
 	var restored_player = GameState.get_player(team)
 	_expect(is_equal_approx(GameState.match_time, 153.25) and restored_player.gold == gold, "Clock and gold")
+	_expect(restored_player.wood == 17 and restored_player.stone == 12 and restored_player.planks == 6, "Wood, stone and planks survive reload")
 	_expect(restored_player.flour == 13 and restored_player.iron_ore == 9 and restored_player.iron == 5, "Industrial resource stocks survive reload")
 	var restored_mill: bool = false
 	for building in restored_player.buildings:

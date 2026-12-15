@@ -158,7 +158,7 @@ static func capture(world: Node) -> Dictionary:
 	var refs: Dictionary = {}
 	var serial: int = 0
 	for actor in world.actors.get_children():
-		if actor is Node2D and not actor.is_queued_for_deletion() and ("dead" in actor) and not actor.dead:
+		if actor is Node2D and not actor.is_queued_for_deletion() and (("dead" in actor and not actor.dead) or (actor.has_method("is_natural_resource_2d") and actor.is_natural_resource_2d())):
 			serial += 1
 			refs[actor.get_instance_id()] = serial
 	for actor in world.actors.get_children():
@@ -182,11 +182,11 @@ static func capture(world: Node) -> Dictionary:
 				row["source_team"] = int(source.get("team")) if is_instance_valid(source) and "team" in source else 0
 				row["source_hero"] = bool(source.is_hero()) if is_instance_valid(source) and source.has_method("is_hero") else false
 				effects.append(row)
-			units.append({"ref": id, "id": actor.unit_id, "team": actor.team, "at": actor.world_position_2d(), "fields": _fields(actor, UNIT_FIELDS + TACTICAL_FIELDS), "links": links, "meta": meta, "effects": effects})
+			units.append({"ref": id, "id": actor.unit_id, "team": actor.team, "at": actor.world_position_2d(), "fields": _fields(actor, UNIT_FIELDS + TACTICAL_FIELDS), "cargo_resource": actor.harvest_resource_2d(), "links": links, "meta": meta, "effects": effects})
 		elif id > 0 and actor.has_method("get_building_id"):
 			buildings.append({"ref": id, "id": actor.building_id, "team": actor.team, "at": actor.world_position_2d(), "fields": _fields(actor, BUILDING_FIELDS), "agriculture_progress": actor.agriculture_progress, "queue": actor.queue.duplicate(), "tags": actor.queue_squad_tags.duplicate()})
 		elif "prop_id" in actor:
-			props.append({"id": actor.prop_id, "at": Coords.to_world(actor.global_position), "scale": actor.size_multiplier, "regrown": actor.is_in_group("regrown_trees"), "team": int(actor.get_meta("team", 0))})
+			props.append({"ref": id, "remaining": actor.resource_remaining, "id": actor.prop_id, "at": Coords.to_world(actor.global_position), "scale": actor.size_multiplier, "regrown": actor.is_in_group("regrown_trees"), "team": int(actor.get_meta("team", 0))})
 		elif actor.has_method("available") and actor.is_in_group("corpses") and actor.available():
 			corpses.append({"at": actor.world_position_2d(), "time": actor.time_left, "team": actor.get_meta("team", 0), "unit_id": actor.get_meta("unit_id", &""), "faction": actor.get_meta("faction", &"")})
 		elif actor.is_in_group("temporary_path_blockers") and not actor.expired:
@@ -194,7 +194,7 @@ static func capture(world: Node) -> Dictionary:
 	var players: Array = []
 	for key in GameState.players:
 		var player = GameState.get_player(int(key))
-		players.append({"team": player.team, "kind": player.kind, "faction": player.faction_id, "gold": player.gold, "grain": player.grain, "meat": player.meat, "flour": player.flour, "iron_ore": player.iron_ore, "iron": player.iron, "techs": player.researched_techs.duplicate(true), "respawns": player.pending_hero_respawns.duplicate(true)})
+		players.append({"team": player.team, "kind": player.kind, "faction": player.faction_id, "gold": player.gold, "grain": player.grain, "meat": player.meat, "flour": player.flour, "iron_ore": player.iron_ore, "iron": player.iron, "wood": player.wood, "stone": player.stone, "planks": player.planks, "techs": player.researched_techs.duplicate(true), "respawns": player.pending_hero_respawns.duplicate(true)})
 	var groups: Dictionary = {}
 	for key in Selection.groups:
 		groups[key] = _ref_array(Selection.groups[key], refs)
@@ -296,7 +296,7 @@ static func validate(snapshot: Dictionary) -> Dictionary:
 		var team: int = int(row.get("team", 0))
 		if team <= 0 or teams.has(team) or not FactionDB.factions.has(StringName(row.get("faction", ""))) or int(row.get("gold", -1)) < 0:
 			return _failure("Facção ou recursos inválidos")
-		for key in ["grain", "meat", "flour", "iron_ore", "iron"]:
+		for key in ["grain", "meat", "flour", "iron_ore", "iron", "wood", "stone", "planks"]:
 			if int(row.get(key, 0)) < 0:
 				return _failure("Estoque de recurso inválido")
 		teams[team] = true
@@ -319,6 +319,8 @@ static func validate(snapshot: Dictionary) -> Dictionary:
 			if kind == "units":
 				if FactionDB.unit(uid).is_empty() or not row.get("links") is Dictionary or not row.get("meta") is Dictionary or not row.get("effects") is Array:
 					return _failure("Unidade inválida")
+				if StringName(row.get("cargo_resource", &"gold")) not in [&"gold", &"wood", &"stone"]:
+					return _failure("Tipo de carga inválido")
 				if row.meta.has("ai_evac_until") and (not (row.meta.ai_evac_until is float or row.meta.ai_evac_until is int) or not is_finite(float(row.meta.ai_evac_until))):
 					return _failure("Tempo de evacuação inválido")
 				for key in ["ai_wave_objective", "ai_wave_rally"]:
@@ -355,6 +357,12 @@ static func validate(snapshot: Dictionary) -> Dictionary:
 		for row in snapshot[kind]:
 			if not row is Dictionary or not row.get("at") is Vector2 or not row.at.is_finite() or not bounds.grow(5).has_point(row.at):
 				return _failure("Objeto temporário inválido")
+			if kind == "props":
+				var prop_ref: int = int(row.get("ref", 0))
+				if prop_ref < 0 or (prop_ref > 0 and ids.has(prop_ref)) or int(row.get("remaining", 0)) < 0:
+					return _failure("Recurso natural inválido")
+				if prop_ref > 0:
+					ids[prop_ref] = true
 	if not snapshot.get("camera_at") is Vector2 or not snapshot.get("camera_zoom") is Vector2:
 		return _failure("Câmera inválida")
 	return {"ok": true}
@@ -375,6 +383,9 @@ static func restore_players(snapshot: Dictionary) -> void:
 		player.flour = maxi(0, int(row.get("flour", 0)))
 		player.iron_ore = maxi(0, int(row.get("iron_ore", 0)))
 		player.iron = maxi(0, int(row.get("iron", 0)))
+		player.wood = maxi(0, int(row.get("wood", 0)))
+		player.stone = maxi(0, int(row.get("stone", 0)))
+		player.planks = maxi(0, int(row.get("planks", 0)))
 		player.researched_techs = row.techs.duplicate(true)
 		player.pending_hero_respawns.assign(row.respawns)
 		if team == GameState.human_team:
@@ -392,6 +403,7 @@ static func restore_actors(world: Node, snapshot: Dictionary) -> void:
 	for row in snapshot.props:
 		var prop = PropBody.new()
 		prop.setup(StringName(row.id), float(row.scale))
+		prop.resource_remaining = clampi(int(row.get("remaining", prop.resource_remaining)), 0, prop.resource_remaining)
 		prop.position = Coords.to_pixels(row.at)
 		if bool(row.regrown):
 			prop.set_meta("team", int(row.team))
@@ -399,6 +411,8 @@ static func restore_actors(world: Node, snapshot: Dictionary) -> void:
 		if prop.prop_id == &"water_pool":
 			prop.z_index = -2
 		world.actors.add_child(prop)
+		if int(row.get("ref", 0)) > 0:
+			refs[int(row.ref)] = prop
 	for row in snapshot.buildings:
 		var actor = BuildingBody.new()
 		actor.setup(StringName(row.id), int(row.team), not bool(row.fields.under_construction))
@@ -439,12 +453,15 @@ static func restore_actors(world: Node, snapshot: Dictionary) -> void:
 		for field in TACTICAL_FIELDS:
 			if row.fields.has(field):
 				actor.set(field, _copy(row.fields[field]))
+		actor._harvest_resource = StringName(row.get("cargo_resource", &"gold"))
 		for key in UNIT_LINKS:
 			actor.set(key, refs.get(int(row.links.get(key, 0)), null))
 		if actor.state == UnitBody.STATE_HARVEST:
 			if is_instance_valid(actor._harvest_target) and actor._harvest_target.has_method("assign_harvester"):
 				if not actor._harvest_target.assign_harvester(actor):
 					actor.stop()
+			elif actor._harvest_cargo > 0:
+				actor._harvest_returning = true
 			else:
 				actor.stop()
 		actor._status_effects.clear()

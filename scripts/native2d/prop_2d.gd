@@ -10,10 +10,13 @@ var size_multiplier: float = 1.0
 var _block_radius: float = 0.0
 var _owner: String = ""
 var _sprite: CanvasItem
+var resource_remaining: int = 0
+var _resource_workers: Array = []
 
 func setup(id: StringName, multiplier: float) -> void:
 	prop_id = id
 	size_multiplier = maxf(multiplier, 0.1)
+	resource_remaining = maxi(1, roundi(40.0 * size_multiplier)) if resource_kind_2d() == &"wood" else (maxi(1, roundi(60.0 * size_multiplier)) if resource_kind_2d() == &"stone" else 0)
 
 func _ready() -> void:
 	collision_layer = 0
@@ -33,6 +36,80 @@ func _ready() -> void:
 	if prop_id in [&"tree", &"pine_tree", &"palm_tree", &"dead_tree"]:
 		add_to_group("trees")
 	_make_art()
+	if is_natural_resource_2d():
+		add_to_group("natural_resources_2d")
+
+func world_position_2d() -> Vector2:
+	return Coords.to_world(global_position)
+
+
+func resource_kind_2d() -> StringName:
+	if prop_id in [&"tree", &"pine_tree", &"palm_tree", &"dead_tree"]:
+		return &"wood"
+	if prop_id == &"rock":
+		return &"stone"
+	return &""
+
+
+func is_natural_resource_2d() -> bool:
+	return resource_kind_2d() != &"" and not is_in_group("regrown_trees") and not has_meta("team")
+
+
+func is_harvest_source() -> bool:
+	return is_natural_resource_2d() and resource_remaining > 0 and not is_queued_for_deletion()
+
+
+func harvest_edge_radius_2d() -> float:
+	return _block_radius
+
+
+func harvest_rate_2d() -> float:
+	return 4.0 if resource_kind_2d() == &"wood" else 3.0
+
+
+func _prune_resource_workers() -> void:
+	for index in range(_resource_workers.size() - 1, -1, -1):
+		var worker = _resource_workers[index]
+		if not is_instance_valid(worker) or worker.dead:
+			_resource_workers.remove_at(index)
+
+
+func can_accept_harvester(worker: Node) -> bool:
+	_prune_resource_workers()
+	return is_harvest_source() and is_instance_valid(worker) and not worker.dead and worker.can_build() and (_resource_workers.is_empty() or _resource_workers.has(worker))
+
+
+func assign_harvester(worker: Node) -> bool:
+	if not can_accept_harvester(worker):
+		return false
+	if not _resource_workers.has(worker):
+		_resource_workers.append(worker)
+	return true
+
+
+func unassign_harvester(worker: Node) -> void:
+	_resource_workers.erase(worker)
+
+
+func take_resource_2d(worker: Node, amount: int) -> int:
+	if not is_harvest_source() or not _resource_workers.has(worker):
+		return 0
+	var taken: int = mini(resource_remaining, maxi(0, amount))
+	resource_remaining -= taken
+	if resource_remaining == 0:
+		# Release the footprint immediately; the worker still deposits its
+		# last partial load after the depleted object disappears.
+		if not _owner.is_empty():
+			NavSystem.release_area_2d(_owner)
+			_owner = ""
+		collision_layer = 0
+		if is_in_group("trees"):
+			remove_from_group("trees")
+		remove_from_group("natural_resources_2d")
+		hide()
+		queue_free()
+	return taken
+
 
 func _exit_tree() -> void:
 	if not _owner.is_empty():

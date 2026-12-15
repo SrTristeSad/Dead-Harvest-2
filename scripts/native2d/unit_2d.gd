@@ -101,6 +101,7 @@ var _harvest_target: Node2D
 var _harvest_dropoff: Node2D
 var _harvest_returning: bool = false
 var _harvest_cargo: int = 0
+var _harvest_resource: StringName = &"gold"
 var _harvest_accum: float = 0.0
 var _attack_anim_left: float = 0.0
 var _facing_2d: Vector2 = Vector2.RIGHT
@@ -847,10 +848,25 @@ func _repair_tick(delta: float) -> void:
 		_repair_target.heal(whole)
 
 
+func _harvest_source_valid_2d(source: Variant) -> bool:
+	return is_instance_valid(source) and source is Node2D and source.has_method("is_harvest_source") and source.is_harvest_source()
+
+
+func _harvest_source_kind_2d(source: Node) -> StringName:
+	return source.resource_kind_2d() if source.has_method("resource_kind_2d") else &"gold"
+
+
 func start_harvest(source: Node) -> bool:
-	if dead or not can_build() or not _is_live_actor(source) or not source.has_method("is_harvest_source") or not source.is_harvest_source():
+	if dead or not can_build() or not _harvest_source_valid_2d(source):
 		return false
-	if int(source.get("team")) != team or not source.can_accept_harvester(self):
+	var natural: bool = source.has_method("is_natural_resource_2d") and source.is_natural_resource_2d()
+	if natural:
+		var world: Node = get_tree().get_first_node_in_group("native_rts_world")
+		if team == GameState.human_team and is_instance_valid(world) and is_instance_valid(world.fog) and not world.fog.point_visible(source.world_position_2d()):
+			return false
+	elif not _is_live_actor(source) or int(source.get("team")) != team:
+		return false
+	if not source.can_accept_harvester(self):
 		return false
 	var dropoff: Node2D = _nearest_harvest_dropoff()
 	if dropoff == null:
@@ -860,7 +876,8 @@ func start_harvest(source: Node) -> bool:
 		return false
 	_harvest_target = source
 	_harvest_dropoff = dropoff
-	_harvest_returning = _harvest_cargo >= HARVEST_CARGO_CAPACITY or (source.has_method("has_realm_recipe_2d") and source.has_realm_recipe_2d() and _harvest_cargo > 0)
+	var next_kind: StringName = _harvest_source_kind_2d(source)
+	_harvest_returning = _harvest_cargo >= HARVEST_CARGO_CAPACITY or (_harvest_cargo > 0 and (_harvest_resource != next_kind or (source.has_method("has_realm_recipe_2d") and source.has_realm_recipe_2d())))
 	state = STATE_HARVEST
 	_plan_custom_path(dropoff.world_position_2d() if _harvest_returning else source.world_position_2d())
 	return true
@@ -883,9 +900,11 @@ func _nearest_harvest_dropoff() -> Node2D:
 
 
 func _harvest_tick(delta: float) -> void:
-	if not _is_live_actor(_harvest_target) or not _harvest_target.is_harvest_source():
-		stop()
-		return
+	if not _harvest_source_valid_2d(_harvest_target):
+		if _harvest_cargo <= 0:
+			stop()
+			return
+		_harvest_returning = true
 	if not _is_live_actor(_harvest_dropoff) or _harvest_dropoff.under_construction:
 		_harvest_dropoff = _nearest_harvest_dropoff()
 		if _harvest_dropoff == null:
@@ -901,13 +920,25 @@ func _harvest_tick(delta: float) -> void:
 		velocity = Vector2.ZERO
 		_face_2d(at)
 		if _harvest_cargo > 0:
-			GameState.add_gold(team, _harvest_cargo)
+			var owner = GameState.get_player(team)
+			match _harvest_resource:
+				&"wood":
+					if owner != null:
+						owner.wood += _harvest_cargo
+				&"stone":
+					if owner != null:
+						owner.stone += _harvest_cargo
+				_: GameState.add_gold(team, _harvest_cargo)
 		_harvest_cargo = 0
 		_harvest_returning = false
+		if not _harvest_source_valid_2d(_harvest_target):
+			stop()
+			return
 		_plan_custom_path(_harvest_target.world_position_2d())
 		return
 	var at: Vector2 = _harvest_target.world_position_2d()
-	if world_position_2d().distance_to(at) > HARVEST_RANGE + _building_edge_radius(_harvest_target):
+	var edge: float = _harvest_target.harvest_edge_radius_2d() if _harvest_target.has_method("harvest_edge_radius_2d") else _building_edge_radius(_harvest_target)
+	if world_position_2d().distance_to(at) > HARVEST_RANGE + edge:
 		if _travel_to(at, delta):
 			_plan_custom_path(at)
 		return
@@ -917,7 +948,8 @@ func _harvest_tick(delta: float) -> void:
 		_play_animation(&"attack" if _harvest_target.agriculture_active else &"idle")
 		return
 	_play_animation(&"attack")
-	var source_rate: float = _harvest_target.harvest_gold_per_second()
+	var natural: bool = _harvest_target.has_method("take_resource_2d")
+	var source_rate: float = _harvest_target.harvest_rate_2d() if natural else _harvest_target.harvest_gold_per_second()
 	if source_rate <= 0.0:
 		return
 	_harvest_accum += source_rate * delta
@@ -926,16 +958,24 @@ func _harvest_tick(delta: float) -> void:
 		return
 	_harvest_accum -= float(whole)
 	var gathered: int = mini(maxi(0, HARVEST_CARGO_CAPACITY - _harvest_cargo), whole)
+	if _harvest_cargo == 0:
+		_harvest_resource = _harvest_source_kind_2d(_harvest_target)
+	if natural:
+		gathered = _harvest_target.take_resource_2d(self, gathered)
 	_harvest_cargo += gathered
-	if whole > gathered:
+	if whole > gathered and _harvest_source_valid_2d(_harvest_target):
 		_harvest_accum += float(whole - gathered)
-	if _harvest_cargo >= HARVEST_CARGO_CAPACITY:
+	if _harvest_cargo >= HARVEST_CARGO_CAPACITY or not _harvest_source_valid_2d(_harvest_target):
 		_harvest_returning = true
 		_plan_custom_path(_harvest_dropoff.world_position_2d())
 
 
 func working_at_realm_site_2d(site: Node2D) -> bool:
 	return not dead and state == STATE_HARVEST and _harvest_target == site and not _harvest_returning and _harvest_cargo == 0 and not _is_hard_disabled() and _knockback_left <= 0.0 and world_position_2d().distance_to(site.world_position_2d()) <= HARVEST_RANGE + _building_edge_radius(site)
+
+
+func harvest_resource_2d() -> StringName:
+	return _harvest_resource
 
 
 func harvest_cargo() -> int:
@@ -1010,7 +1050,7 @@ func _play_animation(animation: StringName) -> void:
 		if _sprite.sprite_frames.has_animation(directional):
 			chosen = directional
 	if state == STATE_HARVEST and String(_sprite.get_meta("role", "")) == "pawn":
-		if _harvest_returning and _harvest_cargo > 0 and animation in [&"idle", &"walk"]:
+		if _harvest_returning and _harvest_resource == &"gold" and _harvest_cargo > 0 and animation in [&"idle", &"walk"]:
 			chosen = StringName(String(animation) + "_gold")
 		elif not _harvest_returning:
 			chosen = StringName(String(animation) + "_pickaxe")

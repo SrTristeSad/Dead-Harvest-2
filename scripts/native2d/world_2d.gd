@@ -819,7 +819,7 @@ func _build_overlay() -> void:
 	_status.text = "Ouro · Exército · Trabalhadores"
 	resource_panel.add_child(_status)
 	_notice_label = Label.new()
-	_notice_label.position = Vector2(20, 92)
+	_notice_label.position = Vector2(20, 125)
 	_notice_label.add_theme_font_size_override("font_size", 17)
 	_notice_label.add_theme_color_override("font_outline_color", Color.BLACK)
 	_notice_label.add_theme_constant_override("outline_size", 4)
@@ -1121,6 +1121,26 @@ func _pick_actor(at: Vector2) -> Node2D:
 	return null
 
 
+func _pick_natural_resource_2d(at: Vector2) -> Node2D:
+	var best: Node2D
+	var distance: float = INF
+	for source in get_tree().get_nodes_in_group("natural_resources_2d"):
+		if not is_instance_valid(source) or not source.is_harvest_source():
+			continue
+		if is_instance_valid(fog) and not fog.point_visible(source.world_position_2d()):
+			continue
+		var local: Vector2 = at - source.global_position
+		var radius: float = maxf(18.0, Coords.PIXELS_PER_UNIT * source.harvest_edge_radius_2d())
+		# Click the trunk/base, or the visible canopy of a tree.
+		var height: float = radius * (3.0 if source.resource_kind_2d() == &"wood" else 1.0)
+		if absf(local.x) <= radius and local.y >= -height and local.y <= radius:
+			var d: float = local.length_squared()
+			if d < distance:
+				best = source
+				distance = d
+	return best
+
+
 func _issue_context_order() -> void:
 	var pos: Vector2 = Coords.to_world(get_global_mouse_position())
 	var clicked: Node2D = _pick_actor(get_global_mouse_position())
@@ -1134,7 +1154,12 @@ func _issue_context_order() -> void:
 		elif clicked != null and clicked.has_method("get_footprint") and clicked.hp < clicked.max_hp and not clicked.under_construction:
 			CommandBus.submit_native_2d(&"repair", team, units, clicked)
 		else:
-			issue_ground_order_2d(pos)
+			var natural: Node2D = _pick_natural_resource_2d(get_global_mouse_position()) if clicked == null else null
+			var builders: Array = units.filter(func(unit): return unit.can_build())
+			if natural != null and not builders.is_empty():
+				CommandBus.submit_native_2d(&"harvest", team, builders, natural)
+			else:
+				issue_ground_order_2d(pos)
 	elif Selection.has_building() and Selection.building.team == team:
 		CommandBus.submit_native_2d(&"rally", team, [], Selection.building, pos)
 
@@ -1648,13 +1673,13 @@ func _refresh_match_hud() -> void:
 				idle += 1
 		else:
 			army += 1
-	_status.text = "Ouro %d  |  Grãos %d  |  Carne %d  |  Farinha %d  |  Minério %d  |  Ferro %d\nExército %d  |  Trabalhadores %d (%d livres)  |  %02d:%02d  %s" % [p.gold, p.grain, p.meat, p.flour, p.iron_ore, p.iron, army, workers, idle, int(GameState.match_time) / 60, int(GameState.match_time) % 60, _match_result]
+	_status.text = "Ouro %d  |  Grãos %d  |  Carne %d  |  Farinha %d  |  Minério %d  |  Ferro %d\nMadeira %d  |  Pedra %d  |  Tábuas %d\nExército %d  |  Trabalhadores %d (%d livres)  |  %02d:%02d  %s" % [p.gold, p.grain, p.meat, p.flour, p.iron_ore, p.iron, p.wood, p.stone, p.planks, army, workers, idle, int(GameState.match_time) / 60, int(GameState.match_time) % 60, _match_result]
 	if temporary > 0:
 		_status.text += "   |   Invocações %d" % temporary
 	if is_instance_valid(_idle_button):
 		_idle_button.text = "Ociosos: %d" % idle
 		_idle_button.disabled = idle == 0 or not GameState.match_active
-	_queue_details.text = "Ouro em transporte: %d  ·  Botão direito: dar ordem" % cargo
+	_queue_details.text = "Recursos em transporte: %d  ·  Botão direito: dar ordem" % cargo
 	if Selection.has_building():
 		var b = Selection.building
 		_details.text = "%s   |   HP %d/%d" % [b.data.get("display_name", b.building_id), b.hp, b.max_hp]
@@ -1717,11 +1742,11 @@ func _refresh_match_hud() -> void:
 					max_total += actor.max_hp
 					if actor.can_build():
 						carried += actor.harvest_cargo()
-			_details.text = "%d selecionados | HP %d/%d | Ouro carregado %d" % [count, total_hp, max_total, carried]
+			_details.text = "%d selecionados | HP %d/%d | Carga %d" % [count, total_hp, max_total, carried]
 			if count == 1 and is_instance_valid(Selection.units[0]):
 				var unit = Selection.units[0]
 				var states: Array[String] = ["Ocioso", "Movendo", "Ataque-mover", "Atacando", "Morto", "Construindo", "Reparando", "Coletando"]
-				_details.text = "%s | HP %d/%d | %s | Ouro carregado %d" % [unit.data.get("display_name", unit.unit_id), unit.hp, unit.max_hp, ("Mantendo posição" if unit.holding_position else ("Patrulhando" if unit.patrol_active else states[clampi(unit.state, 0, 7)])), carried]
+				_details.text = "%s | HP %d/%d | %s | Carga %d" % [unit.data.get("display_name", unit.unit_id), unit.hp, unit.max_hp, ("Mantendo posição" if unit.holding_position else ("Patrulhando" if unit.patrol_active else states[clampi(unit.state, 0, 7)])), carried]
 		else:
 			_details.text = "Selecione uma unidade ou construção"
 	if _attack_move_mode:
