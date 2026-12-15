@@ -272,6 +272,51 @@ func _ready() -> void:
 	_expect(matchup_cavalry._matchup_damage_2d(enemy_archer) > int(matchup_cavalry.data.damage), "Cavalry retains ranged counter bonus")
 	_expect(scanner._matchup_damage_2d(mechanical) == int(scanner.data.damage), "Pirust mechanical exception remains intact")
 	_expect(mechanical._matchup_damage_2d(matchup_archer) == int(mechanical.data.damage), "Pirust attacks retain flat counter math")
+	# Coordinated siege priorities apply only to deployed AI attack-move
+	# orders, and still prioritize armed enemies in immediate reach.
+	var assault_at := Vector2(0, 55)
+	var siege_archer = world.spawn_unit_2d(&"briar_caster", enemy, assault_at)
+	var siege_infantry = world.spawn_unit_2d(&"pit_reaver", enemy, assault_at + Vector2(7, 2))
+	var siege_worker = world.spawn_unit_2d(&"mason", team, assault_at + Vector2(1, 0))
+	var nearer_tower = world.spawn_building_2d(&"tower", team, assault_at + Vector2(-5, 0), false)
+	var supported_tower = world.spawn_building_2d(&"tower", team, assault_at + Vector2(7, 0), true)
+	var siege_objective: Vector2 = supported_tower.world_position_2d()
+	var siege_goal := assault_at + Vector2(0, -12)
+	world.invalidate_unit_spatial_index()
+	_expect(siege_archer._try_auto_acquire_enemy() and siege_archer.target == siege_worker, "Ordinary automatic target selection is unchanged")
+	siege_archer.attack_move_to_2d(siege_goal)
+	siege_archer.set_meta("ai_wave_objective", siege_objective)
+	_expect(siege_archer._try_auto_acquire_enemy() and siege_archer.target == supported_tower, "Deployed archers prioritize active defenses over civilians and unfinished towers")
+	nearer_tower._construction_tick(float(nearer_tower.data.build_time))
+	siege_archer.attack_move_to_2d(siege_goal)
+	_expect(siege_archer._try_auto_acquire_enemy() and siege_archer.target == nearer_tower, "Without infantry engagement choose nearest active defense")
+	siege_infantry.set_meta("ai_wave_objective", siege_objective)
+	_expect(siege_infantry.attack_target_2d(supported_tower), "Infantry engages same siege objective")
+	_expect(siege_infantry._combat_distance_to_2d(supported_tower, siege_infantry.world_position_2d()) <= float(siege_infantry.data.attack_range), "Infantry is within actual tower attack reach")
+	siege_archer.attack_move_to_2d(siege_goal)
+	_expect(siege_archer._try_auto_acquire_enemy() and siege_archer.target == supported_tower, "Archers concentrate fire on the tower engaged by nearby infantry")
+	var focused_hp: int = supported_tower.hp
+	var other_hp: int = nearer_tower.hp
+	siege_archer.attack_cooldown_left = 0.0
+	siege_archer._attack_tick(0.016)
+	_expect(supported_tower.hp < focused_hp and nearer_tower.hp == other_hp, "Concentrated siege uses normal ranged damage")
+	var intercept = world.spawn_unit_2d(&"footguard", team, assault_at + Vector2(0, 3))
+	world.invalidate_unit_spatial_index()
+	siege_archer.attack_move_to_2d(siege_goal)
+	_expect(siege_archer._try_auto_acquire_enemy() and siege_archer.target == intercept, "Armed defenders retain priority over towers")
+	intercept.position = Coords.to_pixels(assault_at + Vector2(0, -15))
+	world.invalidate_unit_spatial_index()
+	siege_archer.attack_move_to_2d(siege_goal)
+	_expect(siege_archer._try_auto_acquire_enemy() and siege_archer.target == supported_tower, "Out-of-range defenders do not interrupt siege fire")
+	siege_infantry.position = Coords.to_pixels(assault_at + Vector2(7, 8))
+	world.invalidate_unit_spatial_index()
+	siege_archer.attack_move_to_2d(siege_goal)
+	_expect(siege_archer._try_auto_acquire_enemy() and siege_archer.target == nearer_tower, "Infantry merely chasing tower no longer grants concentrated priority")
+	_expect(siege_archer.attack_target_2d(siege_worker) and siege_archer.target == siege_worker, "Explicit orders bypass siege priorities")
+	for actor in [siege_archer, siege_infantry, siege_worker, intercept]:
+		actor.apply_damage(actor.hp * 3)
+	for defense in [nearer_tower, supported_tower]:
+		defense.apply_damage(defense.hp * 3)
 	# Horizontal walls are thin rectangles: melee cannot hit the broad
 	# face from the old inflated circular radius. Conversely the long
 	# face and corners still provide reachable perimeter positions.

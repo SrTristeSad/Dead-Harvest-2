@@ -619,6 +619,26 @@ func _scan_for_enemy(delta: float) -> bool:
 	return _try_auto_acquire_enemy()
 
 
+func _wave_siege_supported_2d(defense: Node, origin: Vector2) -> bool:
+	# A ranged detachment supports the particular defense its nearby
+	# infantry is already attacking, rather than wasting volleys on a
+	# second tower. No shared bonus or changes to actual weapon damage.
+	var objective: Variant = get_meta("ai_wave_objective", null)
+	for peer in _nearby_units_2d(12.0):
+		if peer == self or not _is_live_actor(peer) or peer.team != team or peer.state != STATE_ATTACK:
+			continue
+		if not peer.has_meta("ai_wave_objective") or peer.get_meta("ai_wave_objective") != objective or peer.has_meta("ai_wave_rally"):
+			continue
+		if peer._is_hard_disabled() or not peer.can_attack() or float(peer.data.get("attack_range", 0.0)) >= 4.0:
+			continue
+		if not is_instance_valid(peer.target) or peer.target != defense:
+			continue
+		var at: Vector2 = peer.world_position_2d()
+		if at.distance_to(origin) <= 12.0 and peer._combat_distance_to_2d(defense, at) <= float(peer.data.attack_range):
+			return true
+	return false
+
+
 func _try_auto_acquire_enemy() -> bool:
 	if not can_attack():
 		return false
@@ -627,6 +647,9 @@ func _try_auto_acquire_enemy() -> bool:
 	var moving_fire: bool = state == STATE_ATTACK_MOVE and _can_fire_while_attack_moving()
 	var attack_range: float = float(data.get("attack_range", 0.0))
 	var protected_support: bool = _support_escort_engaged_2d()
+	# Only deployed AI waves use siege target priorities. Direct player
+	# orders, idle guards, patrols and assembly marches are unchanged.
+	var siege_wave: bool = state == STATE_ATTACK_MOVE and _resume_attack_move and not patrol_active and not holding_position and has_meta("ai_wave_objective") and not has_meta("ai_wave_rally")
 	var acquire_range: float = attack_range * (1.0 if moving_fire or holding_position or protected_support else AUTO_ACQUIRE_RANGE_MULT)
 	var best_distance: float = INF
 	var best_priority: int = -1
@@ -654,6 +677,12 @@ func _try_auto_acquire_enemy() -> bool:
 				# Exploit existing faction and archetype advantages only
 				# against reachable combatants, never by chasing farther.
 				if _matchup_damage_2d(actor) > int(data.damage):
+					priority = 3
+				if siege_wave:
+					priority += 2
+			elif siege_wave and actor.has_method("is_defense") and actor.is_defense() and not actor.under_construction and actor.get_effective_damage() > 0:
+				priority = 2
+				if attack_range >= 4.0 and _wave_siege_supported_2d(actor, origin):
 					priority = 3
 		if priority < best_priority or (priority == best_priority and distance >= best_distance):
 			continue
