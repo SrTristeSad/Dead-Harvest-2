@@ -266,6 +266,46 @@ func _ready() -> void:
 						var barracks_order: Dictionary = worker.pending_build_order_2d()
 						_expect(barracks_order.get("id", &"") == &"barracks", "Military expansion uses existing producer")
 						worker.stop()
+				# A defended resource cluster can support a real warehouse.
+				var logistics_warehouse: Node2D
+				var logistics_at: Vector2 = forward_at + direction * 3.0
+				world._spawn_prop({"id": "tree", "pos": [logistics_at.x,0,logistics_at.y], "scale": 1.0})
+				var logistics_tree = world.actors.get_child(world.actors.get_child_count() - 1)
+				logistics_tree.resource_remaining = 60
+				var logistics_vision: Array[Vector3] = ai._native_recon_sources()
+				var logistics_deposits: Array[Dictionary] = ai._native_observed_deposits_2d(logistics_vision)
+				var logistics_resources: Array[StringName] = [&"wood", &"stone"]
+				_expect(ai._native_outpost_supply_value_2d(forward_at,home,logistics_deposits,logistics_resources) >= 60, "Defended outpost recognizes observed remote reserves")
+				var logistics_wood_before: int = p.wood
+				var logistics_stone_before: int = p.stone
+				var logistics_gold_before: int = p.gold
+				p.wood = 40
+				p.stone = 24
+				worker.stop()
+				_expect(ai._try_native_logistics_outpost_2d(), "Protected resource cluster orders warehouse")
+				var logistics_builder: Node
+				for candidate in p.units:
+					var logistics_order: Dictionary = candidate.pending_build_order_2d()
+					if StringName(logistics_order.get("id", "")) == &"warehouse":
+						logistics_builder = candidate
+						break
+				if is_instance_valid(logistics_builder):
+					_expect(not ai._try_native_logistics_outpost_2d(), "Pending warehouse prevents duplicate order")
+					var logistics_order_at: Vector2 = logistics_builder.pending_build_order_2d().position
+					logistics_builder.position = Coords.to_pixels(logistics_order_at)
+					logistics_builder._build_tick(0.016)
+					for building in p.buildings:
+						if not building.dead and building.building_id == &"warehouse" and building.world_position_2d().is_equal_approx(logistics_order_at):
+							logistics_warehouse = building
+							break
+					_expect(logistics_warehouse != null and p.wood == 20 and p.stone == 14 and p.gold == logistics_gold_before, "Warehouse consumes materials on arrival")
+					if is_instance_valid(logistics_warehouse):
+						logistics_warehouse._construction_tick(float(logistics_warehouse.data.build_time))
+						ai._refresh_native_logistics_access_2d()
+						_expect(worker._valid_harvest_dropoff_2d(logistics_warehouse, &"wood"), "Protected warehouse accepts material delivery")
+					logistics_builder.stop()
+				p.wood = logistics_wood_before
+				p.stone = logistics_stone_before
 				if is_instance_valid(forward_farm):
 					_expect(worker.start_harvest(forward_farm), "Worker begins protected forward harvest")
 					worker._harvest_cargo = 7
@@ -273,6 +313,10 @@ func _ready() -> void:
 				_expect(ai._known_outposts.has(forward_at), "Existing outpost recorded for recovery")
 				tower.apply_damage(tower.hp * 2)
 				ai._refresh_native_outpost_losses()
+				ai._refresh_native_logistics_access_2d()
+				if is_instance_valid(logistics_warehouse):
+					_expect(not worker._valid_harvest_dropoff_2d(logistics_warehouse, &"wood"), "Lost protection closes remote warehouse without destroying stock")
+					_expect(worker._valid_harvest_dropoff_2d(keep, &"wood"), "Keep remains valid delivery point")
 				_expect(ai._lost_outposts.has(forward_at), "Destroyed tower becomes recovery objective")
 				_expect(not ai._native_recovery_objective(available).is_finite(), "Recovery waits for initial cooldown")
 
@@ -516,6 +560,19 @@ func _ready() -> void:
 	_expect(ai._equip_native_material_workers_2d() == 0 and p.tools == 1, "Equipped worker does not spend another tool")
 	p.planks = 12
 	_expect(not ai._native_workshop_wanted_2d(industry_mill,p,industry_reserved), "Sawmill stops at stock target")
+	# Scarcity assessment and territory scoring use observed finite reserves,
+	# not stock grants or hypothetical deposits hidden by fog.
+	var pressure_deposits: Array[Dictionary] = [
+		{"at": home + Vector2(1,0), "resource": &"wood", "remaining": 8},
+		{"at": home + Vector2(2,0), "resource": &"stone", "remaining": 100},
+		{"at": home + Vector2(40,0), "resource": &"wood", "remaining": 90},
+	]
+	p.wood = 2
+	p.stone = 2
+	var pressure: Array[StringName] = ai._native_supply_pressure_2d(p,home,pressure_deposits)
+	_expect(pressure == [&"wood"], "Local scarcity distinguishes wood from available stone")
+	_expect(ai._native_outpost_supply_value_2d(home+Vector2(40,0),home,pressure_deposits,pressure) == 90, "Resource-rich remote site gains expansion priority")
+	_expect(ai._native_outpost_supply_value_2d(home+Vector2(-40,0),home,pressure_deposits,pressure) == 0, "Empty territory does not gain resource priority")
 	_expect(_count_3d(world) == 0, "No 3D nodes created")
 	if failures == 0:
 		print("[PASS] native 2D strategic AI probe")

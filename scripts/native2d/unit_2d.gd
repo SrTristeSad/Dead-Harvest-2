@@ -893,7 +893,7 @@ func start_harvest(source: Node) -> bool:
 
 
 func _valid_harvest_dropoff_2d(site: Variant, resource: StringName) -> bool:
-	return is_instance_valid(site) and site is Node2D and not site.dead and site.team == team and site.has_method("accepts_harvest_delivery_2d") and site.accepts_harvest_delivery_2d(resource)
+	return is_instance_valid(site) and site is Node2D and not site.dead and site.team == team and not bool(site.get_meta("ai_logistics_closed", false)) and site.has_method("accepts_harvest_delivery_2d") and site.accepts_harvest_delivery_2d(resource)
 
 
 func can_auto_harvest_2d() -> bool:

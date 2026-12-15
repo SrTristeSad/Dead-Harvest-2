@@ -23,6 +23,10 @@ const REALM_INDUSTRY_IDS_2D := [&"sawmill", &"iron_mine", &"iron_smelter", &"for
 const REALM_DEVELOPMENT_IDS_2D := [&"house", &"cattle_pen", &"butcher", &"wheat_field", &"windmill", &"bakery", &"warehouse", &"granary", &"sawmill", &"iron_mine", &"iron_smelter", &"forge", &"quarry"]
 const REALM_INDUSTRY_STOCK_2D := {&"sawmill": 12, &"iron_mine": 12, &"iron_smelter": 10, &"forge": 4}
 const REALM_HOUSE_WOOD_RESERVE_2D := 12
+const REALM_LOGISTICS_START_2D := 300.0
+const REALM_RESOURCE_EXPANSION_START_2D := 360.0
+const REALM_OUTPOST_MIN_STOCK_2D := 40
+const REALM_OUTPOST_RESOURCE_RADIUS_2D := 14.0
 const RealmBuilding2D := preload("res://scripts/native2d/building_2d.gd")
 var _recon_sectors: Dictionary = {}
 var _recon_objectives: Dictionary = {}
@@ -391,7 +395,9 @@ func _think() -> void:
 	# Keep original faction build orders and forward development. A civilian
 	# project uses only the spare budget and at most one order per decision.
 	if native_2d and not built:
-		built = _try_native_realm_development_2d(false)
+		built = _try_native_logistics_outpost_2d()
+		if not built:
+			built = _try_native_realm_development_2d(false)
 		if not built and not _try_native_outpost():
 			_try_native_outpost_development()
 
@@ -1563,8 +1569,17 @@ func _native_outpost_site(builder: Node) -> Variant:
 	var towers: Array[Node] = _native_forward_towers()
 	var best: Variant = null
 	var best_score: float = -INF
+	var shortages: Array[StringName] = []
+	var known_deposits: Array[Dictionary] = []
+	var angles: Array[float] = [0.0, -25.0, 25.0, -50.0, 50.0]
+	if GameState.match_time >= REALM_RESOURCE_EXPANSION_START_2D:
+		known_deposits = _native_observed_deposits_2d(sources)
+		shortages = _native_supply_pressure_2d(p, home, known_deposits)
+		if not shortages.is_empty():
+			# Consider flanks as well as the original offensive corridor.
+			angles.append_array([-90.0, 90.0, -135.0, 135.0, 180.0])
 	for distance in [36.0, 42.0, 48.0]:
-		for angle in [0.0, -25.0, 25.0, -50.0, 50.0]:
+		for angle in angles:
 			var at: Vector2 = home + forward.rotated(deg_to_rad(angle)) * distance
 			if at.distance_to(enemy_at) < 24.0 or not _native_recon_sees(at, sources):
 				continue
@@ -1594,6 +1609,11 @@ func _native_outpost_site(builder: Node) -> Variant:
 			if path.is_empty() or path[-1].distance_to(at) > 0.5:
 				continue
 			var score: float = distance + float(support) * 3.0 - absf(angle) * 0.15
+			var supply_score: int = _native_outpost_supply_value_2d(at, home, known_deposits, shortages)
+			# Flank candidates only qualify if they secure needed resources.
+			if absf(angle) > 50.0 and supply_score == 0:
+				continue
+			score += minf(float(supply_score), 160.0) * 0.20
 			if score > best_score:
 				best_score = score
 				best = at
@@ -1656,18 +1676,105 @@ func _native_outpost_is_protected(tower: Node) -> bool:
 
 
 func _native_harvest_site_safe(source: Node) -> bool:
-	if not is_instance_valid(_keep):
+	return is_instance_valid(source) and _native_economic_point_safe_2d(source.world_position_2d())
+
+
+func _native_economic_point_safe_2d(at: Vector2) -> bool:
+	if not is_instance_valid(_keep) or _keep.dead:
 		return false
-	var at: Vector2 = source.world_position_2d()
-	if at.distance_to(_keep.world_position_2d()) < OUTPOST_MIN_DISTANCE - OUTPOST_DEVELOPMENT_RADIUS:
+	if at.distance_to(_keep.world_position_2d()) < OUTPOST_MIN_DISTANCE:
 		return true
-	# A farm associated with a forward tower needs its protective garrison.
-	# Leave ordinary rear-area sources alone.
 	for tower in _native_forward_towers():
 		if tower.world_position_2d().distance_to(at) <= OUTPOST_DEVELOPMENT_RADIUS and _native_outpost_is_protected(tower):
 			return true
-	# Remote sources outside the established home area need protection.
-	return at.distance_to(_keep.world_position_2d()) < OUTPOST_MIN_DISTANCE
+	return false
+
+
+func _native_observed_deposits_2d(vision: Array[Vector3]) -> Array[Dictionary]:
+	var deposits: Array[Dictionary] = []
+	for prop in get_tree().get_nodes_in_group("natural_resources_2d"):
+		if not is_instance_valid(prop) or not prop.is_harvest_source():
+			continue
+		var at: Vector2 = prop.world_position_2d()
+		if _native_recon_sees(at, vision):
+			deposits.append({"at": at, "resource": prop.resource_kind_2d(), "remaining": int(prop.resource_remaining)})
+	return deposits
+
+
+func _native_supply_pressure_2d(player: Object, home: Vector2, deposits: Array[Dictionary]) -> Array[StringName]:
+	var local := {&"wood": 0, &"stone": 0}
+	for deposit in deposits:
+		var at: Vector2 = deposit.at
+		var resource: StringName = StringName(deposit.resource)
+		if local.has(resource) and at.distance_to(home) < OUTPOST_MIN_DISTANCE:
+			local[resource] += maxi(0, int(deposit.remaining))
+	var shortages: Array[StringName] = []
+	for resource in [&"wood", &"stone"]:
+		var target: int = int(REALM_MATERIAL_TARGETS_2D[resource])
+		if int(player.get(String(resource))) < target and int(local[resource]) < target * 2:
+			shortages.append(resource)
+	return shortages
+
+
+func _native_outpost_supply_value_2d(site: Vector2, home: Vector2, deposits: Array[Dictionary], wanted: Array[StringName]) -> int:
+	var value: int = 0
+	for deposit in deposits:
+		var at: Vector2 = deposit.at
+		if StringName(deposit.resource) in wanted and at.distance_to(home) >= OUTPOST_MIN_DISTANCE and at.distance_to(site) <= REALM_OUTPOST_RESOURCE_RADIUS_2D:
+			value += maxi(0, int(deposit.remaining))
+	return value
+
+
+func _refresh_native_logistics_access_2d() -> void:
+	# Derived from current military protection; no saved flag can reopen
+	# an abandoned warehouse. Recompute once per strategic decision.
+	if not native_2d:
+		return
+	var player = GameState.get_player(team)
+	if player == null:
+		return
+	for building in player.buildings:
+		if _is_ai_building(building) and not building.dead and building.building_id == &"warehouse":
+			building.set_meta("ai_logistics_closed", not _native_economic_point_safe_2d(building.world_position_2d()))
+
+
+func _try_native_logistics_outpost_2d() -> bool:
+	if not native_2d or GameState.match_time < REALM_LOGISTICS_START_2D or not is_instance_valid(_keep) or _keep.dead or not GameState.match_active:
+		return false
+	var player = GameState.get_player(team)
+	if player == null or _native_base_threat() != null or _native_housing_needed_2d(player) or _native_realm_project_pending_2d(player):
+		return false
+	var reserved: Dictionary = _native_reserved_materials_2d(player)
+	var costs: Dictionary = FactionDB.building(&"warehouse").get("materials", {})
+	if player.wood < int(reserved.wood) + int(costs.get("wood", 0)) + REALM_HOUSE_WOOD_RESERVE_2D or player.stone < int(reserved.stone) + int(costs.get("stone", 0)) + 4:
+		return false
+	if not GameState.building_cost_block_reason_2d(team, &"warehouse").is_empty():
+		return false
+	var home: Vector2 = _keep.world_position_2d()
+	var deposits: Array[Dictionary] = _native_observed_deposits_2d(_native_recon_sources())
+	var materials: Array[StringName] = [&"wood", &"stone"]
+	var best_tower: Node
+	var best_value: int = REALM_OUTPOST_MIN_STOCK_2D - 1
+	for tower in _native_forward_towers():
+		if not _native_outpost_is_protected(tower):
+			continue
+		var site: Vector2 = tower.world_position_2d()
+		if _native_outpost_building_count(site, &"warehouse") > 0:
+			continue
+		var value: int = _native_outpost_supply_value_2d(site, home, deposits, materials)
+		if value > best_value:
+			best_value = value
+			best_tower = tower
+	if best_tower == null:
+		return false
+	var builder: Node = _native_realm_builder_2d(player)
+	if builder == null:
+		return false
+	var at: Variant = _native_outpost_development_site(best_tower, builder, &"warehouse")
+	if at == null:
+		return false
+	var result: Dictionary = CommandBus.submit_native_2d(&"build_structure", team, [builder], null, at, {"building_id": "warehouse"})
+	return int(result.get("applied", 0)) > 0
 
 
 func _native_outpost_building_count(site: Vector2, id: StringName, finished_only: bool = false) -> int:
@@ -1789,6 +1896,7 @@ func _manage_native_worker_evacuation() -> int:
 	var p = GameState.get_player(team)
 	if p == null:
 		return 0
+	_refresh_native_logistics_access_2d()
 	var sources: Array[Vector3] = _native_recon_sources()
 	var threats: Array[Vector2] = []
 	for foe in get_tree().get_nodes_in_group("team_%d" % GameState.enemy_team_of(team)):
@@ -1807,6 +1915,10 @@ func _manage_native_worker_evacuation() -> int:
 			var order: Dictionary = worker.pending_build_order_2d()
 			if not order.is_empty():
 				exposed_job = _native_worker_threat(order.position, threats)
+				if StringName(order.id) == &"warehouse" and not _native_economic_point_safe_2d(Vector2(order.position)):
+					exposed_job = true
+			elif is_instance_valid(worker._build_spawned) and worker._build_spawned.building_id == &"warehouse":
+				exposed_job = not _native_harvest_site_safe(worker._build_spawned) or _native_worker_threat(worker._build_spawned.world_position_2d(), threats)
 		elif worker.state == Unit.STATE_REPAIR and is_instance_valid(worker._repair_target):
 			exposed_job = _native_worker_threat(worker._repair_target.world_position_2d(), threats)
 		if _native_worker_evacuating(worker):

@@ -215,8 +215,10 @@ func build_world(map: Dictionary, snapshot: Dictionary = {}) -> void:
 	_build_overlay()
 	if enable_ai:
 		_build_ai()
-		if is_instance_valid(ai_controller) and not snapshot.is_empty():
-			NativeSave.restore_ai(ai_controller, snapshot)
+		if is_instance_valid(ai_controller):
+			if not snapshot.is_empty():
+				NativeSave.restore_ai(ai_controller, snapshot)
+			ai_controller._refresh_native_logistics_access_2d()
 	GameState.match_ended.connect(_on_native_match_ended)
 
 
