@@ -22,7 +22,7 @@ const REALM_INDUSTRY_START_2D := 180.0
 const REALM_INDUSTRY_IDS_2D := [&"sawmill", &"iron_mine", &"iron_smelter", &"forge"]
 const REALM_DEVELOPMENT_IDS_2D := [&"house", &"cattle_pen", &"butcher", &"wheat_field", &"windmill", &"bakery", &"warehouse", &"granary", &"sawmill", &"iron_mine", &"iron_smelter", &"forge", &"quarry"]
 const REALM_INDUSTRY_STOCK_2D := {&"sawmill": 12, &"iron_mine": 12, &"iron_smelter": 10, &"forge": 4}
-const REALM_HOUSE_WOOD_RESERVE_2D := 12
+const REALM_HOUSE_WOOD_RESERVE_2D := Player.AI_HOUSING_WOOD_RESERVE_2D
 const REALM_LOGISTICS_START_2D := 300.0
 const REALM_RESOURCE_EXPANSION_START_2D := 360.0
 const REALM_OUTPOST_MIN_STOCK_2D := 40
@@ -323,6 +323,9 @@ func _ready() -> void:
 		match_seed = int(MultiplayerState.match_seed)
 	if native_2d:
 		match_seed = native_match_seed
+		var player = GameState.get_player(team)
+		if player != null:
+			player.native_ai_economy_2d = true
 	_rng.seed = hash("%d:%d" % [match_seed, team])
 	if keep_path != NodePath(""):
 		var k := get_node_or_null(keep_path)
@@ -523,6 +526,9 @@ func _research_faction_techs() -> void:
 
 
 func _dispatch_repairs() -> void:
+	if native_2d:
+		_dispatch_native_repairs_2d()
+		return
 	var p = GameState.get_player(team)
 	if p == null:
 		return
@@ -562,6 +568,55 @@ func _dispatch_repairs() -> void:
 				CommandBus.submit_native_2d(&"repair", team, [unit_node], best)
 			else:
 				unit_node.start_repair(best)
+
+
+func _dispatch_native_repairs_2d() -> int:
+	var player = GameState.get_player(team)
+	if not native_2d or player == null or not GameState.match_active:
+		return 0
+	var workers: int = 0
+	var repairing: int = 0
+	var assigned_sites: Dictionary = {}
+	for worker in player.units:
+		if not _is_ai_unit(worker) or worker.dead or not worker.can_build():
+			continue
+		if worker.has_meta("temporary_summon") or worker.has_meta("mirage_decoy"):
+			continue
+		workers += 1
+		if worker.state == Unit.STATE_REPAIR and is_instance_valid(worker._repair_target) and not worker._repair_target.dead:
+			repairing += 1
+			assigned_sites[worker._repair_target.get_instance_id()] = true
+	# One repairer for a small economy; at most two for a larger one.
+	# Never abandon existing industry, transport or evacuation for repair.
+	var limit: int = 2 if workers >= 4 else 1
+	if repairing >= limit:
+		return 0
+	var builder: Node = _native_realm_builder_2d(player)
+	if builder == null:
+		return 0
+	var best: Node
+	var best_score: float = -INF
+	for site in player.buildings:
+		if not _is_ai_building(site) or site.dead or site.under_construction or site.hp >= site.max_hp or assigned_sites.has(site.get_instance_id()):
+			continue
+		if not _native_harvest_site_safe(site):
+			continue
+		var distance: float = builder.harvest_route_length_2d(site)
+		if not is_finite(distance):
+			continue
+		var missing: float = 1.0 - float(site.hp) / float(maxi(1, site.max_hp))
+		var score: float = missing * 80.0 - distance * 0.5
+		if site.is_keep():
+			score += 100.0
+		elif site.is_defense():
+			score += 20.0
+		if score > best_score:
+			best = site
+			best_score = score
+	if best == null:
+		return 0
+	var result: Dictionary = CommandBus.submit_native_2d(&"repair", team, [builder], best)
+	return int(result.get("applied", 0))
 
 
 func _dispatch_harvesters() -> void:
@@ -2368,18 +2423,7 @@ func _native_has_safe_quarry_deposit_2d() -> bool:
 
 
 func _native_reserved_materials_2d(player: Object) -> Dictionary:
-	var reserved := {"wood": 0, "stone": 0}
-	for pending_worker in player.units:
-		if not _is_ai_unit(pending_worker) or pending_worker.dead:
-			continue
-		var order: Dictionary = pending_worker.pending_build_order_2d()
-		if order.is_empty():
-			continue
-		var costs: Dictionary = FactionDB.building(StringName(order.id)).get("materials", {})
-		for key in ["wood", "stone"]:
-			reserved[key] = int(reserved[key]) + int(costs.get(key, 0))
-	return reserved
-
+	return player.pending_build_materials_2d()
 
 func _try_native_realm_development_2d(housing_only: bool) -> bool:
 	if not native_2d or not GameState.match_active or not is_instance_valid(_keep) or _keep.dead:

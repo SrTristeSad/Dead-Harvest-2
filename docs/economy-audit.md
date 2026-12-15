@@ -32,3 +32,7 @@ godot --headless --path . --scene res://scenes/tests/native_2d_economy_audit.tsc
 ## Interpretação
 
 Não confundir ausência de construção com falha de compilação. Investigar primeiro falta de materiais, mão de obra, vagas, requisitos, caminhos, ataques e tempo de partida. Comparar os dois lados antes de alterar parâmetros de facção. Não usar oito partidas de uma única semente como comprovação de equilíbrio competitivo.
+
+## Hardening — etapa 89
+
+A revisão do código encontrou duas lacunas independentes dos resultados do torneio: o orçamento de madeira era verificado apenas na decisão estratégica, e a rotina de reparos podia interromper quase toda a produção. A reserva agora é verificada a cada lote da serraria controlada por IA, inclusive com deltas que completariam vários lotes. Reparos nativos usam até um trabalhador em economias com menos de quatro trabalhadores e dois em economias maiores, sem duplicar a equipe no mesmo edifício ou interromper carga e oficinas. Os controladores de ambos os lados da auditoria recebem a mesma política. Os atributos das facções permanecem inalterados até haver resultados observados.

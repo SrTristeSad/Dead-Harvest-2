@@ -563,6 +563,34 @@ func _ready() -> void:
 	_expect(ai._equip_native_material_workers_2d() == 0 and p.tools == 1, "Equipped worker does not spend another tool")
 	p.planks = 12
 	_expect(not ai._native_workshop_wanted_2d(industry_mill,p,industry_reserved), "Sawmill stops at stock target")
+	# The actual sawmill debit, not merely the strategic dispatcher,
+	# must respect a reserve even when a large delta crosses several batches.
+	realm_worker.stop()
+	p.planks = 0
+	var batch_reserved: Dictionary = p.pending_build_materials_2d()
+	var batch_floor: int = int(batch_reserved.wood) + Player.AI_HOUSING_WOOD_RESERVE_2D
+	p.wood = batch_floor + 4
+	_expect(p.native_ai_economy_2d and realm_worker.start_harvest(industry_mill), "Native AI reserve policy applies to assigned sawmill")
+	realm_worker.global_position = industry_mill.global_position + Coords.to_pixels(Vector2(1,0))
+	industry_mill.agriculture_progress = 0.0
+	industry_mill.tick_realm_production_2d(100.0)
+	_expect(p.wood == batch_floor and p.planks == 3 and not industry_mill.agriculture_active, "Multiple production cycles cannot spend reserved construction timber")
+	# Repair prioritizes the keep, uses a spare worker and keeps industry
+	# and loaded collectors assigned. No more than one order for a site.
+	for actor in p.units:
+		if is_instance_valid(actor) and not actor.dead and actor.can_build() and actor != realm_worker:
+			actor.hold_position_2d()
+	var repair_spare = world.spawn_unit_2d(&"drudge", team, home + Vector2(3,0))
+	var repair_carrier = world.spawn_unit_2d(&"drudge", team, home + Vector2(4,0))
+	repair_carrier._harvest_cargo = 5
+	repair_carrier._harvest_resource = &"wood"
+	keep.hp = keep.max_hp - 100
+	_expect(ai._dispatch_native_repairs_2d() == 1 and repair_spare.state == Unit.STATE_REPAIR and repair_spare._repair_target == keep, "Spare worker repairs damaged keep")
+	_expect(realm_worker.state == Unit.STATE_HARVEST and realm_worker._harvest_target == industry_mill and repair_carrier.harvest_cargo() == 5 and repair_carrier.state == Unit.STATE_IDLE, "Repair dispatch preserves industry and cargo")
+	_expect(ai._dispatch_native_repairs_2d() == 0, "Repair assignment is not repeated")
+	keep.heal(100)
+	repair_spare.stop()
+	repair_carrier.stop()
 	# Scarcity assessment and territory scoring use observed finite reserves,
 	# not stock grants or hypothetical deposits hidden by fog.
 	var pressure_deposits: Array[Dictionary] = [

@@ -767,6 +767,10 @@ func realm_material_ready_2d() -> bool:
 		return false
 	if building_id == &"quarry":
 		return is_instance_valid(quarry_source_2d())
+	# Recheck at the actual production batch, not only when the AI
+	# chooses a job. A house order may appear between strategic decisions.
+	if building_id == &"sawmill" and not player.ai_can_process_wood_2d(int(recipe.amount)):
+		return false
 	if int(recipe.amount) > 0 and int(player.get(String(recipe.input))) < int(recipe.amount):
 		return false
 	var secondary: int = int(recipe.get("secondary_amount", 0))

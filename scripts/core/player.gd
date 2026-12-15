@@ -20,6 +20,10 @@ var tools: int = 0
 var food_cycle_elapsed_2d: float = 0.0
 var food_supplied_2d: bool = false
 var food_cycle_started_2d: bool = false
+# Derived when a native AI controller is attached, including audit matches.
+# Human-controlled players keep their unrestricted production rules.
+var native_ai_economy_2d: bool = false
+const AI_HOUSING_WOOD_RESERVE_2D := 12
 var buildings: Array = []   # Array of Building nodes
 var units: Array = []       # Array of Unit nodes
 var researched_techs: Dictionary = {}  # tech_id:StringName -> true
@@ -95,6 +99,27 @@ func tick_population_food_2d(delta: float) -> void:
 
 func food_work_multiplier_2d() -> float:
 	return FED_WORK_MULT_2D if food_supplied_2d else 1.0
+
+
+func pending_build_materials_2d() -> Dictionary:
+	var reserved := {"wood": 0, "stone": 0}
+	for worker in units:
+		if not is_instance_valid(worker) or worker.dead or not worker.has_method("pending_build_order_2d"):
+			continue
+		var order: Dictionary = worker.pending_build_order_2d()
+		if order.is_empty():
+			continue
+		var costs: Dictionary = FactionDB.building(StringName(order.id)).get("materials", {})
+		for key in ["wood", "stone"]:
+			reserved[key] = int(reserved[key]) + int(costs.get(key, 0))
+	return reserved
+
+
+func ai_can_process_wood_2d(amount: int) -> bool:
+	if not native_ai_economy_2d:
+		return true
+	var reserved: Dictionary = pending_build_materials_2d()
+	return wood >= int(reserved.wood) + AI_HOUSING_WOOD_RESERVE_2D + amount
 
 
 func food_capacity_2d() -> int:
