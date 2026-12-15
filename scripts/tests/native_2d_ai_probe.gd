@@ -112,6 +112,24 @@ func _ready() -> void:
 	_expect(worker.state != Unit.STATE_ATTACK_MOVE, "Worker excluded from wave")
 	var wave: Dictionary = CommandBus.last_command()
 	_expect(String(wave.get("kind", "")) == "attack_move" and wave.get("actor_refs", []).size() == fighters.size(), "Wave uses one collective formation command")
+	_expect(wave.get("data", {}).get("formation") == "compact", "Mirgath melee offensive uses compact doctrine")
+	var doctrines: Dictionary = {&"dardanor": &"line", &"mirgath": &"compact", &"verdant": &"line", &"ashen": &"compact", &"sahanar": &"line", &"granmar": &"line", &"pirust": &"compact", &"houndar": &"compact"}
+	for faction in doctrines:
+		_expect(AI.native_wave_formation_for(faction, 12, 2) == doctrines[faction], "Faction uses its baseline offensive formation: " + String(faction))
+		_expect(AI.native_wave_formation_for(faction, 3, 2) == &"compact", "Small detachments stay compact")
+	_expect(AI.native_wave_formation_for(&"mirgath", 8, 4) == &"line", "Ranged-heavy army adapts to a wider front")
+	_expect(AI.native_wave_formation_for(&"pirust", 8, 5) == &"line", "Ranged-heavy mechanical army adapts its deployment")
+	_expect(AI.native_wave_formation_for(&"houndar", 8, 6) == &"compact", "Pack faction preserves close formation")
+	var composition: Array[Node] = []
+	for i in range(4):
+		composition.append(world.spawn_unit_2d(&"bone_slinger", team, Vector2(-60 + i * 2, -60)))
+	_expect(ai._native_wave_formation(composition) == &"line", "Actual ranged roster selects wider formation")
+	composition[0].hp = 1
+	composition[0].apply_damage(1)
+	_expect(ai._native_wave_formation(composition) == &"compact", "Formation adapts to surviving detachment size")
+	for actor in composition:
+		if not actor.dead:
+			actor.apply_damage(actor.hp * 3)
 	var goals: Dictionary = {}
 	for fighter in fighters:
 		goals[fighter.move_target] = true
@@ -415,6 +433,7 @@ func _ready() -> void:
 	_expect(rally.is_finite(), "Scattered soldiers have a safe assembly point")
 	if rally.is_finite():
 		_expect(ai._native_begin_wave(assembly_force, destination) == 2, "Scattered wave receives assembly orders")
+		_expect(CommandBus.last_command().get("data", {}).get("formation") == "compact", "Safe assembly uses compact layout")
 		for unit in assembly_force:
 			_expect(unit.state == Unit.STATE_MOVE and unit.has_meta("ai_wave_rally"), "Army assembles before attacking")
 		var wave_snapshot: Dictionary = save.capture(world)
@@ -423,6 +442,7 @@ func _ready() -> void:
 			unit.position = Coords.to_pixels(unit.move_target)
 			unit.stop()
 		_expect(ai._manage_native_waves() >= 2, "Assembled group launches offensive")
+		_expect(CommandBus.last_command().get("data", {}).get("formation") == String(ai._native_wave_formation(assembly_force)), "Assembled wave deploys with surviving roster formation")
 		for unit in assembly_force:
 			_expect(unit.state == Unit.STATE_ATTACK_MOVE and not unit.has_meta("ai_wave_rally"), "Assembled soldiers advance together")
 		var battle_at: Vector2 = ai._native_wave_center(assembly_force)

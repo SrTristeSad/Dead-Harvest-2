@@ -255,8 +255,43 @@ const NATIVE_TACTICS := {
 }
 
 
+# Starting doctrines use the existing positional layouts, not combat buffs.
+# A ranged-heavy force may deploy wider; pack-based Houndar stay compact.
+const NATIVE_WAVE_FORMATIONS := {
+	&"dardanor": &"line", &"mirgath": &"compact",
+	&"verdant": &"line", &"ashen": &"compact",
+	&"sahanar": &"line", &"granmar": &"line",
+	&"pirust": &"compact", &"houndar": &"compact",
+}
+
+
 static func native_tactics_for(faction_id: StringName) -> Dictionary:
 	return NATIVE_TACTICS.get(FactionDB.normalize_faction_id(faction_id), NATIVE_TACTICS[&"dardanor"]).duplicate()
+
+
+static func native_wave_formation_for(faction_id: StringName, soldiers: int, ranged: int) -> StringName:
+	if soldiers < 4:
+		return &"compact"
+	var faction: StringName = FactionDB.normalize_faction_id(faction_id)
+	if faction == &"houndar":
+		return &"compact"
+	if ranged * 2 >= soldiers:
+		return &"line"
+	return NATIVE_WAVE_FORMATIONS.get(faction, &"compact")
+
+
+func _native_wave_formation(units: Array[Node]) -> StringName:
+	var player = GameState.get_player(team)
+	var faction: StringName = player.faction_id if player != null else &""
+	var soldiers: int = 0
+	var ranged: int = 0
+	for unit in units:
+		if not is_instance_valid(unit) or unit.dead or unit.can_build() or not unit.can_attack():
+			continue
+		soldiers += 1
+		if unit.get_archetype() == FactionDB.ARCH_RANGED or float(unit.data.get("attack_range", 0.0)) >= 4.0:
+			ranged += 1
+	return native_wave_formation_for(faction, soldiers, ranged)
 
 
 static func build_order_for_faction(faction_id: StringName) -> Array:
@@ -1464,7 +1499,10 @@ func _native_begin_wave(units: Array[Node], objective: Vector2) -> int:
 		for unit in units:
 			if unit.world_position_2d().distance_to(center) > WAVE_RALLY_RADIUS:
 				return 0 # No safe assembly point; wait rather than send isolated troops.
-	var result: Dictionary = CommandBus.submit_native_2d(&"move" if rally.is_finite() else &"attack_move", team, units, null, rally if rally.is_finite() else objective)
+	# Assemble compactly at a safe rally point, then deploy according to
+	# the surviving roster and faction when actually launching the attack.
+	var formation: StringName = &"compact" if rally.is_finite() else _native_wave_formation(units)
+	var result: Dictionary = CommandBus.submit_native_2d(&"move" if rally.is_finite() else &"attack_move", team, units, null, rally if rally.is_finite() else objective, {"formation": String(formation)})
 	var applied: int = int(result.get("applied", 0))
 	if applied > 0:
 		for unit in units:
@@ -1536,7 +1574,8 @@ func _manage_native_waves() -> int:
 			if GameState.match_time >= float(unit.get_meta("ai_wave_deadline", 0.0)):
 				expired = true
 		if ready and _native_wave_is_viable(units, objective):
-			var result: Dictionary = CommandBus.submit_native_2d(&"attack_move", team, units, null, objective)
+			var formation: StringName = _native_wave_formation(units)
+			var result: Dictionary = CommandBus.submit_native_2d(&"attack_move", team, units, null, objective, {"formation": String(formation)})
 			if int(result.get("applied", 0)) > 0:
 				for unit in units:
 					unit.remove_meta("ai_wave_rally")
