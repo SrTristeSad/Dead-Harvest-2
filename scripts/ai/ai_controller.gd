@@ -553,6 +553,8 @@ func _dispatch_harvesters() -> void:
 		if not is_instance_valid(b):
 			continue
 		if b.has_method("is_harvest_source") and b.is_harvest_source():
+			if native_2d and b.has_method("has_realm_recipe_2d") and b.has_realm_recipe_2d():
+				continue # Legacy AI still funds its army with gold.
 			sources.append(b)
 	if sources.is_empty():
 		return
@@ -2121,7 +2123,7 @@ func _enqueue_training(building: Node, id: StringName) -> bool:
 func _native_worker_target(player: Object) -> int:
 	var slots: int = 0
 	for building in player.buildings:
-		if is_instance_valid(building) and not building.dead and building.is_harvest_source():
+		if is_instance_valid(building) and not building.dead and building.is_harvest_source() and not building.has_realm_recipe_2d():
 			slots += building.harvest_worker_capacity()
 	# Original minimum two; one spare builder as economy grows.
 	return clampi(slots + 1, 2, 8)

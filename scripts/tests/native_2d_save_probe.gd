@@ -76,6 +76,11 @@ func _run() -> void:
 	var patrol_unit = world.spawn_unit_2d(&"brassguard", team, Vector2(-25, 15))
 	patrol_unit.patrol_to_2d(Vector2(-25, 20))
 	patrol_unit._patrol_next_leg()
+	player.flour = 13
+	player.iron_ore = 9
+	player.iron = 5
+	var mill = world.spawn_building_2d(&"windmill", team, Vector2(-20, 20), true)
+	mill.agriculture_progress = 7.0
 	var snapshot: Dictionary = Save.capture(world)
 	_expect(Save.validate(snapshot).ok, "Snapshot validates")
 	var legacy: Dictionary = snapshot.duplicate(true)
@@ -101,6 +106,12 @@ func _run() -> void:
 	add_child(restored)
 	var restored_player = GameState.get_player(team)
 	_expect(is_equal_approx(GameState.match_time, 153.25) and restored_player.gold == gold, "Clock and gold")
+	_expect(restored_player.flour == 13 and restored_player.iron_ore == 9 and restored_player.iron == 5, "Industrial resource stocks survive reload")
+	var restored_mill: bool = false
+	for building in restored_player.buildings:
+		if building.building_id == &"windmill":
+			restored_mill = is_equal_approx(building.agriculture_progress, 7.0)
+	_expect(restored_mill, "Industrial batch progress survives reload")
 	var loaded_worker: Node2D
 	var loaded_machine: Node2D
 	var loaded_korrin: Node2D

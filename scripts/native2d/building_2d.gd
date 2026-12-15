@@ -11,6 +11,12 @@ const RealmArt := preload("res://scripts/visual/realm_art_2d.gd")
 const FactionArt := preload("res://scripts/data/faction_catalog.gd")
 const FactionPalette := preload("res://scripts/visual/faction_palette_2d.gd")
 const NativeTech := preload("res://scripts/native2d/research_support.gd")
+# Fixed recipe keys refer only to the owner's resource stocks.
+const REALM_RECIPES := {
+	&"windmill": {"input": "grain", "amount": 3, "output": "flour", "yield": 2, "seconds": 12.0, "label": "3 grãos → 2 farinha"},
+	&"iron_mine": {"input": "", "amount": 0, "output": "iron_ore", "yield": 3, "seconds": 16.0, "label": "Extração: 3 minério"},
+	&"iron_smelter": {"input": "iron_ore", "amount": 3, "output": "iron", "yield": 2, "seconds": 15.0, "label": "3 minério → 2 ferro"},
+}
 const TIER_MAX := 3
 const TIER_DMG_MULT: Array = [1.0, 1.8, 3.0]
 const TIER_RANGE_MULT: Array = [1.0, 1.15, 1.30]
@@ -125,7 +131,7 @@ func _make_sprite() -> void:
 	if supplied != null:
 		_sprite = supplied
 		add_child(_sprite)
-		set_process(building_id == &"cattle_pen")
+		set_process(int(RealmArt.building_spec(building_id).get("frames", 1)) > 1)
 		refresh_agriculture_art_2d()
 		return
 	var role: StringName = Art.role_for(building_id, FactionDB.base_producer_for(building_id))
@@ -162,11 +168,16 @@ func refresh_agriculture_art_2d() -> void:
 
 
 func _process(delta: float) -> void:
-	if building_id != &"cattle_pen" or _in_fog or not is_instance_valid(_sprite):
+	if _in_fog or not is_instance_valid(_sprite) or not _sprite.has_meta("realm_art"):
 		return
-	if not under_construction and GameState.match_active:
-		_agriculture_art_clock = fposmod(_agriculture_art_clock+delta,10.0)
-	RealmArt.update_frame(_sprite,building_id,_agriculture_art_clock,not under_construction)
+	# Living cattle can move independently of the meat production cycle.
+	var active: bool = not dead and not under_construction and GameState.match_active and (building_id == &"cattle_pen" or agriculture_active)
+	if active:
+		var frames: int = int(RealmArt.building_spec(building_id).get("frames", 1))
+		_agriculture_art_clock = fposmod(_agriculture_art_clock + delta, float(frames) / RealmArt.FPS)
+	else:
+		_agriculture_art_clock = 0.0
+	RealmArt.update_frame(_sprite, building_id, _agriculture_art_clock, active)
 
 
 static func role_sign_2d(role: StringName) -> String:
@@ -176,6 +187,9 @@ static func role_sign_2d(role: StringName) -> String:
 		&"farm": return "Fazenda"
 		&"wheat_field": return "Trigo"
 		&"cattle_pen": return "Curral"
+		&"windmill": return "Moinho"
+		&"iron_mine": return "Mina de ferro"
+		&"iron_smelter": return "Fundição"
 		&"stable", &"wind_stables": return "Estábulo"
 		&"monastery": return "Mosteiro"
 		_: return ""
@@ -215,11 +229,23 @@ func _draw_fallback_structure(size: Vector2, profile: Dictionary) -> void:
 		for x in [-0.22,0.18]:
 			draw_rect(Rect2(x-0.09,-0.10,0.22,0.16),Color("#e0c9a7"))
 			draw_circle(Vector2(x+0.13,-0.04),0.07,Color("#76503c"))
-	elif role == &"mine":
+	elif role == &"windmill":
+		draw_rect(Rect2(-0.25,-0.36,0.50,0.75),wall)
+		draw_colored_polygon(PackedVector2Array([Vector2(-0.30,-0.30),Vector2(0,-0.53),Vector2(0.30,-0.30)]),roof)
+		for blade in range(4):
+			var direction: Vector2 = Vector2.from_angle(float(blade)*PI/2.0+0.45)
+			draw_line(Vector2(0,-0.13),Vector2(0,-0.13)+direction*0.43,trim,0.065)
+		draw_circle(Vector2(0,-0.13),0.05,outline)
+	elif role == &"iron_smelter":
+		draw_rect(Rect2(-0.42,-0.23,0.84,0.60),wall)
+		draw_rect(Rect2(0.10,-0.55,0.25,0.48),Color("#77706b"))
+		draw_rect(Rect2(-0.25,-0.10,0.36,0.37),outline)
+		draw_rect(Rect2(-0.20,0.01,0.26,0.21),Color("#ed802d") if agriculture_active else Color("#59453b"))
+	elif role in [&"mine", &"iron_mine"]:
 		draw_colored_polygon(PackedVector2Array([Vector2(-0.48,0.35), Vector2(-0.35,-0.28), Vector2(-0.10,-0.48), Vector2(0.35,-0.33), Vector2(0.47,0.34)]), Color("#777d80"))
 		draw_arc(Vector2(0,0.28), 0.20, PI, TAU, 12, outline, 0.10)
 		for i in range(3):
-			draw_colored_polygon(PackedVector2Array([Vector2(-0.38+i*0.12,0.28), Vector2(-0.32+i*0.12,0.03), Vector2(-0.25+i*0.12,0.24)]), Color("#e5b74c"))
+			draw_colored_polygon(PackedVector2Array([Vector2(-0.38+i*0.12,0.28), Vector2(-0.32+i*0.12,0.03), Vector2(-0.25+i*0.12,0.24)]), (Color("#e5b74c") if role == &"mine" else Color("#aab9c2")))
 	elif role in [&"keep", &"tower"]:
 		var width: float = 0.86 if role == &"keep" else 0.62
 		draw_rect(Rect2(-width*0.5,-0.43,width,0.86), wall)
@@ -456,7 +482,58 @@ func is_producer() -> bool:
 	return not data.is_empty() and data.kind == FactionDB.KIND_PRODUCER
 
 func is_harvest_source() -> bool:
-	return is_economy() and not under_construction and not dead and harvest_gold_per_second() > 0.0
+	return is_economy() and not under_construction and not dead and (harvest_gold_per_second() > 0.0 or has_realm_recipe_2d())
+
+
+func has_realm_recipe_2d() -> bool:
+	return REALM_RECIPES.has(building_id)
+
+
+func realm_recipe_2d() -> Dictionary:
+	return REALM_RECIPES.get(building_id, {}).duplicate()
+
+
+func realm_material_ready_2d() -> bool:
+	var recipe: Dictionary = realm_recipe_2d()
+	var player = GameState.get_player(team)
+	if recipe.is_empty() or player == null:
+		return false
+	return int(recipe.amount) == 0 or int(player.get(String(recipe.input))) >= int(recipe.amount)
+
+
+func realm_worker_present_2d() -> bool:
+	_prune_harvesters()
+	for worker in _assigned_harvesters:
+		if worker.has_method("working_at_realm_site_2d") and worker.working_at_realm_site_2d(self):
+			return true
+	return false
+
+
+func tick_realm_production_2d(delta: float) -> void:
+	if not has_realm_recipe_2d():
+		return
+	var was_active: bool = agriculture_active
+	agriculture_active = false
+	var player = GameState.get_player(team)
+	if delta > 0.0 and not dead and not under_construction and player != null and realm_worker_present_2d() and realm_material_ready_2d():
+		var recipe: Dictionary = REALM_RECIPES[building_id]
+		var cycle: float = float(recipe.seconds)
+		var remaining: float = delta
+		agriculture_active = true
+		while remaining > 0.0 and realm_material_ready_2d():
+			var step: float = minf(remaining, cycle - agriculture_progress)
+			agriculture_progress += step
+			remaining -= step
+			if agriculture_progress < cycle - 0.00001:
+				break
+			agriculture_progress = 0.0
+			if int(recipe.amount) > 0:
+				player.set(String(recipe.input), int(player.get(String(recipe.input))) - int(recipe.amount))
+			player.set(String(recipe.output), int(player.get(String(recipe.output))) + int(recipe["yield"]))
+		# Do not bank extra time once the last available input was consumed.
+		agriculture_active = realm_material_ready_2d()
+	if was_active != agriculture_active:
+		queue_redraw()
 
 func harvest_gold_per_second() -> float:
 	return float(data.get("gold_per_sec", 0.0))

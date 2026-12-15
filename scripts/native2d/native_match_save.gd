@@ -194,7 +194,7 @@ static func capture(world: Node) -> Dictionary:
 	var players: Array = []
 	for key in GameState.players:
 		var player = GameState.get_player(int(key))
-		players.append({"team": player.team, "kind": player.kind, "faction": player.faction_id, "gold": player.gold, "grain": player.grain, "meat": player.meat, "techs": player.researched_techs.duplicate(true), "respawns": player.pending_hero_respawns.duplicate(true)})
+		players.append({"team": player.team, "kind": player.kind, "faction": player.faction_id, "gold": player.gold, "grain": player.grain, "meat": player.meat, "flour": player.flour, "iron_ore": player.iron_ore, "iron": player.iron, "techs": player.researched_techs.duplicate(true), "respawns": player.pending_hero_respawns.duplicate(true)})
 	var groups: Dictionary = {}
 	for key in Selection.groups:
 		groups[key] = _ref_array(Selection.groups[key], refs)
@@ -296,6 +296,9 @@ static func validate(snapshot: Dictionary) -> Dictionary:
 		var team: int = int(row.get("team", 0))
 		if team <= 0 or teams.has(team) or not FactionDB.factions.has(StringName(row.get("faction", ""))) or int(row.get("gold", -1)) < 0:
 			return _failure("Facção ou recursos inválidos")
+		for key in ["grain", "meat", "flour", "iron_ore", "iron"]:
+			if int(row.get(key, 0)) < 0:
+				return _failure("Estoque de recurso inválido")
 		teams[team] = true
 	if not teams.has(int(snapshot.get("human_team", 0))) or not teams.has(int(snapshot.get("ai_team", 0))):
 		return _failure("Equipes ausentes")
@@ -369,6 +372,9 @@ static func restore_players(snapshot: Dictionary) -> void:
 		var player = GameState.get_player(team)
 		player.grain = maxi(0,int(row.get("grain",0)))
 		player.meat = maxi(0,int(row.get("meat",0)))
+		player.flour = maxi(0, int(row.get("flour", 0)))
+		player.iron_ore = maxi(0, int(row.get("iron_ore", 0)))
+		player.iron = maxi(0, int(row.get("iron", 0)))
 		player.researched_techs = row.techs.duplicate(true)
 		player.pending_hero_respawns.assign(row.respawns)
 		if team == GameState.human_team:
@@ -398,7 +404,8 @@ static func restore_actors(world: Node, snapshot: Dictionary) -> void:
 		actor.setup(StringName(row.id), int(row.team), not bool(row.fields.under_construction))
 		actor.position = Coords.to_pixels(row.at)
 		_apply_fields(actor, row.fields, BUILDING_FIELDS)
-		actor.agriculture_progress = clampf(float(row.get("agriculture_progress",0.0)),0.0,23.999 if actor.building_id == &"wheat_field" else 29.999)
+		var cycle: float = float(actor.realm_recipe_2d().get("seconds", 24.0 if actor.building_id == &"wheat_field" else 30.0))
+		actor.agriculture_progress = clampf(float(row.get("agriculture_progress", 0.0)), 0.0, cycle - 0.001)
 		actor.queue.assign(row.queue)
 		actor.queue_squad_tags.assign(row.tags)
 		world.actors.add_child(actor)

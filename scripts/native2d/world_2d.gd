@@ -646,6 +646,9 @@ func tick_agriculture_2d(delta: float) -> void:
 				else:
 					player.meat += 4
 			plot.refresh_agriculture_art_2d()
+		for building in player.buildings:
+			if is_instance_valid(building) and building.has_realm_recipe_2d():
+				building.tick_realm_production_2d(delta)
 
 
 func assign_idle_harvesters_2d(limit: int = 4) -> int:
@@ -671,6 +674,8 @@ func assign_idle_harvesters_2d(limit: int = 4) -> int:
 		var distance: float = INF
 		for source in sources:
 			if not source.can_accept_harvester(worker):
+				continue
+			if source.has_realm_recipe_2d() and not source.realm_material_ready_2d():
 				continue
 			var d: float = at.distance_squared_to(source.world_position_2d())
 			if d < distance:
@@ -814,7 +819,7 @@ func _build_overlay() -> void:
 	_status.text = "Ouro · Exército · Trabalhadores"
 	resource_panel.add_child(_status)
 	_notice_label = Label.new()
-	_notice_label.position = Vector2(20, 68)
+	_notice_label.position = Vector2(20, 92)
 	_notice_label.add_theme_font_size_override("font_size", 17)
 	_notice_label.add_theme_color_override("font_outline_color", Color.BLACK)
 	_notice_label.add_theme_constant_override("outline_size", 4)
@@ -1505,6 +1510,9 @@ func _add_build_action(id: StringName, spec: Dictionary) -> void:
 	button.add_theme_constant_override("icon_max_width", 44)
 	var fp: Vector2 = spec.footprint
 	button.tooltip_text = "%s\nVida: %d | Área: %.0f × %.0f\nCusto: %d ouro | Tempo: %.0fs" % [spec.get("display_name", id), int(spec.get("hp", 0)), fp.x, fp.y, int(spec.get("cost", 0)), float(spec.get("build_time", 0.0))]
+	if BuildingBody.REALM_RECIPES.has(id):
+		var recipe: Dictionary = BuildingBody.REALM_RECIPES[id]
+		button.tooltip_text += "\n%s / %.0fs · 1 trabalhador" % [recipe.label, float(recipe.seconds)]
 
 
 func build_preview_reason_2d(id: StringName, at: Vector2) -> String:
@@ -1640,7 +1648,7 @@ func _refresh_match_hud() -> void:
 				idle += 1
 		else:
 			army += 1
-	_status.text = "Ouro %d  |  Grãos %d  |  Carne %d  |  Exército %d  |  Trabalhadores %d (%d livres)  |  %02d:%02d  %s" % [p.gold, p.grain, p.meat, army, workers, idle, int(GameState.match_time) / 60, int(GameState.match_time) % 60, _match_result]
+	_status.text = "Ouro %d  |  Grãos %d  |  Carne %d  |  Farinha %d  |  Minério %d  |  Ferro %d\nExército %d  |  Trabalhadores %d (%d livres)  |  %02d:%02d  %s" % [p.gold, p.grain, p.meat, p.flour, p.iron_ore, p.iron, army, workers, idle, int(GameState.match_time) / 60, int(GameState.match_time) % 60, _match_result]
 	if temporary > 0:
 		_status.text += "   |   Invocações %d" % temporary
 	if is_instance_valid(_idle_button):
@@ -1672,6 +1680,10 @@ func _refresh_match_hud() -> void:
 			elif b.building_id in [&"wheat_field",&"cattle_pen"]:
 				var duration: float = 24.0 if b.building_id == &"wheat_field" else 30.0
 				_queue_details.text = "Produção: %d%% · %s" % [floori(b.agriculture_progress*100.0/duration),"Em atividade" if b.agriculture_active else "Precisa de fazenda próxima com trabalhador"]
+			elif b.has_realm_recipe_2d():
+				var recipe: Dictionary = b.realm_recipe_2d()
+				var status: String = "Em atividade" if b.agriculture_active else ("Aguardando trabalhador" if not b.realm_worker_present_2d() else "Falta matéria-prima")
+				_queue_details.text = "%s · %d%% · %s" % [recipe.label, floori(b.agriculture_progress * 100.0 / float(recipe.seconds)), status]
 			elif b.is_harvest_source():
 				_queue_details.text = "Coleta: %.1f ouro/s por trabalhador | Vagas %d/%d" % [b.harvest_gold_per_second(), b.active_harvester_count(), b.harvest_worker_capacity()]
 		var active_research: Array[String] = []

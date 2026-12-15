@@ -423,6 +423,35 @@ func _run() -> void:
 	farmer.stop()
 	world.tick_agriculture_2d(30.0)
 	_expect(player.grain == old_grain+6 and player.meat == old_meat+4, "Food production pauses when farm loses worker")
+	# Independent production requires a real worker at the building.
+	var mill = world.spawn_building_2d(&"windmill", team, Vector2(-10,28), true)
+	var ore_mine = world.spawn_building_2d(&"iron_mine", team, Vector2(-20,28), true)
+	var smelter = world.spawn_building_2d(&"iron_smelter", team, Vector2(-20,21), true)
+	player.grain = 3
+	player.flour = 0
+	player.iron_ore = 0
+	player.iron = 0
+	_expect(farmer.start_harvest(mill), "Mill accepts worker assignment")
+	mill.tick_realm_production_2d(12.0)
+	_expect(player.flour == 0 and mill.agriculture_progress == 0.0, "Mill does not work remotely")
+	farmer.global_position = Coords.to_pixels(mill.world_position_2d() + Vector2(1,0))
+	mill.tick_realm_production_2d(30.0)
+	_expect(player.grain == 0 and player.flour == 2 and mill.agriculture_progress == 0.0, "Mill consumes grain once and does not bank input-starved time")
+	farmer.stop()
+	_expect(farmer.start_harvest(ore_mine), "Iron mine accepts workers")
+	farmer.global_position = Coords.to_pixels(ore_mine.world_position_2d() + Vector2(1,0))
+	ore_mine.tick_realm_production_2d(16.0)
+	_expect(player.iron_ore == 3 and player.iron == 0, "Mine extracts ore, not finished iron")
+	farmer.stop()
+	_expect(farmer.start_harvest(smelter), "Smelter accepts workers")
+	farmer.global_position = Coords.to_pixels(smelter.world_position_2d() + Vector2(1,0))
+	smelter.tick_realm_production_2d(7.0)
+	farmer.stop()
+	smelter.tick_realm_production_2d(20.0)
+	_expect(is_equal_approx(smelter.agriculture_progress, 7.0) and player.iron == 0, "Unstaffed smelter pauses unfinished batch")
+	_expect(farmer.start_harvest(smelter), "Staffing resumes smelting")
+	smelter.tick_realm_production_2d(8.0)
+	_expect(player.iron_ore == 0 and player.iron == 2, "Smelter completes ore-to-iron conversion")
 	_expect(_count_3d(world) == 0, "UI and spatial index add no 3D nodes")
 	if failures == 0:
 		print("[PASS] native 2D minimap, HUD and spatial index probe")

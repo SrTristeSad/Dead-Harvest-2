@@ -860,7 +860,7 @@ func start_harvest(source: Node) -> bool:
 		return false
 	_harvest_target = source
 	_harvest_dropoff = dropoff
-	_harvest_returning = _harvest_cargo >= HARVEST_CARGO_CAPACITY
+	_harvest_returning = _harvest_cargo >= HARVEST_CARGO_CAPACITY or (source.has_method("has_realm_recipe_2d") and source.has_realm_recipe_2d() and _harvest_cargo > 0)
 	state = STATE_HARVEST
 	_plan_custom_path(dropoff.world_position_2d() if _harvest_returning else source.world_position_2d())
 	return true
@@ -913,6 +913,9 @@ func _harvest_tick(delta: float) -> void:
 		return
 	velocity = Vector2.ZERO
 	_face_2d(at)
+	if _harvest_target.has_method("has_realm_recipe_2d") and _harvest_target.has_realm_recipe_2d():
+		_play_animation(&"attack" if _harvest_target.agriculture_active else &"idle")
+		return
 	_play_animation(&"attack")
 	var source_rate: float = _harvest_target.harvest_gold_per_second()
 	if source_rate <= 0.0:
@@ -929,6 +932,10 @@ func _harvest_tick(delta: float) -> void:
 	if _harvest_cargo >= HARVEST_CARGO_CAPACITY:
 		_harvest_returning = true
 		_plan_custom_path(_harvest_dropoff.world_position_2d())
+
+
+func working_at_realm_site_2d(site: Node2D) -> bool:
+	return not dead and state == STATE_HARVEST and _harvest_target == site and not _harvest_returning and _harvest_cargo == 0 and not _is_hard_disabled() and _knockback_left <= 0.0 and world_position_2d().distance_to(site.world_position_2d()) <= HARVEST_RANGE + _building_edge_radius(site)
 
 
 func harvest_cargo() -> int:

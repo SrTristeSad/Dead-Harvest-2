@@ -76,6 +76,9 @@ func _seed_buildings() -> void:
 	_building("mine", "Mine", KIND_ECONOMY, 250, 8.0, 400, [], 10.0, Vector2(3, 3))
 	_building("wheat_field", "Campo de trigo", KIND_ECONOMY, 40, 4.0, 100, [], 0.0, Vector2(3, 3))
 	_building("cattle_pen", "Curral", KIND_ECONOMY, 85, 6.0, 180, [], 0.0, Vector2(3, 3))
+	_building("windmill", "Moinho", KIND_ECONOMY, 120, 8.0, 250, [], 0.0, Vector2(4, 4))
+	_building("iron_mine", "Mina de ferro", KIND_ECONOMY, 160, 8.0, 350, [], 0.0, Vector2(4, 4))
+	_building("iron_smelter", "Fundição de ferro", KIND_ECONOMY, 180, 10.0, 400, [], 0.0, Vector2(4, 4))
 	# Producers — each has a faction-specific unit set, looked up via _producer_units.
 	_building("barracks", "Barracks", KIND_PRODUCER, 200, 10.0, 500, [], 0.0, Vector2(4, 4))
 	_building("archery", "Archery", KIND_PRODUCER, 250, 11.0, 400, [], 0.0, Vector2(4, 4))
@@ -173,6 +176,9 @@ func placeable_building_ids() -> Array[StringName]:
 	if GameState.native_2d_match:
 		ids.append(&"wheat_field")
 		ids.append(&"cattle_pen")
+		ids.append(&"windmill")
+		ids.append(&"iron_mine")
+		ids.append(&"iron_smelter")
 	return ids
 
 
