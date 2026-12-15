@@ -2312,6 +2312,19 @@ func _native_base_threat() -> Node2D:
 	if p == null:
 		return null
 	var enemy: int = GameState.enemy_team_of(team)
+	# Snapshot the protected sites once. Previously every hostile
+	# soldier re-scanned the entire friendly army to find its workers.
+	var sites: Array[Vector3] = []
+	for building in p.buildings:
+		if _is_ai_building(building) and not building.dead:
+			var at: Vector2 = building.world_position_2d()
+			var footprint: Vector2 = building.get_footprint()
+			sites.append(Vector3(at.x, at.y, maxf(footprint.x, footprint.y) * 0.5))
+	for worker in p.units:
+		if _is_ai_unit(worker) and not worker.dead and worker.can_build():
+			var at: Vector2 = worker.world_position_2d()
+			# Negative extent represents the original +2 worker offset.
+			sites.append(Vector3(at.x, at.y, -2.0))
 	var threats: Array = get_tree().get_nodes_in_group("team_%d" % enemy)
 	var best: Node2D
 	var best_score: float = INF
@@ -2319,14 +2332,11 @@ func _native_base_threat() -> Node2D:
 		if not is_instance_valid(actor) or not actor is Node2D or actor.dead or not actor.can_attack():
 			continue
 		var at: Vector2 = actor.world_position_2d()
-		# Protect all developed sites and working builders, not only the keep.
 		var distance: float = INF
-		for building in p.buildings:
-			if _is_ai_building(building) and not building.dead:
-				distance = minf(distance, maxf(0.0, at.distance_to(building.world_position_2d()) - maxf(building.get_footprint().x, building.get_footprint().y) * 0.5))
-		for worker in p.units:
-			if _is_ai_unit(worker) and not worker.dead and worker.can_build():
-				distance = minf(distance, at.distance_to(worker.world_position_2d()) + 2.0)
+		for site in sites:
+			distance = minf(distance, maxf(0.0, at.distance_to(Vector2(site.x, site.y)) - site.z))
+			if distance == 0.0:
+				break
 		if distance <= 9.0 and distance < best_score:
 			best_score = distance
 			best = actor

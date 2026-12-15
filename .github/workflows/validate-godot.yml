@@ -157,6 +157,13 @@ jobs:
           timeout 180 /tmp/godot/godot --headless --path . --scene res://scenes/tests/native_2d_stress_probe.tscn -- --army=800 --extended --fog 2>&1 | tee /tmp/nativearmy-fog.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Failed to load script' /tmp/nativearmy-fog.log; then exit 1; fi
           grep -F "[PASS] native 2D fog scale probe: 800 units / 720 frames" /tmp/nativearmy-fog.log
+      - name: Run 800-unit battle with strategic AI and fog of war
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 180 /tmp/godot/godot --headless --path . --scene res://scenes/tests/native_2d_stress_probe.tscn -- --army=800 --extended --fog --ai 2>&1 | tee /tmp/nativearmy-ai.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Failed to load script' /tmp/nativearmy-ai.log; then exit 1; fi
+          grep -F "[PASS] native 2D AI fog scale probe: 800 units / 720 frames" /tmp/nativearmy-ai.log
       - name: Run native 2D extended AI-vs-AI economy and outcome probe
         shell: bash
         run: |

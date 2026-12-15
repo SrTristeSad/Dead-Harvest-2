@@ -16,7 +16,11 @@ func _run() -> void:
 	var army_size: int = DEFAULT_ARMY_SIZE
 	var frame_count: int = FRAMES
 	var fog_mode: bool = false
+	var ai_mode: bool = false
 	for arg in OS.get_cmdline_user_args():
+		if arg == "--ai":
+			ai_mode = true
+			continue
 		if arg == "--fog":
 			fog_mode = true
 			continue
@@ -33,15 +37,26 @@ func _run() -> void:
 		army_size = int(requested)
 	var pair_goal: int = army_size / 2
 	var scale_mode: bool = army_size != DEFAULT_ARMY_SIZE
-	if (frame_count != FRAMES or fog_mode) and not scale_mode:
+	if (frame_count != FRAMES or fog_mode or ai_mode) and not scale_mode:
 		push_error("Extended/fog probe requires --army=400 or --army=800")
+		get_tree().quit(1)
+		return
+	if ai_mode and (not fog_mode or frame_count == FRAMES):
+		push_error("AI scale probe requires --extended --fog")
 		get_tree().quit(1)
 		return
 	MapSession.clear()
 	var world = load("res://scenes/game_2d.tscn").instantiate()
-	world.enable_ai = false
+	world.enable_ai = ai_mode
 	world.enable_fog = fog_mode
 	add_child(world)
+	var ai_orders: Dictionary = {}
+	if ai_mode:
+		CommandBus.command_applied.connect(func(command: Dictionary, result: Dictionary) -> void:
+			if int(command.get("team", -1)) == GameState.ai_team and int(result.get("applied", 0)) > 0:
+				var kind: String = String(command.get("kind", ""))
+				ai_orders[kind] = int(ai_orders.get(kind, 0)) + 1
+		)
 	await get_tree().physics_frame
 	var human: int = GameState.human_team
 	var enemy: int = GameState.ai_team
@@ -92,6 +107,9 @@ func _run() -> void:
 		_expect(is_instance_valid(world.fog), "Fog is active in scale probe")
 		world.fog.update_visibility()
 		_check_fog_snapshot(world.fog)
+	if ai_mode:
+		_expect(is_instance_valid(world.ai_controller), "Normal enemy strategy controller is active")
+		_expect(world.ai_controller._native_base_threat() == _exhaustive_base_threat(enemy), "Optimized threat search matches original military defense rule")
 	var start_usec: int = Time.get_ticks_usec()
 	var peak_physics_ms: float = 0.0
 	var steady_samples: Array[float] = []
@@ -139,12 +157,19 @@ func _run() -> void:
 	if fog_mode:
 		world.fog.update_visibility()
 		_check_fog_snapshot(world.fog)
+	if ai_mode:
+		_expect(world.ai_controller._native_base_threat() == _exhaustive_base_threat(enemy), "Defense threat remains exact after mass combat")
+		_expect(not ai_orders.is_empty(), "Strategic AI issued successful commands during battle")
+		_expect(GameState.get_player(enemy).gold >= 0, "Strategic AI maintains nonnegative gold")
+		print("[STRESS AI] commands=%s gold=%d surviving_units=%d" % [str(ai_orders), GameState.get_player(enemy).gold, GameState.get_player(enemy).units.size()])
 	if scale_mode:
 		# Separate fresh-process workloads from the local regression
 		# fixtures below, which rely on the original sparse 200-unit map.
 		print("[STRESS SCALE] actors=%d pairs=%d frames=%d human_damaged_or_dead=%d enemy_damaged_or_dead=%d wall_ms_per_frame=%.3f peak_static_memory_mib=%.2f" % [units.size(), pairs, frame_count, damaged_by_side[0], damaged_by_side[1], elapsed_ms / float(frame_count), peak_memory / 1048576.0])
 		if failures == 0:
-			if fog_mode:
+			if ai_mode:
+				print("[PASS] native 2D AI fog scale probe: %d units / %d frames" % [army_size, frame_count])
+			elif fog_mode:
 				print("[PASS] native 2D fog scale probe: %d units / %d frames" % [army_size, frame_count])
 			elif frame_count > FRAMES:
 				print("[PASS] native 2D extended scale probe: %d units / %d frames" % [army_size, frame_count])
@@ -331,6 +356,28 @@ func _run() -> void:
 	if failures == 0:
 		print("[PASS] native 2D real army stress probe")
 	get_tree().quit(0 if failures == 0 else 1)
+
+
+func _exhaustive_base_threat(owner: int) -> Node2D:
+	var player = GameState.get_player(owner)
+	var best: Node2D
+	var best_score: float = INF
+	for actor in get_tree().get_nodes_in_group("team_%d" % GameState.enemy_team_of(owner)):
+		if not is_instance_valid(actor) or actor.dead or not actor.can_attack():
+			continue
+		var at: Vector2 = actor.world_position_2d()
+		var distance: float = INF
+		for building in player.buildings:
+			if is_instance_valid(building) and not building.dead:
+				var fp: Vector2 = building.get_footprint()
+				distance = minf(distance, maxf(0.0, at.distance_to(building.world_position_2d()) - maxf(fp.x, fp.y) * 0.5))
+		for worker in player.units:
+			if is_instance_valid(worker) and not worker.dead and worker.can_build():
+				distance = minf(distance, at.distance_to(worker.world_position_2d()) + 2.0)
+		if distance <= 9.0 and distance < best_score:
+			best_score = distance
+			best = actor
+	return best
 
 
 func _check_fog_snapshot(fog: Node) -> void:
