@@ -32,6 +32,60 @@ const WHEAT_FILE := "plantacoes/trigo_estagios.png"
 const WHEAT_CELL := Vector2i(64, 64)
 const WHEAT_ANCHOR := Vector2(32, 62)
 static var _textures: Dictionary = {}
+# Authored sheets are pose sets, not locomotion cycles. Only play the
+# work row when a worker is actually stationary at a valid work site.
+const WORKER_ROLES_2D := [&"lenhador", &"minerador", &"pedreiro", &"ferreiro", &"agricultor", &"carregador", &"construtor"]
+const WORKER_ANCHOR_2D := Vector2(96, 136)
+static var _worker_frames_2d: Dictionary = {}
+
+
+static func worker_frame_region_2d(role: StringName, pose: int) -> Rect2:
+	if role not in WORKER_ROLES_2D:
+		return Rect2()
+	var columns: int = 2 if role == &"construtor" else 4
+	var frame: int = clampi(pose, 0, 1 if role == &"construtor" else 7)
+	@warning_ignore("integer_division")
+	var row: int = frame / columns
+	return Rect2((frame % columns) * CELL.x, row * CELL.y, CELL.x, CELL.y)
+
+
+static func worker_frames_2d(role: StringName) -> SpriteFrames:
+	if role not in WORKER_ROLES_2D:
+		return null
+	if _worker_frames_2d.has(role):
+		return _worker_frames_2d[role] as SpriteFrames
+	var construction: bool = role == &"construtor"
+	var atlas: Texture2D = _load_texture("trabalhadores/%s.png" % role, CELL * (Vector2i(2, 1) if construction else Vector2i(4, 2)), EXPANSION)
+	if atlas == null:
+		_worker_frames_2d[role] = null
+		return null
+	var frames := SpriteFrames.new()
+	frames.add_animation(&"work")
+	frames.set_animation_loop(&"work", true)
+	frames.set_animation_speed(&"work", 4.0 if construction else 5.0)
+	for pose in range(0 if construction else 4, 2 if construction else 8):
+		var texture := AtlasTexture.new()
+		texture.atlas = atlas
+		texture.region = worker_frame_region_2d(role, pose)
+		texture.filter_clip = true
+		frames.add_frame(&"work", texture)
+	_worker_frames_2d[role] = frames
+	return frames
+
+
+static func worker_role_for_2d(site: StringName, resource: StringName = &"") -> StringName:
+	match resource:
+		&"wood": return &"lenhador"
+		&"stone", &"gold": return &"minerador"
+	match site:
+		&"farm", &"wheat_field", &"cattle_pen", &"windmill": return &"agricultor"
+		&"sawmill": return &"lenhador"
+		&"mine", &"iron_mine", &"quarry": return &"minerador"
+		&"forge", &"iron_smelter": return &"ferreiro"
+		&"stone_wall", &"stone_wall_vertical", &"realm_gate": return &"pedreiro"
+		&"bakery", &"butcher", &"warehouse", &"granary": return &"carregador"
+		_: return &""
+
 
 
 static func building_spec(id: StringName) -> Dictionary:

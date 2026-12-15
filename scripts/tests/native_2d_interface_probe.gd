@@ -652,6 +652,27 @@ func _run() -> void:
 	for variant_index in range(RealmArt.HOUSE_FILES.size()):
 		if ResourceLoader.exists(RealmArt.EXPANSION + RealmArt.HOUSE_FILES[variant_index]):
 			_expect(RealmArt.building_texture(&"house", variant_index) != null, "Installed housing_probe texture loads")
+	# Worker role art is optional; the simulation and original walk remain intact.
+	_expect(RealmArt.WORKER_ROLES_2D.size() == 7, "Seven specialized worker pose sets")
+	_expect(RealmArt.worker_role_for_2d(&"", &"wood") == &"lenhador" and RealmArt.worker_role_for_2d(&"", &"stone") == &"minerador", "Natural materials select their own workers")
+	_expect(RealmArt.worker_role_for_2d(&"forge") == &"ferreiro" and RealmArt.worker_role_for_2d(&"farm") == &"agricultor", "Workshop roles remain distinct")
+	_expect(RealmArt.worker_frame_region_2d(&"lenhador",7) == Rect2(576,192,192,192) and RealmArt.worker_frame_region_2d(&"construtor",1) == Rect2(192,0,192,192), "Pose atlas cells use authored dimensions")
+	lumber.stop()
+	_expect(lumber.start_harvest(forge), "Worker can resume forge job")
+	lumber.global_position = forge.global_position + Coords.to_pixels(Vector2(1,0))
+	_expect(lumber.worker_activity_2d() == &"ferreiro", "Assigned forge worker identifies role")
+	lumber._play_animation(&"attack")
+	var authored_frames: SpriteFrames = RealmArt.worker_frames_2d(&"ferreiro")
+	if authored_frames != null and is_instance_valid(lumber._sprite):
+		_expect(is_instance_valid(lumber._worker_pose_sprite) and lumber._worker_pose_sprite.visible and not lumber._sprite.visible, "Work pose replaces original only when working")
+		lumber._play_animation(&"walk")
+		_expect(not lumber._worker_pose_sprite.visible and lumber._sprite.visible, "Walking always restores locomotion sprite")
+	lumber.stop()
+	_expect(lumber.worker_activity_2d() == &"", "Stopping clears assigned activity")
+	for role in RealmArt.WORKER_ROLES_2D:
+		if ResourceLoader.exists(RealmArt.EXPANSION + "trabalhadores/%s.png" % role):
+			var pose_frames: SpriteFrames = RealmArt.worker_frames_2d(role)
+			_expect(pose_frames != null and pose_frames.get_frame_count(&"work") == (2 if role == &"construtor" else 4), "Installed work poses load without locomotion fabrication")
 	_expect(_count_3d(world) == 0, "UI and spatial index add no 3D nodes")
 	if failures == 0:
 		print("[PASS] native 2D minimap, HUD and spatial index probe")

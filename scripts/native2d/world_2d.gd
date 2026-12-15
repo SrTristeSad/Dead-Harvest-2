@@ -1797,6 +1797,16 @@ func _refresh_match_hud() -> void:
 				var unit = Selection.units[0]
 				var states: Array[String] = ["Ocioso", "Movendo", "Ataque-mover", "Atacando", "Morto", "Construindo", "Reparando", "Coletando"]
 				_details.text = "%s | HP %d/%d | %s | Carga %d" % [unit.data.get("display_name", unit.unit_id), unit.hp, unit.max_hp, ("Mantendo posição" if unit.holding_position else ("Patrulhando" if unit.patrol_active else states[clampi(unit.state, 0, 7)])), carried]
+				if unit.can_build() and Selection.units.size() == 1:
+					var role: StringName = unit.worker_activity_2d()
+					var labels := {&"lenhador": "Lenhador", &"minerador": "Minerador", &"pedreiro": "Pedreiro", &"ferreiro": "Ferreiro", &"agricultor": "Agricultor", &"carregador": "Carregador", &"construtor": "Construtor"}
+					if labels.has(role):
+						_details.text += " · " + String(labels[role])
+					if carried > 0:
+						var resource_names := {&"gold": "ouro", &"wood": "madeira", &"stone": "pedra"}
+						_details.text += " " + String(resource_names.get(unit.harvest_resource_2d(), ""))
+					if unit.tool_equipped_2d:
+						_details.text += " · Ferramenta equipada"
 		else:
 			_details.text = "Selecione uma unidade ou construção"
 	if _attack_move_mode:

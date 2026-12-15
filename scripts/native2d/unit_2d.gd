@@ -5,6 +5,7 @@ extends CharacterBody2D
 ## Remaining hero passives and unsupported powers are migrated separately.
 const Coords := preload("res://scripts/native2d/world_coords.gd")
 const UnitArt := preload("res://scripts/visual/tiny_swords_unit.gd")
+const RealmWorkerArt := preload("res://scripts/visual/realm_art_2d.gd")
 const FactionArt := preload("res://scripts/data/faction_catalog.gd")
 const FactionPalette := preload("res://scripts/visual/faction_palette_2d.gd")
 const MountedArt := preload("res://scripts/visual/original_mounted_pixel_art.gd")
@@ -70,6 +71,8 @@ var _path: Array[Vector2] = []
 var _waypoint: int = 0
 var _nav_revision: int = -1
 var _sprite: AnimatedSprite2D
+var _worker_pose_sprite: AnimatedSprite2D
+var _worker_pose_role: StringName = &""
 var _visual_world: Node
 var _dust_distance: float = 0.0
 var _animation_suspended: bool = false
@@ -273,6 +276,7 @@ func march_move_speed_2d() -> float:
 
 
 func _cancel_orders() -> void:
+	_set_worker_pose_2d(&"")
 	if not _march_group.is_empty():
 		_march_group["tick"] = -1
 		_march_group = {}
@@ -406,6 +410,8 @@ func _face_2d(at: Vector2) -> void:
 	_facing_2d = direction.normalized()
 	if is_instance_valid(_sprite) and absf(direction.x) > 0.01:
 		_sprite.flip_h = direction.x < 0.0
+	if is_instance_valid(_worker_pose_sprite) and absf(direction.x) > 0.01:
+		_worker_pose_sprite.flip_h = direction.x < 0.0
 
 
 static func directional_attack_2d(direction: Vector2) -> StringName:
@@ -447,6 +453,7 @@ func _physics_process(delta: float) -> void:
 	if unit_id == &"vrenn_jarl":
 		_tick_vrenn_ice_aura()
 	if _tick_knockback_2d(delta):
+		_set_worker_pose_2d(&"")
 		_refresh_visual_if_changed()
 		return
 	if _is_hard_disabled():
@@ -1090,12 +1097,83 @@ func _set_animation_suspended(value: bool) -> void:
 	_animation_suspended = value
 	if value:
 		_sprite.pause()
+		if is_instance_valid(_worker_pose_sprite):
+			_worker_pose_sprite.pause()
+	elif is_instance_valid(_worker_pose_sprite) and _worker_pose_sprite.visible:
+		_worker_pose_sprite.play(&"work")
 	elif _sprite.sprite_frames.has_animation(_requested_animation):
 		_sprite.play(_requested_animation)
 
 
+func worker_activity_2d() -> StringName:
+	if not can_build() or dead or has_meta("mirage_decoy") or has_meta("temporary_summon"):
+		return &""
+	if state == STATE_BUILD:
+		if is_instance_valid(_build_spawned) and not _build_spawned.dead and _build_spawned.under_construction:
+			return &"pedreiro" if _build_pending_id in [&"stone_wall", &"stone_wall_vertical", &"realm_gate"] else &"construtor"
+		return &""
+	if state == STATE_REPAIR and _is_live_actor(_repair_target):
+		return &"pedreiro"
+	if state == STATE_HARVEST:
+		if _harvest_returning and _harvest_cargo > 0:
+			return &"carregador"
+		if _harvest_source_valid_2d(_harvest_target):
+			if _harvest_target.has_method("resource_kind_2d"):
+				return RealmWorkerArt.worker_role_for_2d(&"", _harvest_target.resource_kind_2d())
+			return RealmWorkerArt.worker_role_for_2d(_harvest_target.building_id)
+	if state == STATE_IDLE and _harvest_cargo > 0:
+		return &"carregador"
+	return &""
+
+
+func _set_worker_pose_2d(role: StringName) -> bool:
+	if not is_instance_valid(_sprite):
+		return false
+	if role == &"":
+		_worker_pose_role = &""
+		if is_instance_valid(_worker_pose_sprite):
+			_worker_pose_sprite.hide()
+			_worker_pose_sprite.pause()
+		_sprite.show()
+		return false
+	if _worker_pose_role == role and is_instance_valid(_worker_pose_sprite) and _worker_pose_sprite.visible:
+		return true
+	var frames: SpriteFrames = RealmWorkerArt.worker_frames_2d(role)
+	if frames == null:
+		_set_worker_pose_2d(&"")
+		return false
+	if not is_instance_valid(_worker_pose_sprite):
+		_worker_pose_sprite = AnimatedSprite2D.new()
+		_worker_pose_sprite.name = "WorkerActivitySprite"
+		_worker_pose_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		_worker_pose_sprite.material = FactionPalette.material_for(get_faction_id(), team, true)
+		_worker_pose_sprite.offset = Vector2(0, 96.0 - RealmWorkerArt.WORKER_ANCHOR_2D.y)
+		_worker_pose_sprite.scale = _sprite.scale
+		add_child(_worker_pose_sprite)
+	_worker_pose_sprite.sprite_frames = frames
+	_worker_pose_sprite.flip_h = _sprite.flip_h
+	_worker_pose_role = role
+	_sprite.hide()
+	_sprite.pause()
+	_worker_pose_sprite.show()
+	if not _animation_suspended:
+		_worker_pose_sprite.play(&"work")
+	else:
+		_worker_pose_sprite.animation = &"work"
+		_worker_pose_sprite.frame = 0
+		_worker_pose_sprite.pause()
+	return true
+
+
 func _play_animation(animation: StringName) -> void:
 	if _sprite == null:
+		return
+	# Keep the original animated walk/run. A pose sheet must never be
+	# played as a locomotion cycle or replace a combat attack.
+	var role: StringName = worker_activity_2d() if animation == &"attack" or (animation == &"idle" and state == STATE_IDLE and _harvest_cargo > 0) else &""
+	if animation == &"idle" and (_is_hard_disabled() or _knockback_left > 0.0):
+		role = &""
+	if _set_worker_pose_2d(role):
 		return
 	var chosen: StringName = animation
 	if animation == &"attack":
@@ -1177,7 +1255,7 @@ func _visual_status_color() -> Color:
 func _refresh_visual_if_changed() -> bool:
 	# CanvasItem transforms and AnimatedSprite2D frames update separately;
 	# static local drawing commands need rebuilding only when data changes.
-	var current: Array = [hp, max_hp, selected, holding_position, level, _visual_status_color()]
+	var current: Array = [hp, max_hp, selected, holding_position, level, _visual_status_color(), _harvest_cargo, _harvest_resource, tool_equipped_2d]
 	if current == _last_draw_state:
 		return false
 	_last_draw_state = current
@@ -1198,6 +1276,13 @@ func _draw() -> void:
 		draw_circle(Vector2(-radius * 0.32, -radius * 1.15), radius * 0.6, Color("#668e44"))
 	elif _sprite == null:
 		_draw_fallback_unit(radius, visual_faction_colors_2d())
+	# Small material marker stays visible during the original walk cycle.
+	if can_build() and _harvest_cargo > 0 and _harvest_resource in [&"wood", &"stone"]:
+		var at := Vector2(radius + 7.0, -radius * 0.5)
+		var fill: Color = Color("#9c6c3d") if _harvest_resource == &"wood" else Color("#a6aaa9")
+		draw_rect(Rect2(at - Vector2(7, 6), Vector2(14, 12)), Color("#322e29"))
+		for i in range(2):
+			draw_rect(Rect2(at + Vector2(-5, -4 + i * 5), Vector2(10, 4)), fill)
 	# A separate ground ring always communicates allegiance, even when
 	# the faction palette is the same for both players.
 	if holding_position:

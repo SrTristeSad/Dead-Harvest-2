@@ -20,8 +20,8 @@ static func faction_color(id: StringName) -> Color:
 	return PALETTES.get(id, Color("#7794aa"))
 
 
-static func material_for(id: StringName, team: int) -> ShaderMaterial:
-	var key: String = "%s/%d" % [id, team]
+static func material_for(id: StringName, team: int, blue_source: bool = false) -> ShaderMaterial:
+	var key: String = "%s/%d/%s" % [id, team, blue_source]
 	if _materials.has(key):
 		return _materials[key] as ShaderMaterial
 	if _shader == null:
@@ -54,7 +54,7 @@ void fragment() {
 	var material := ShaderMaterial.new()
 	material.shader = _shader
 	material.set_shader_parameter("faction_tint", faction_color(id))
-	material.set_shader_parameter("red_source", team != 1)
+	material.set_shader_parameter("red_source", team != 1 and not blue_source)
 	_materials[key] = material
 	return material
 
