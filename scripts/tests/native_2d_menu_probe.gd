@@ -2,7 +2,8 @@ extends Node
 const Catalog := preload("res://scripts/data/map_catalog.gd")
 const Save := preload("res://scripts/native2d/native_match_save.gd")
 const UnitArt := preload("res://scripts/visual/tiny_swords_unit.gd")
-const BuildArt := preload("res://scripts/visual/tiny_swords_building.gd")
+const OriginalTroops := preload("res://scripts/visual/original_troops_art.gd")
+const RealmArt := preload("res://scripts/visual/realm_art_2d.gd")
 const Palette := preload("res://scripts/visual/faction_palette_2d.gd")
 const BuildingBody := preload("res://scripts/native2d/building_2d.gd")
 var failures: int = 0
@@ -12,49 +13,27 @@ func _ready() -> void:
 
 
 func _run() -> void:
-	# The playable alpha must include actual artwork, not merely adapters.
-	for team_id in [1, 2]:
-		for role in ["pawn", "warrior", "archer"]:
-			var frames: SpriteFrames = UnitArt.frames_for(role, team_id)
-			_expect(frames != null and frames.has_animation(&"idle") and frames.has_animation(&"walk") and frames.has_animation(&"attack"), "Bundled art animates %s team %d" % [role, team_id])
-			if frames != null:
+	# Source-only simulation tests can run before installation. An alpha
+	# export, however, is gated by the required author asset manifest.
+	var installed: bool = ResourceLoader.exists(RealmArt.ROOT + "construcoes/fazenda.png")
+	if installed:
+		for id in RealmArt.BUILDINGS:
+			var art: AtlasTexture = RealmArt.building_texture(id)
+			_expect(art != null and Rect2(Vector2.ZERO, art.atlas.get_size()).encloses(art.region), "Original structure texture loads: %s" % id)
+		for i in range(RealmArt.HOUSE_FILES.size()):
+			_expect(RealmArt.building_texture(&"house", i) != null, "Original house variant loads")
+		_expect(RealmArt.wheat_texture(3) != null, "Original wheat atlas loads")
+		for role in RealmArt.WORKER_ROLES_2D:
+			_expect(RealmArt.worker_frames_2d(role) != null, "Original worker activity frames load")
+		for role in ["spearman", "axe_warrior", "elite_templar", "mounted_lancer", "monk"]:
+			var path: String = OriginalTroops.ROOT + role + "/sprite_frames.tres"
+			var frames: SpriteFrames = load(path) as SpriteFrames if ResourceLoader.exists(path) else null
+			_expect(frames != null and frames.has_animation(&"idle") and frames.has_animation(&"walk") and frames.has_animation(&"attack"), "Original troop animation set loads: %s" % role)
+			if frames != null and frames.has_animation(&"idle"):
 				var atlas: AtlasTexture = frames.get_frame_texture(&"idle", 0) as AtlasTexture
-				_expect(atlas != null and atlas.atlas.resource_path.begins_with("res://assets/tiny_swords_cc0/"), "Real included sprite, not procedural substitute")
-		for role in [&"keep", &"farm", &"tower", &"mine"]:
-			var spec: Dictionary = BuildArt.asset_spec(role, team_id)
-			_expect(not spec.is_empty() and String(spec.get("path", "")).begins_with("res://assets/tiny_swords_cc0/"), "Bundled structure art: %s" % role)
-			if not spec.is_empty():
-				var art: Texture2D = BuildArt.texture_for_spec(spec)
-				_expect(art != null and Rect2(Vector2.ZERO, art.get_size()).encloses(spec.rect), "Building crop is within original texture")
-	# The fire-themed specialist sheets are independent of the knight atlas.
-	_expect(UnitArt.role_for(&"pyre_lobber", &"ranged") == "tnt", "Pyre lobber has throwing specialist art")
-	_expect(UnitArt.role_for(&"mira_lampbearer", &"hero") == "torch", "Lampbearer has torch specialist art")
-	for team_id in [1, 2]:
-		for role in ["torch", "tnt"]:
-			var frames: SpriteFrames = UnitArt.frames_for(role, team_id)
-			_expect(frames != null and frames.has_animation(&"idle") and frames.has_animation(&"walk") and frames.has_animation(&"attack"), "Specialist has three core animations")
-			if frames != null:
-				var atlas: AtlasTexture = frames.get_frame_texture(&"idle", 0) as AtlasTexture
-				_expect(atlas != null and atlas.atlas.resource_path.contains("/" + role + "_"), "Specialist uses distinct original sheet")
-				var portrait: Texture2D = UnitArt.portrait_for(frames)
-				_expect(portrait != null and portrait.get_width() < 192 and portrait.get_height() < 192, "Portrait cropped to visible artwork")
+				_expect(atlas != null and atlas.atlas.resource_path.begins_with(OriginalTroops.ROOT), "Troop uses supplied atlas")
 	_expect(UnitArt.silhouette_scale_2d(&"melee", 90, "warrior").x > UnitArt.silhouette_scale_2d(&"ranged", 40, "archer").x, "Heavy infantry has wider visual silhouette")
 	_expect(UnitArt.silhouette_scale_2d(&"cavalry", 100, "mounted") == Vector2.ONE, "Mounted proportions preserved")
-	# All six production roles must have their own composed image, not
-	# silently fall back to a single house. Repeated queries reuse textures.
-	for team_id in [1, 2]:
-		var silhouettes: Dictionary = {}
-		for role in [&"farm", &"barracks", &"archery", &"stable", &"wind_stables", &"monastery"]:
-			var spec: Dictionary = BuildArt.asset_spec(role, team_id)
-			var texture: Texture2D = BuildArt.texture_for_spec(spec)
-			_expect(spec.has("texture") and texture != null, "Distinct composed structure: %s team %d" % [role, team_id])
-			if texture != null:
-				_expect(Rect2(Vector2.ZERO, texture.get_size()).encloses(spec.rect), "Composed structure crop valid")
-				_expect(texture == BuildArt.texture_for_spec(BuildArt.asset_spec(role, team_id)), "Composed structure cached")
-				var signature: String = texture.get_image().get_data().hex_encode().sha256_text()
-				silhouettes[signature] = true
-		_expect(silhouettes.size() == 6, "Six distinct production sprites per team")
-	_expect(ResourceLoader.exists("res://assets/tiny_swords_cc0/terrain/ground.png") and ResourceLoader.exists("res://assets/tiny_swords_cc0/terrain/tree.png"), "Bundled tilemap and trees present")
 	var colors: Dictionary = {}
 	for faction_id in [&"dardanor", &"mirgath", &"verdant", &"ashen", &"sahanar", &"granmar", &"pirust", &"houndar"]:
 		var color: Color = Palette.faction_color(faction_id)
@@ -106,18 +85,18 @@ func _run() -> void:
 		_expect(world.ai_controller._difficulty_id() == &"hard", "Difficulty propagated")
 		_expect(world.fog != null and GameState.match_active and _count_3d(world) == 0, "Playable native scene")
 		var source: TileSetAtlasSource = world.terrain.tile_set.get_source(0) as TileSetAtlasSource
-		_expect(source != null and source.texture.resource_path.ends_with("tiny_swords_cc0/terrain/ground.png"), "Actual map uses bundled pixel-art tiles")
+		_expect(source != null and source.texture != null and not source.texture.resource_path.contains("tiny_swords"), "Terrain uses native procedural tiles")
 		for actor in player.units:
 			if actor.can_build():
-				_expect(is_instance_valid(actor._sprite), "Starting worker uses actual sprite")
-				if is_instance_valid(actor._sprite):
-					_expect(actor._sprite.material == Palette.material_for(actor.get_faction_id(), actor.team), "Worker uses faction palette")
-
+				if installed:
+					_expect(is_instance_valid(actor._sprite) and actor._sprite.get_meta("original_art", false), "Starting worker uses supplied original art")
+					if is_instance_valid(actor._sprite):
+						_expect(actor._sprite.material == Palette.material_for(actor.get_faction_id(), actor.team, true), "Original worker uses faction palette")
+				else:
+					_expect(not is_instance_valid(actor._sprite), "Missing original worker art does not substitute third-party sprite")
 		for building in player.buildings:
 			if building.is_keep():
-				_expect(is_instance_valid(building._sprite), "Starting castle uses actual sprite")
-				if is_instance_valid(building._sprite):
-					_expect(building._sprite.material == Palette.material_for(building.get_faction_id(), building.team), "Castle uses faction palette")
+				_expect(not is_instance_valid(building._sprite), "Castle retains native drawing until original castle art is delivered")
 
 
 		if i == maps.size() - 1:
