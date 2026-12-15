@@ -475,6 +475,41 @@ func _ready() -> void:
 	_expect(not vanguard.has_meta("ai_wave_objective") and not trailing.has_meta("ai_wave_objective"), "Completed offensive releases all members together")
 	vanguard.apply_damage(vanguard.hp * 3)
 	trailing.apply_damage(trailing.hp * 3)
+	# Recovery waves retain military support after arriving, but only
+	# for a bounded period or until the tower is rebuilt.
+	var occupation_at := evaluation_at + Vector2(0, 10)
+	var occupation_force: Array[Node] = []
+	for i in range(3):
+		var occupier = world.spawn_unit_2d(&"pit_reaver", team, occupation_at + Vector2(-5, float(i) * 2.0))
+		occupation_force.append(occupier)
+	ai._lost_outposts[occupation_at] = {"lost": GameState.match_time - 25.0, "retry": GameState.match_time - 1.0}
+	_expect(ai._native_begin_wave(occupation_force, occupation_at) == 3, "Recovery wave launches")
+	for unit in occupation_force:
+		unit.position = Coords.to_pixels(unit._attack_move_goal)
+		unit.stop()
+	ai._manage_native_waves()
+	for unit in occupation_force:
+		_expect(ai._native_wave_member(unit) and unit.has_meta("ai_wave_occupation_until"), "Recovered territory retains arriving military support")
+	var occupation_snapshot: Dictionary = save.capture(world)
+	_expect(save.validate(occupation_snapshot).ok, "Occupation deadline validates in snapshot")
+	var initial_deadline: float = float(occupation_force[0].get_meta("ai_wave_occupation_until", -1.0))
+	ai._manage_native_waves()
+	_expect(float(occupation_force[0].get_meta("ai_wave_occupation_until", -2.0)) == initial_deadline, "Occupation deadline cannot be extended indefinitely")
+	var competing: Array[Node] = [fighters[1], fighters[2], fighters[3]]
+	_expect(ai._native_recovery_objective(competing) != occupation_at, "Occupied territory does not attract duplicate recovery wave")
+	ai._lost_outposts.erase(occupation_at)
+	ai._manage_native_waves()
+	for unit in occupation_force:
+		_expect(not unit.has_meta("ai_wave_objective") and not unit.has_meta("ai_wave_occupation_until"), "Rebuilt post releases occupation force")
+	ai._lost_outposts[occupation_at] = {"lost": GameState.match_time - 25.0, "retry": GameState.match_time - 1.0}
+	for unit in occupation_force:
+		unit.set_meta("ai_wave_objective", occupation_at)
+		unit.set_meta("ai_wave_occupation_until", GameState.match_time - 1.0)
+	ai._manage_native_waves()
+	for unit in occupation_force:
+		_expect(not unit.has_meta("ai_wave_objective"), "Expired occupation releases force if rebuilding is impossible")
+		unit.apply_damage(unit.hp * 3)
+	ai._lost_outposts.erase(occupation_at)
 	# Stress the sight index with a larger synthetic army and check exact
 	# equivalence to the original exhaustive circle query.
 	var vision_sources: Array[Vector3] = []

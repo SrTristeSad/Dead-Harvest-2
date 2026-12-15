@@ -1440,6 +1440,7 @@ func _native_wave_is_viable(attackers: Array[Node], objective: Vector2) -> bool:
 const WAVE_RALLY_RADIUS: float = 12.0
 const WAVE_RALLY_TIMEOUT: float = 35.0
 const WAVE_RETREAT_RATIO: float = 0.60
+const WAVE_OCCUPATION_SECONDS: float = 30.0
 
 
 func _native_wave_member(unit: Node) -> bool:
@@ -1454,7 +1455,7 @@ func _native_wave_member(unit: Node) -> bool:
 
 
 func _native_clear_wave(unit: Node) -> void:
-	for key in ["ai_wave_objective", "ai_wave_rally", "ai_wave_deadline"]:
+	for key in ["ai_wave_objective", "ai_wave_rally", "ai_wave_deadline", "ai_wave_occupation_until"]:
 		if unit.has_meta(key):
 			unit.remove_meta(key)
 
@@ -1541,6 +1542,29 @@ func _native_withdraw_wave(units: Array[Node]) -> int:
 	return count
 
 
+func _native_hold_recovered_site(units: Array[Node], objective: Vector2) -> bool:
+	# Maintain military support for rebuilding a destroyed post, but
+	# never hold a force indefinitely when construction is impossible.
+	if not _lost_outposts.has(objective):
+		return false
+	var support: int = 0
+	for unit in units:
+		if not unit.dead and unit.can_attack() and not unit.can_build() and unit.world_position_2d().distance_to(objective) <= 16.0:
+			support += 1
+	if support < 3:
+		return false
+	var deadline: float = INF
+	for unit in units:
+		if unit.has_meta("ai_wave_occupation_until"):
+			deadline = minf(deadline, float(unit.get_meta("ai_wave_occupation_until")))
+	if not is_finite(deadline):
+		deadline = GameState.match_time + WAVE_OCCUPATION_SECONDS
+		for unit in units:
+			unit.set_meta("ai_wave_occupation_until", deadline)
+	# Preserve the original deadline even if idle troops briefly fight.
+	return GameState.match_time < deadline
+
+
 func _manage_native_waves() -> int:
 	if not native_2d or not is_instance_valid(_keep) or _keep.dead or not NavSystem.is_ready_for_queries():
 		return 0
@@ -1577,7 +1601,7 @@ func _manage_native_waves() -> int:
 				if unit.state != Unit.STATE_IDLE:
 					active = true
 					break
-			if not active:
+			if not active and not _native_hold_recovered_site(units, objective):
 				# Release the whole completed wave together. Early arrivals
 				# cannot be reassigned to a different wave or garrison.
 				for unit in units:
@@ -1617,7 +1641,15 @@ func _native_recovery_objective(attackers: Array[Node]) -> Vector2:
 	center /= float(attackers.size())
 	var best: Vector2 = Vector2.INF
 	var score: float = INF
+	var claimed: Dictionary = {}
+	var player = GameState.get_player(team)
+	if player != null:
+		for unit in player.units:
+			if _is_ai_unit(unit) and not unit.dead and _native_wave_member(unit) and not attackers.has(unit):
+				claimed[unit.get_meta("ai_wave_objective")] = true
 	for point in _lost_outposts:
+		if claimed.has(point):
+			continue
 		var entry: Dictionary = _lost_outposts[point]
 		if GameState.match_time < float(entry.retry) or GameState.match_time - float(entry.lost) > OUTPOST_RECOVERY_MEMORY:
 			continue
