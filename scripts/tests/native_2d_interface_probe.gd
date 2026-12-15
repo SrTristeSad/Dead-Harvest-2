@@ -1,6 +1,7 @@
 extends Node
 const Coords := preload("res://scripts/native2d/world_coords.gd")
 const UnitBody := preload("res://scripts/native2d/unit_2d.gd")
+const RealmArt := preload("res://scripts/visual/realm_art_2d.gd")
 var failures: int = 0
 
 func _ready() -> void:
@@ -16,6 +17,16 @@ func _run() -> void:
 	_expect(fitted == Vector2i(1152,648), "Default window fits a 1366-wide desktop")
 	var small: Vector2i = SettingsState.fit_window_size(Vector2i(1024,600),Vector2i(1152,648))
 	_expect(small.x <= 992 and small.y <= 552, "Window fits a small desktop without exceeding work area")
+	_expect(RealmArt.frame_region(&"cattle_pen", 79) == Rect2(1728, 1344, 192, 192), "Cattle pen atlas addresses last of 80 frames")
+	_expect(RealmArt.frame_region(&"windmill", 11) == Rect2(576, 384, 192, 192), "Windmill atlas addresses last of 12 frames")
+	_expect(RealmArt.frame_region(&"iron_smelter", 99) == Rect2(576, 192, 192, 192), "Industrial atlas clamps out-of-range frames")
+	_expect(RealmArt.building_spec(&"mine").is_empty(), "Gold mine is not replaced by iron mine artwork")
+	if ResourceLoader.exists(RealmArt.ROOT + "construcoes/fazenda.png"):
+		var authored_farm: Sprite2D = RealmArt.make_building(&"farm", Vector2(96, 96))
+		_expect(authored_farm != null, "Supplied farm atlas loads with installed art")
+		if authored_farm != null:
+			_expect(authored_farm.offset == -RealmArt.ANCHOR and not authored_farm.centered, "Farm uses original base anchor")
+			authored_farm.free()
 	var team: int = GameState.human_team
 	var enemy: int = GameState.ai_team
 	var player = GameState.get_player(team)
