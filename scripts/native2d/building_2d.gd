@@ -930,7 +930,7 @@ func _producer_tick(delta: float) -> void:
 	if current_train_left <= 0.0:
 		var owner = GameState.get_player(team)
 		# Existing paid queues are preserved if homes are lost during training.
-		if owner != null and owner.kind == GameState.HUMAN and owner.population_used_2d() >= owner.population_capacity_2d():
+		if owner != null and owner.population_used_2d() >= owner.population_capacity_2d():
 			return
 		var uid: StringName = queue.pop_front()
 		var squad_tag: StringName = queue_squad_tags.pop_front() if not queue_squad_tags.is_empty() else &""

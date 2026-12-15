@@ -417,6 +417,47 @@ func _ready() -> void:
 	ai._end_native_decision()
 	_expect(ai._decision_visibility.is_empty() and ai._decision_vision_index.is_empty(), "Decision cache released between strategic cycles")
 	_expect(not is_same(cached_sources, ai._native_recon_sources()), "Later queries collect new observations")
+	# The realm economy uses AI sight, finite material cargo and ordinary
+	# production rules. Test fixtures do not alter difficulty handicaps.
+	var realm_worker = world.spawn_unit_2d(&"drudge", team, keep.world_position_2d() + Vector2(5,0))
+	var realm_tree_at: Vector2 = realm_worker.world_position_2d() + Vector2(1,0)
+	world._spawn_prop({"id": "tree", "pos": [realm_tree_at.x,0,realm_tree_at.y], "scale": 1.0})
+	var realm_tree = world.actors.get_child(world.actors.get_child_count() - 1)
+	realm_tree.resource_remaining = 5
+	var realm_vision: Array[Vector3] = ai._native_recon_sources()
+	var realm_source: Node2D = ai._native_material_source_2d(realm_worker, &"wood", realm_vision)
+	_expect(realm_source != null and realm_source.resource_kind_2d() == &"wood", "AI finds finite material using its own vision")
+	var realm_empty_vision: Array[Vector3] = []
+	_expect(ai._native_material_source_2d(realm_worker, &"wood", realm_empty_vision) == null, "No material collection through unobserved fog")
+	if realm_source != null:
+		var realm_wood_before: int = p.wood
+		var realm_gold_before: int = p.gold
+		realm_worker.global_position = realm_source.global_position
+		var realm_order: Dictionary = CommandBus.submit_native_2d(&"harvest", team, [realm_worker], realm_source)
+		_expect(int(realm_order.get("applied",0)) == 1, "AI natural source accepts real harvest command")
+		realm_worker._harvest_tick(10.0)
+		var realm_cargo: int = realm_worker.harvest_cargo()
+		_expect(realm_cargo > 0 and p.wood == realm_wood_before, "Wood remains carried until delivery")
+		realm_worker.stop()
+		realm_worker.global_position = keep.global_position + Coords.to_pixels(Vector2(3,0))
+		_expect(realm_worker.start_cargo_delivery_2d(), "AI can resume pending cargo delivery")
+		realm_worker._harvest_tick(0.1)
+		_expect(p.wood == realm_wood_before + realm_cargo and p.gold == realm_gold_before, "AI deposits actual wood without free gold")
+	var realm_pop_before: int = p.population_capacity_2d()
+	var realm_home = world.spawn_building_2d(&"house", team, keep.world_position_2d()+Vector2(0,8), true)
+	_expect(p.population_capacity_2d() == realm_pop_before + 8, "AI homes increase capacity")
+	_expect(not p.has_population_space_2d(p.population_capacity_2d()+1), "AI respects population reservations")
+	realm_home.apply_damage(realm_home.hp)
+	_expect(p.population_capacity_2d() == realm_pop_before, "AI loses slots when house destroyed")
+	_expect(ai._native_realm_next_build_2d(p) == &"cattle_pen", "AI begins with meat production chain")
+	var realm_demand: int = p.food_demand_2d()
+	p.bread = realm_demand
+	p.prepared_meat = 0
+	p.food_cycle_elapsed_2d = 0.0
+	p.tick_population_food_2d(30.0)
+	_expect(p.bread == 0 and p.food_supplied_2d and is_equal_approx(p.food_work_multiplier_2d(), 1.10), "AI consumes real prepared food under the same rules")
+	p.tick_population_food_2d(30.0)
+	_expect(not p.food_supplied_2d, "AI cannot keep bonus without another ration")
 	_expect(_count_3d(world) == 0, "No 3D nodes created")
 	if failures == 0:
 		print("[PASS] native 2D strategic AI probe")

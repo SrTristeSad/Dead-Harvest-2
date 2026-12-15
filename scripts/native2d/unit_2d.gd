@@ -897,7 +897,7 @@ func _valid_harvest_dropoff_2d(site: Variant, resource: StringName) -> bool:
 
 
 func can_auto_harvest_2d() -> bool:
-	return not dead and team == GameState.human_team and can_build() and state == STATE_IDLE and not holding_position and not has_meta("temporary_summon") and not has_meta("mirage_decoy") and not _is_hard_disabled() and _knockback_left <= 0.0
+	return not dead and can_build() and state == STATE_IDLE and not holding_position and not has_meta("temporary_summon") and not has_meta("mirage_decoy") and not _is_hard_disabled() and _knockback_left <= 0.0
 
 
 func harvest_route_length_2d(site: Node2D, delivery: bool = false) -> float:

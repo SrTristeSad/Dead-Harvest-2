@@ -63,8 +63,8 @@ func population_capacity_2d() -> int:
 
 
 func has_population_space_2d(amount: int) -> bool:
-	# The legacy AI does not yet build houses; preserve its original strategy.
-	return kind != GameState.HUMAN or (amount >= 0 and population_used_2d() + population_reserved_2d() + amount <= population_capacity_2d())
+	# Both native factions obey the same housing and queue rules.
+	return amount >= 0 and population_used_2d() + population_reserved_2d() + amount <= population_capacity_2d()
 
 
 func food_demand_2d() -> int:
@@ -72,7 +72,7 @@ func food_demand_2d() -> int:
 
 
 func tick_population_food_2d(delta: float) -> void:
-	if kind != GameState.HUMAN or delta <= 0.0 or not is_finite(delta):
+	if delta <= 0.0 or not is_finite(delta):
 		return
 	if population_used_2d() == 0:
 		food_cycle_elapsed_2d = 0.0
@@ -94,7 +94,7 @@ func tick_population_food_2d(delta: float) -> void:
 
 
 func food_work_multiplier_2d() -> float:
-	return FED_WORK_MULT_2D if kind == GameState.HUMAN and food_supplied_2d else 1.0
+	return FED_WORK_MULT_2D if food_supplied_2d else 1.0
 
 
 func food_capacity_2d() -> int:
