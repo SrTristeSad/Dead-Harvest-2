@@ -339,6 +339,31 @@ func _run() -> void:
 	_expect(not world.nearby_buildings_2d(edge_query, 1.1, enemy).has(tower), "Destroyed structure excluded immediately")
 	var replacement = world.spawn_building_2d(&"tower", enemy, structure_at, true)
 	_expect(world.nearby_buildings_2d(edge_query, 1.1, enemy).has(replacement), "New structure invalidates building index")
+	# Tower art is driven by an actual shot, not an idle looping atlas.
+	var tower_test_target = world.spawn_unit_2d(&"footguard", team, structure_at + Vector2(2, 0))
+	world.invalidate_unit_spatial_index()
+	_expect(is_zero_approx(replacement._tower_fire_art_left), "Idle tower has no firing animation")
+	var actual_target: Node2D = replacement._tower_target_2d(world)
+	_expect(is_instance_valid(actual_target), "Tower sees a target for firing art probe")
+	if is_instance_valid(actual_target):
+		var target_hp: int = actual_target.hp
+		replacement._tower_tick(0.0)
+		_expect(actual_target.hp < target_hp and replacement._tower_fire_art_left > 0.0, "Actual tower damage starts one authored firing cycle")
+		var was_in_fog: bool = replacement._in_fog
+		replacement._in_fog = false
+		replacement._process(0.3)
+		if is_instance_valid(replacement._sprite):
+			_expect(replacement._sprite.texture.region == RealmArt.frame_region(&"tower", 2), "Installed tower atlas advances to authored attack frame")
+		replacement._in_fog = true
+		replacement._process(replacement._tower_art_duration_2d())
+		_expect(is_zero_approx(replacement._tower_fire_art_left), "Hidden tower firing presentation expires")
+		replacement._in_fog = false
+		replacement._process(0.0)
+		if is_instance_valid(replacement._sprite):
+			_expect(replacement._sprite.texture.region == RealmArt.frame_region(&"tower", 0), "Revealed idle tower returns to first frame")
+		replacement._in_fog = was_in_fog
+	if is_instance_valid(tower_test_target) and not tower_test_target.dead:
+		tower_test_target.apply_damage(tower_test_target.hp * 3)
 	print("[BUILDING BROADPHASE] local candidates=", building_candidates)
 	# Visual profiles must preserve original faction identities independently
 	# of the optional Tiny Swords pack and team ownership colors.
@@ -521,6 +546,41 @@ func _run() -> void:
 		_expect(fallen.get_child_count() == 1 and fallen.get_child(0).texture == visible_frame, "Corpse preserves last animation frame")
 		_expect(fallen.available(), "Cosmetic fall does not delay corpse availability")
 		fallen.free()
+	# Exercise the authored-death path without requiring binary assets
+	# in a source-only test checkout, then check the real sheet if present.
+	var death_frames := SpriteFrames.new()
+	death_frames.add_animation(&"death")
+	death_frames.set_animation_loop(&"death", false)
+	death_frames.set_animation_speed(&"death", 10.0)
+	for index in range(3):
+		var image := Image.create_empty(8, 8, false, Image.FORMAT_RGBA8)
+		image.fill(Color(float(index) * 0.4, 0.5, 0.5))
+		death_frames.add_frame(&"death", ImageTexture.create_from_image(image))
+	var death_source := AnimatedSprite2D.new()
+	death_source.sprite_frames = death_frames
+	death_source.set_meta("original_art", true)
+	death_source.flip_h = true
+	death_source.offset = Vector2(0, -40)
+	var authored_corpse = preload("res://scripts/native2d/corpse_2d.gd").new()
+	authored_corpse.setup(rider, death_source)
+	_expect(authored_corpse.available() and is_instance_valid(authored_corpse._authored_death), "Authored death is a cosmetic corpse, immediately available")
+	if is_instance_valid(authored_corpse._authored_death):
+		var pose: AnimatedSprite2D = authored_corpse._authored_death
+		_expect(pose.sprite_frames == death_frames and pose.animation == &"death" and pose.flip_h and pose.offset == death_source.offset, "Death uses supplied frames and preserves visual alignment")
+		if DisplayServer.get_name().to_lower() == "headless":
+			_expect(pose.frame == 2, "Headless corpse keeps final authored frame")
+	_expect(authored_corpse.consume() and not authored_corpse.available(), "Authored death never delays corpse consumption")
+	death_source.free()
+	authored_corpse.free()
+	var axe = world.spawn_unit_2d(&"pit_reaver", team, Vector2(42, 47))
+	if ResourceLoader.exists("res://assets/banners_tropas/axe_warrior/sprite_frames.tres"):
+		_expect(is_instance_valid(axe._sprite) and axe._sprite.get_meta("original_art", false), "Axe warrior uses the supplied troop atlas")
+		if is_instance_valid(axe._sprite):
+			var axe_corpse = preload("res://scripts/native2d/corpse_2d.gd").new()
+			axe_corpse.setup(axe, axe._sprite)
+			_expect(is_instance_valid(axe_corpse._authored_death) and axe_corpse._authored_death.sprite_frames.get_frame_count(&"death") == 8, "Actual eight-frame axe death is used")
+			axe_corpse.free()
+	axe.apply_damage(axe.hp * 3)
 	# Context tabs must hide unrelated actions without deleting them.
 	Selection.select_units([worker])
 	world._refresh_commands()

@@ -39,6 +39,27 @@ jobs:
             fi
           done < docs/ORIGINAL_ART_REQUIRED.txt
           test "$missing" = 0
+          # Validate every texture referenced by the original troop
+          # SpriteFrames, including optional-looking special animations.
+          python3 - <<'PY'
+          import pathlib, re, sys
+          root = pathlib.Path("assets/banners_tropas")
+          errors = []
+          for role in ("spearman", "axe_warrior", "elite_templar", "mounted_lancer", "monk"):
+              resource = root / role / "sprite_frames.tres"
+              paths = re.findall(r'path="res://([^"]+)"', resource.read_text(encoding="utf-8"))
+              if not paths:
+                  errors.append(str(resource) + ": no texture references")
+              for path in paths:
+                  source = pathlib.Path(path)
+                  if not path.startswith("assets/banners_tropas/" + role + "/"):
+                      errors.append(str(resource) + ": foreign art " + path)
+                  elif not source.is_file() or source.stat().st_size == 0:
+                      errors.append(str(resource) + ": missing " + path)
+          if errors:
+              print("\n".join(errors))
+              sys.exit(1)
+          PY
       - name: Install Godot and export templates
         shell: bash
         run: |

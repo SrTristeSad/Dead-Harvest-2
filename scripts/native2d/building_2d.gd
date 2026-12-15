@@ -48,6 +48,8 @@ var agriculture_progress: float = 0.0
 var agriculture_active: bool = false
 var _agriculture_art_clock: float = 0.0
 var _storage_art_left: float = 0.0
+# Presentation timer only; the authoritative attack cooldown is unchanged.
+var _tower_fire_art_left: float = 0.0
 var _owner: String
 var gate_progress: float = 0.0
 var gate_target_open: bool = false
@@ -277,8 +279,20 @@ func refresh_agriculture_art_2d() -> void:
 	queue_redraw()
 
 
+func _tower_art_duration_2d() -> float:
+	return float(RealmArt.building_spec(&"tower").get("frames", 1)) / RealmArt.FPS
+
+
 func _process(delta: float) -> void:
+	# Expire the visual shot even while obscured by fog. A revealed tower
+	# must not replay a stale attack animation.
+	_tower_fire_art_left = maxf(0.0, _tower_fire_art_left - delta)
 	if _in_fog or not is_instance_valid(_sprite) or not _sprite.has_meta("realm_art"):
+		return
+	if building_id == &"tower":
+		var firing: bool = not dead and not under_construction and GameState.match_active and _tower_fire_art_left > 0.0
+		var elapsed: float = maxf(0.0, _tower_art_duration_2d() - _tower_fire_art_left) if firing else 0.0
+		RealmArt.update_frame(_sprite, building_id, elapsed, firing)
 		return
 	# Living cattle can move independently of the meat production cycle.
 	_storage_art_left = maxf(0.0, _storage_art_left - delta)
@@ -688,6 +702,10 @@ func _tower_tick(delta: float) -> void:
 			world.spawn_combat_fx_2d(self, nearest, true, Color("#f2c67e"))
 		nearest.apply_damage(get_effective_damage(), self)
 		_tower_cd_left = float(data.attack_cooldown)
+		if building_id == &"tower":
+			_tower_fire_art_left = _tower_art_duration_2d()
+			if is_instance_valid(_sprite) and _sprite.has_meta("realm_art"):
+				RealmArt.update_frame(_sprite, building_id, 0.0, true)
 
 
 func can_demolish_2d() -> bool:

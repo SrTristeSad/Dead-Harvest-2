@@ -62,3 +62,7 @@ assets/expansao_reino/sprites/trabalhadores/ferreiro.png
 assets/expansao_reino/sprites/trabalhadores/lenhador.png
 assets/expansao_reino/sprites/trabalhadores/minerador.png
 assets/expansao_reino/sprites/trabalhadores/pedreiro.png
+assets/banners_tropas/axe_warrior/death.png
+assets/banners_tropas/elite_templar/block.png
+assets/banners_tropas/monk/hurt.png
+assets/banners_tropas/mounted_lancer/run.png

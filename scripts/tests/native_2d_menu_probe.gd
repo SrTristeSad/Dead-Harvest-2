@@ -32,6 +32,16 @@ func _run() -> void:
 			if frames != null and frames.has_animation(&"idle"):
 				var atlas: AtlasTexture = frames.get_frame_texture(&"idle", 0) as AtlasTexture
 				_expect(atlas != null and atlas.atlas.resource_path.begins_with(OriginalTroops.ROOT), "Troop uses supplied atlas")
+			if frames != null:
+				match role:
+					"axe_warrior":
+						_expect(frames.has_animation(&"death") and frames.get_frame_count(&"death") == 8 and not frames.get_animation_loop(&"death"), "Original death sequence is complete")
+					"elite_templar":
+						_expect(frames.has_animation(&"block") and frames.get_frame_count(&"block") == 6, "Original templar block sequence is complete")
+					"monk":
+						_expect(frames.has_animation(&"heal") and frames.has_animation(&"hurt"), "Original monk heal and hurt sequences are complete")
+					"mounted_lancer":
+						_expect(frames.has_animation(&"run") and frames.get_frame_count(&"run") == 6, "Original cavalry run sequence is complete")
 	_expect(UnitArt.silhouette_scale_2d(&"melee", 90, "warrior").x > UnitArt.silhouette_scale_2d(&"ranged", 40, "archer").x, "Heavy infantry has wider visual silhouette")
 	_expect(UnitArt.silhouette_scale_2d(&"cavalry", 100, "mounted") == Vector2.ONE, "Mounted proportions preserved")
 	var colors: Dictionary = {}

@@ -5,6 +5,7 @@ const LIFETIME := 45.0
 var time_left: float = LIFETIME
 var consumed: bool = false
 var _has_art: bool = false
+var _authored_death: AnimatedSprite2D
 var _mounted: bool = false
 var _hero: bool = false
 var _fall_direction: float = 1.0
@@ -21,8 +22,12 @@ func setup(dead_unit: Node2D, source: AnimatedSprite2D) -> void:
 		_mounted = _mounted or String(source.get_meta("role", "")) in ["mounted", "mounted_archer"]
 		_fall_direction = 1.0 if source.flip_h else -1.0
 	_tint = Color("#55729a") if dead_unit.team == GameState.human_team else Color("#966361")
-	# Freeze the actual visible animation frame and animate a short fall.
-	# This does not extend the actor lifetime or change corpse consumption.
+	# Use the author's actual death sequence when the source has one.
+	# The corpse remains immediately consumable; art has no simulation role.
+	if _setup_authored_death(source):
+		return
+	# Other roles retain the visible-frame fall until their own death
+	# spritesheets are supplied. No substitute unit animation.
 	if is_instance_valid(source) and source.sprite_frames != null:
 		var frames: SpriteFrames = source.sprite_frames
 		var anim: StringName = source.animation
@@ -56,6 +61,41 @@ func setup(dead_unit: Node2D, source: AnimatedSprite2D) -> void:
 					_finish_fall.call_deferred(fallen, angle, landing)
 
 
+func _setup_authored_death(source: AnimatedSprite2D) -> bool:
+	if not is_instance_valid(source) or not source.get_meta("original_art", false):
+		return false
+	var frames: SpriteFrames = source.sprite_frames
+	if frames == null or not frames.has_animation(&"death") or frames.get_frame_count(&"death") == 0 or frames.get_animation_loop(&"death"):
+		return false
+	var fallen := AnimatedSprite2D.new()
+	fallen.name = "AuthoredDeath"
+	fallen.sprite_frames = frames
+	fallen.material = source.material
+	fallen.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	fallen.scale = source.scale
+	fallen.offset = source.offset
+	fallen.position = source.position
+	fallen.centered = source.centered
+	fallen.flip_h = source.flip_h
+	fallen.flip_v = source.flip_v
+	fallen.animation = &"death"
+	add_child(fallen)
+	_authored_death = fallen
+	_has_art = true
+	if DisplayServer.get_name().to_lower() == "headless":
+		# Headless tests and servers use the exact last supplied pose.
+		fallen.frame = frames.get_frame_count(&"death") - 1
+		fallen.modulate = Color(0.72, 0.72, 0.72, 0.85)
+	else:
+		fallen.animation_finished.connect(_settle_authored_death)
+	return true
+
+
+func _settle_authored_death() -> void:
+	if is_instance_valid(_authored_death) and not consumed:
+		_authored_death.modulate = Color(0.72, 0.72, 0.72, 0.85)
+
+
 func _finish_fall(fallen: Sprite2D, angle: float, landing: Vector2) -> void:
 	if not is_instance_valid(fallen) or consumed or not is_inside_tree():
 		return
@@ -74,6 +114,8 @@ func _finish_fall(fallen: Sprite2D, angle: float, landing: Vector2) -> void:
 func _ready() -> void:
 	z_index = -1
 	add_to_group("corpses")
+	if is_instance_valid(_authored_death) and DisplayServer.get_name().to_lower() != "headless":
+		_authored_death.play(&"death")
 
 func world_position_2d() -> Vector2:
 	return Coords.to_world(global_position)
