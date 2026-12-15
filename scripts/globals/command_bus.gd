@@ -213,9 +213,9 @@ func apply_command(command: Dictionary) -> Dictionary:
 
 	match kind:
 		KIND_MOVE:
-			result["applied"] = _apply_move(actors, world_pos, false, StringName(data.get("formation", "compact")))
+			result["applied"] = _apply_move(actors, world_pos, false, StringName(String(data.get("formation", "compact"))))
 		KIND_ATTACK_MOVE:
-			result["applied"] = _apply_move(actors, world_pos, true, StringName(data.get("formation", "compact")))
+			result["applied"] = _apply_move(actors, world_pos, true, StringName(String(data.get("formation", "compact"))))
 		KIND_ATTACK_TARGET:
 			result["applied"] = _apply_attack_target(actors, target)
 		KIND_REPAIR:
@@ -227,7 +227,7 @@ func apply_command(command: Dictionary) -> Dictionary:
 		KIND_HOLD:
 			result["applied"] = _apply_hold(actors)
 		KIND_PATROL:
-			result["applied"] = _apply_patrol(actors, Vector2(world_pos.x, world_pos.z), StringName(data.get("formation", "compact")))
+			result["applied"] = _apply_patrol(actors, Vector2(world_pos.x, world_pos.z), StringName(String(data.get("formation", "compact"))))
 		KIND_RALLY:
 			result["applied"] = _apply_rally(target, world_pos)
 		KIND_TRAIN_UNIT:
@@ -661,8 +661,14 @@ func native_formation_destinations(actors: Array[Node], center: Vector2, formati
 		&"line":
 			# Bound the front width so large armies remain manageable.
 			columns = mini(12, actors.size())
+			# Native navigation cells are one world unit wide. Integral
+			# spacing prevents adjacent rounded slots from colliding.
+			spacing = ceilf(spacing)
 		&"column":
-			columns = 1
+			# Keep small squads single-file and large armies in narrow
+			# parallel files instead of an unmanageably long single file.
+			columns = maxi(1, ceili(float(actors.size()) / 12.0))
+			spacing = ceilf(spacing)
 		_:
 			pass # Compact is also the backward-compatible fallback.
 	var ranks: Array[Array] = []
